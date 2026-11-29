@@ -21,7 +21,7 @@ const workloadKeys = "" +
 	"[yellow]Description[-]\n" +
 	"  ↑/↓ PgUp/PgDn Scroll\n"
 
-// WorkloadPodsScreen lists the pods a workload owns (via its label selector); l opens a pod's logs.
+// WorkloadPodsScreen lists the pods a workload owns (via its label selector), opened by Enter or l on the workload; l on a pod opens its logs.
 func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name string) *nav.Screen {
 
 	ctx, cancel := context.WithCancel(context.Background())

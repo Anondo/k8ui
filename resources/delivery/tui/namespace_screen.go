@@ -18,7 +18,7 @@ const namespaceKeys = "" +
 	"  r Esc q   Refresh·Back·Quit\n" +
 	"[yellow]Lists[-]\n" +
 	"  ↑/↓       Select & describe\n" +
-	"  Enter     Open resource list\n" +
+	"  Enter     Open list·workload pods\n" +
 	"  l x y     Logs·Values·YAML\n" +
 	"  f / F     Forward / Forwards\n" +
 	"[yellow]Desc[-]  ↑/↓ PgUp/PgDn Scroll\n"
@@ -88,6 +88,13 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 	kinds.SetSelectedFunc(func(row, column int) { n.SetFocus(items.View()) })
 
 	items.OnChange(func(r domain.Row) { desc.Show(domain.NamespacedKinds[current], namespace, r.Name) })
+
+	// Enter on a workload (Deployment, StatefulSet, DaemonSet, ReplicaSet, Job) opens its pods.
+	items.OnEnter(func(r domain.Row) {
+		if k := domain.NamespacedKinds[current]; k.IsWorkload() {
+			n.Push(WorkloadPodsScreen(n, d, k, namespace, r.Name))
+		}
+	})
 
 	// l opens logs for a pod, or the pod list of a workload.
 	items.OnKey('l', func(r domain.Row) {
