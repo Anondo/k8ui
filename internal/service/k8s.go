@@ -78,6 +78,7 @@ type K8sService interface {
 	ServicePorts(ctx context.Context, namespace, service string) ([]PortData, error)
 	ResolveServicePort(ctx context.Context, namespace, service string, servicePort int32) (string, int, error)
 	PortForward(ctx context.Context, namespace, pod string, local, remote int, ready func()) error
+	Exec(ctx context.Context, namespace, pod, container string, cmd []string, stdin io.Reader, stdout io.Writer, sizes <-chan TerminalSize) error
 }
 
 // NewK8s ...

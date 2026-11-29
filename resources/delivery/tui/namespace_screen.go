@@ -19,7 +19,7 @@ const namespaceKeys = "" +
 	"[yellow]Lists[-]\n" +
 	"  ↑/↓       Select & describe\n" +
 	"  Enter     Open list·workload pods\n" +
-	"  l x y     Logs·Values·YAML\n" +
+	"  l x y s   Logs·Values·YAML·Shell\n" +
 	"  f / F     Forward / Forwards\n" +
 	"[yellow]Desc[-]  ↑/↓ PgUp/PgDn Scroll\n"
 
@@ -104,6 +104,13 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			n.Push(LogsScreen(n, d, namespace, r.Name))
 		case k.IsWorkload():
 			n.Push(WorkloadPodsScreen(n, d, k, namespace, r.Name))
+		}
+	})
+
+	// s opens a shell in a pod.
+	items.OnKey('s', func(r domain.Row) {
+		if domain.NamespacedKinds[current] == domain.KindPod {
+			openShell(n, d, namespace, r.Name)
 		}
 	})
 

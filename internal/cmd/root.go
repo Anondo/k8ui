@@ -56,6 +56,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	logsUsecase := rusecase.NewLogs(k8sService)
 	dataUsecase := rusecase.NewData(k8sService)
 	forwardUsecase := rusecase.NewForwards(k8sService)
+	shellUsecase := rusecase.NewShell(k8sService)
 
 	// Port-forwards run in the background; quitting k8ui stops them.
 	defer forwardUsecase.StopAll()
@@ -85,6 +86,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 		Logs:      logsUsecase,
 		Data:      dataUsecase,
 		Forwards:  forwardUsecase,
+		Shell:     shellUsecase,
 	}
 
 	// Forward changes update the title badge and show notices, whatever screen is open.

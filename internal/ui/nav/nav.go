@@ -230,6 +230,12 @@ func (n *Navigator) OnNamespaceChange(f func(string)) {
 	n.onNamespace = f
 }
 
+// Suspend hands the terminal to f (e.g. an interactive shell) and restores the UI afterwards; it reports
+// false if the terminal couldn't be released (UI goroutine only).
+func (n *Navigator) Suspend(f func()) bool {
+	return n.app.Suspend(f)
+}
+
 // SetFocus moves keyboard focus to p (UI goroutine only).
 func (n *Navigator) SetFocus(p tview.Primitive) {
 	n.app.SetFocus(p)

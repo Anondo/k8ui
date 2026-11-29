@@ -18,7 +18,7 @@ const nodeKeys = "" +
 	"  r Esc q   Refresh·Back·Quit\n" +
 	"[yellow]Pods[-]\n" +
 	"  ↑/↓       Select & describe\n" +
-	"  l f y     Logs·Forward·YAML\n" +
+	"  l f y s   Logs·Fwd·YAML·Shell\n" +
 	"[yellow]Description[-]\n" +
 	"  ↑/↓ PgUp/PgDn Scroll\n"
 
@@ -40,6 +40,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 	pods.OnKey('l', func(r domain.Row) { n.Push(LogsScreen(n, d, r.Namespace, r.Name)) })
 	pods.OnKey('f', func(r domain.Row) { openForwardDialog(n, d, r.Namespace, r.Name, false) })
 	pods.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindPod, r.Namespace, r.Name)) })
+	pods.OnKey('s', func(r domain.Row) { openShell(n, d, r.Namespace, r.Name) })
 
 	usage := tview.NewTextView().
 		SetDynamicColors(true).

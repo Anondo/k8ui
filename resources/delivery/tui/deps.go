@@ -9,4 +9,5 @@ type Deps struct {
 	Logs      domain.LogsUsecase
 	Data      domain.DataUsecase
 	Forwards  domain.ForwardUsecase
+	Shell     domain.ShellUsecase
 }
