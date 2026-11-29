@@ -15,7 +15,8 @@ type Screen struct {
 	Namespace string            // namespace being viewed, "" if none
 	View      tview.Primitive   // screen content
 	Focus     []tview.Primitive // Tab order; the first gets focus when pushed
-	Keys      string            // help text for the Keys box
+	Keys      string            // essentials for the Keys box
+	Help      string            // full key reference for the ? popup (global keys are appended)
 	OnClose   func()            // optional cleanup when popped
 	Refresh   func(manual bool) // optional reload; manual is true for the r key
 
@@ -44,6 +45,8 @@ type Navigator struct {
 
 	badge      string          // persistent title suffix, e.g. active port-forwards (UI goroutine only)
 	globalKeys map[rune]func() // extra global keys
+
+	globalHelp string // global keys appended to every screen's help
 
 	modal      tview.Primitive // open dialog, if any; it gets all keys except Esc
 	modalFocus tview.Primitive // focus to restore when the dialog closes
@@ -173,6 +176,63 @@ func (n *Navigator) BindKey(key rune, f func()) {
 		n.globalKeys = map[rune]func(){}
 	}
 	n.globalKeys[key] = f
+}
+
+// SetGlobalHelp sets the global key reference appended to every screen's ? help.
+func (n *Navigator) SetGlobalHelp(help string) {
+	n.globalHelp = help
+}
+
+// showHelp opens the ? popup for the current screen; Esc or ? closes it (UI goroutine only).
+func (n *Navigator) showHelp() {
+
+	top := n.top()
+	if top == nil {
+		return
+	}
+
+	text := top.Help
+	if n.globalHelp != "" {
+		if text != "" {
+			text += "\n"
+		}
+		text += n.globalHelp
+	}
+	text = strings.TrimRight(text, "\n")
+	if text == "" {
+		return
+	}
+
+	view := tview.NewTextView().
+		SetDynamicColors(true).
+		SetScrollable(true).
+		SetWrap(true).
+		SetText(text)
+
+	title := "Keys"
+	if top.Name != "" {
+		title += ": " + top.Name
+	}
+	view.
+		SetBorder(true).
+		SetTitle(" " + tview.Escape(title) + " · Esc or ? to close ")
+
+	view.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyRune && event.Rune() == '?' {
+			n.CloseModal()
+			return nil
+		}
+		return event
+	})
+
+	// Fit the text, within the space the screens get (it scrolls if it doesn't fit).
+	lines := strings.Count(text, "\n") + 1
+	h := lines + 2
+	if _, _, _, ph := n.pages.GetRect(); ph > 4 && h > ph-2 {
+		h = ph - 2
+	}
+
+	n.ShowModal(Centered(view, 72, h), view)
 }
 
 // SetBadge sets a persistent, pre-formatted title suffix; "" clears it (UI goroutine only).
@@ -380,6 +440,9 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	}
 
 	switch event.Rune() {
+	case '?':
+		n.showHelp()
+		return nil
 	case 'r':
 		n.refreshTop(true)
 		return nil

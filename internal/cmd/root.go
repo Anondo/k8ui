@@ -94,6 +94,8 @@ func k8ui(cmd *cobra.Command, args []string) error {
 		navigator.Queue(func() { rtui.OnForwardEvent(navigator, deps, f) })
 	})
 
+	navigator.SetGlobalHelp(globalHelp())
+
 	// F opens the Port-forwards screen from anywhere.
 	navigator.BindKey('F', func() {
 		if navigator.TopName() != rtui.ForwardsScreenName {
@@ -108,6 +110,24 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+// globalHelp lists the keys that work on every screen, for the ? popup.
+func globalHelp() string {
+
+	refresh := "manual only (--refresh 0)"
+	if refreshInterval > 0 {
+		refresh = "every " + refreshInterval.String() + " automatically too"
+	}
+
+	return "" +
+		"[yellow]Global[-]\n" +
+		"  Tab / ⇧Tab     Next / previous panel\n" +
+		"  r              Refresh now (" + refresh + ")\n" +
+		"  Esc            Back, or close a dialog\n" +
+		"  F              Port-forwards\n" +
+		"  ?              This help\n" +
+		"  q              Quit (stops port-forwards)\n"
 }
 
 // Execute ...

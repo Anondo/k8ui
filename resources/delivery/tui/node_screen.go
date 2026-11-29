@@ -11,17 +11,6 @@ import (
 	"github.com/rivo/tview"
 )
 
-// nodeKeys is the Keys box text for the node screen.
-const nodeKeys = "" +
-	"[yellow]Global[-]\n" +
-	"  Tab/⇧Tab  Switch panel\n" +
-	"  r Esc q   Refresh·Back·Quit\n" +
-	"[yellow]Pods[-]\n" +
-	"  ↑/↓       Select & describe\n" +
-	"  l f y s   Logs·Fwd·YAML·Shell\n" +
-	"[yellow]Description[-]\n" +
-	"  ↑/↓ PgUp/PgDn Scroll\n"
-
 // barWidth is the number of cells in a usage bar.
 const barWidth = 20
 
@@ -105,7 +94,8 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 		Name:    node,
 		View:    view,
 		Focus:   []tview.Primitive{pods.View(), desc.View()},
-		Keys:    nodeKeys,
+		Keys:    podListKeys,
+		Help:    nodeHelp,
 		Refresh: refresh,
 		OnClose: func() {
 			cancel()

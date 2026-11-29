@@ -12,16 +12,6 @@ import (
 	"github.com/rivo/tview"
 )
 
-// yamlKeys is the Keys box text for the YAML screen.
-const yamlKeys = "" +
-	"[yellow]Global[-]\n" +
-	"  r Esc q   Reload·Back·Quit\n" +
-	"[yellow]YAML[-]\n" +
-	"  ↑/↓ PgUp/PgDn  Scroll\n" +
-	"  c         Copy YAML\n" +
-	"  w         Wrap on/off\n" +
-	"  x         Reveal/hide (Secrets)\n"
-
 var (
 	// yamlKeyLine splits "  - key: value" into indent+dashes, key, separator and value.
 	yamlKeyLine = regexp.MustCompile(`^(\s*(?:-\s+)*)("[^"]*"|'[^']*'|[^\s:#'"-][^:#]*?|-[^\s:#][^:#]*?):(\s+|$)(.*)$`)
@@ -157,6 +147,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 		View:      view,
 		Focus:     []tview.Primitive{view},
 		Keys:      yamlKeys,
+		Help:      yamlHelp,
 		Refresh: func(manual bool) {
 			// Like descriptions, YAML only reloads on r so the text doesn't move while reading.
 			if manual {

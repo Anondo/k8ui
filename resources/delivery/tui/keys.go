@@ -1,0 +1,167 @@
+package tui
+
+// Each screen has a short Keys box (the essentials) and a full help text shown by ?.
+// The help texts list only screen-specific keys; the global keys are appended by the navigator.
+
+const (
+	mainKeys = "" +
+		"  ↑/↓       Select & describe\n" +
+		"  Enter     Open node/namespace\n" +
+		"  y         YAML\n" +
+		"  Tab       Next panel\n" +
+		"  F         Port-forwards\n" +
+		"  r / q     Refresh / Quit\n" +
+		"  [yellow]?         All keys[-]\n"
+
+	mainHelp = "" +
+		"[yellow]Nodes & Namespaces[-]\n" +
+		"  ↑/↓ j/k        Select (the description follows)\n" +
+		"  Enter          Open the node or namespace\n" +
+		"  y              YAML of the selected item\n" +
+		"\n" +
+		"[yellow]Description[-]\n" +
+		"  ↑/↓ PgUp/PgDn  Scroll\n"
+)
+
+const (
+	namespaceKeys = "" +
+		"  ↑/↓ Enter Select / open\n" +
+		"  l / s     Logs / Shell\n" +
+		"  f / x     Port-forward / Values\n" +
+		"  y         YAML\n" +
+		"  Tab       Next panel\n" +
+		"  Esc / r   Back / Refresh\n" +
+		"  [yellow]?         All keys[-]\n"
+
+	namespaceHelp = "" +
+		"[yellow]Resources (left)[-]\n" +
+		"  ↑/↓            Pick a resource type (counts refresh live)\n" +
+		"  Enter          Go to its items\n" +
+		"\n" +
+		"[yellow]Items[-]\n" +
+		"  ↑/↓ j/k        Select (the description follows)\n" +
+		"  Enter          Pods of a workload: Deployment, StatefulSet,\n" +
+		"                 DaemonSet, ReplicaSet, Job\n" +
+		"  l              Logs of a pod, or a workload's pods\n" +
+		"  s              Shell into a pod\n" +
+		"  f              Port-forward a pod or service\n" +
+		"  x              Values of a Secret (masked) or ConfigMap\n" +
+		"  y              YAML of the selected item\n" +
+		"\n" +
+		"[yellow]Description[-]\n" +
+		"  ↑/↓ PgUp/PgDn  Scroll\n"
+)
+
+const (
+	podListKeys = "" +
+		"  ↑/↓       Select & describe\n" +
+		"  l / s     Logs / Shell\n" +
+		"  f / y     Port-forward / YAML\n" +
+		"  Tab       Next panel\n" +
+		"  Esc / r   Back / Refresh\n" +
+		"  [yellow]?         All keys[-]\n"
+
+	nodeHelp = "" +
+		"[yellow]Usage (top)[-]\n" +
+		"  CPU and memory: live use (metrics-server), requests and limits\n" +
+		"  against allocatable; disk from the kubelet. Bars turn yellow\n" +
+		"  at 70% and red at 90%.\n" +
+		"\n" +
+		podListHelp
+
+	podListHelp = "" +
+		"[yellow]Pods[-]\n" +
+		"  ↑/↓ j/k        Select (the description follows)\n" +
+		"  l              Logs\n" +
+		"  s              Shell\n" +
+		"  f              Port-forward\n" +
+		"  y              YAML\n" +
+		"\n" +
+		"[yellow]Description[-]\n" +
+		"  ↑/↓ PgUp/PgDn  Scroll\n"
+)
+
+const (
+	logsKeys = "" +
+		"  f         Follow on/off\n" +
+		"  ↑ / End   Pause / resume\n" +
+		"  p         Previous instance\n" +
+		"  w / t     Wrap / Timestamps\n" +
+		"  r / Esc   Reconnect / Back\n" +
+		"  [yellow]?         All keys[-]\n"
+
+	logsHelp = "" +
+		"[yellow]Logs[-]\n" +
+		"  f              Follow new lines on/off\n" +
+		"  ↑ PgUp k g     Scroll up (pauses following)\n" +
+		"  End G          Jump to the end (resumes following)\n" +
+		"  p              Previous container instance (kubectl logs -p)\n" +
+		"  t              Timestamps on/off\n" +
+		"  w              Line wrap on/off\n" +
+		"  r              Reconnect (reloads the last 500 lines)\n" +
+		"\n" +
+		"[yellow]Containers (left, when the pod has several)[-]\n" +
+		"  ↑/↓            Switch container (restarts the stream)\n" +
+		"  Enter          Back to the logs\n"
+)
+
+const (
+	dataKeys = "" +
+		"  ↑/↓       Select key\n" +
+		"  Enter     Reveal / hide key\n" +
+		"  x         Reveal / hide all\n" +
+		"  c         Copy value\n" +
+		"  Esc / r   Back / Refresh\n" +
+		"  [yellow]?         All keys[-]\n"
+
+	dataHelp = "" +
+		"[yellow]Keys (top)[-]\n" +
+		"  ↑/↓            Select a key (its value shows below)\n" +
+		"  Enter          Reveal or hide the selected value\n" +
+		"  x              Reveal or hide all values\n" +
+		"  c              Copy the selected value (works while masked)\n" +
+		"\n" +
+		"[yellow]Value (bottom)[-]\n" +
+		"  ↑/↓ PgUp/PgDn  Scroll\n" +
+		"\n" +
+		"  Secret values start masked; ConfigMap values start visible.\n"
+)
+
+const (
+	yamlKeys = "" +
+		"  ↑/↓ PgUp  Scroll\n" +
+		"  c         Copy YAML\n" +
+		"  w         Wrap on/off\n" +
+		"  x         Reveal (Secrets)\n" +
+		"  r / Esc   Reload / Back\n" +
+		"  [yellow]?         All keys[-]\n"
+
+	yamlHelp = "" +
+		"[yellow]YAML[-]\n" +
+		"  ↑/↓ PgUp/PgDn  Scroll\n" +
+		"  c              Copy the YAML as shown\n" +
+		"  w              Line wrap on/off\n" +
+		"  x              Reveal or mask Secret values\n" +
+		"  r              Reload (keeps your position)\n" +
+		"\n" +
+		"  managedFields is hidden, as in kubectl get -o yaml.\n"
+)
+
+const (
+	forwardsKeys = "" +
+		"  ↑/↓       Select\n" +
+		"  d         Stop / remove\n" +
+		"  Esc / q   Back / Quit\n" +
+		"  [yellow]?         All keys[-]\n" +
+		"\n" +
+		"[gray]Forwards keep running in the[-]\n" +
+		"[gray]background; quitting stops them.[-]\n"
+
+	forwardsHelp = "" +
+		"[yellow]Port-forwards[-]\n" +
+		"  ↑/↓            Select (details below)\n" +
+		"  d              Stop a running forward, or remove an ended one\n" +
+		"\n" +
+		"  Start one with f on a pod or service. Forwards keep running\n" +
+		"  while you navigate; quitting k8ui stops them.\n"
+)

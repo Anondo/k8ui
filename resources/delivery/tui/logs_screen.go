@@ -22,18 +22,6 @@ const (
 	logFlushLines    = 500                    // or sooner, once this many are pending
 )
 
-// logsKeys is the Keys box text for the logs screen.
-const logsKeys = "" +
-	"[yellow]Global[-]\n" +
-	"  Tab/⇧Tab  Switch panel\n" +
-	"  r Esc q   Reconnect·Back·Quit\n" +
-	"[yellow]Logs[-]\n" +
-	"  f         Follow on/off\n" +
-	"  p         Previous instance\n" +
-	"  w / t     Wrap / Timestamps\n" +
-	"  ↑↓ PgUp   Scroll (pauses)\n" +
-	"  End / G   Resume follow\n"
-
 // ansiPattern matches ANSI escape sequences (CSI, OSC and two-byte) in log output.
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]`)
 
@@ -108,6 +96,7 @@ func LogsScreen(n *nav.Navigator, d Deps, namespace, pod string) *nav.Screen {
 		View:      content,
 		Focus:     []tview.Primitive{l.view},
 		Keys:      logsKeys,
+		Help:      logsHelp,
 		Refresh: func(manual bool) {
 			if manual {
 				l.start(true)

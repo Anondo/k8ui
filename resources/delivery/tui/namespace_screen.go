@@ -11,18 +11,6 @@ import (
 	"github.com/rivo/tview"
 )
 
-// namespaceKeys is the Keys box text for the namespace screen.
-const namespaceKeys = "" +
-	"[yellow]Global[-]\n" +
-	"  Tab/⇧Tab  Switch panel\n" +
-	"  r Esc q   Refresh·Back·Quit\n" +
-	"[yellow]Lists[-]\n" +
-	"  ↑/↓       Select & describe\n" +
-	"  Enter     Open list·workload pods\n" +
-	"  l x y s   Logs·Values·YAML·Shell\n" +
-	"  f / F     Forward / Forwards\n" +
-	"[yellow]Desc[-]  ↑/↓ PgUp/PgDn Scroll\n"
-
 // kindResult is the loaded listing (or error) for one kind.
 type kindResult struct {
 	data *domain.Table
@@ -197,6 +185,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		View:      view,
 		Focus:     []tview.Primitive{kinds, items.View(), desc.View()},
 		Keys:      namespaceKeys,
+		Help:      namespaceHelp,
 		Refresh:   refresh,
 		OnClose: func() {
 			cancel()

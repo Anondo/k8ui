@@ -13,17 +13,6 @@ import (
 // ForwardsScreenName is the breadcrumb label of the Port-forwards screen.
 const ForwardsScreenName = "port-forwards"
 
-// forwardsKeys is the Keys box text for the Port-forwards screen.
-const forwardsKeys = "" +
-	"[yellow]Global[-]\n" +
-	"  Esc / q   Back / Quit\n" +
-	"[yellow]Port-forwards[-]\n" +
-	"  ↑/↓       Select (details below)\n" +
-	"  d         Stop / remove\n" +
-	"\n" +
-	"[gray]Forwards keep running in the[-]\n" +
-	"[gray]background; quitting stops them.[-]\n"
-
 // ForwardsScreen lists all port-forwards with their state; d stops the selected one.
 func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 
@@ -130,6 +119,7 @@ func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 		View:    view,
 		Focus:   []tview.Primitive{table},
 		Keys:    forwardsKeys,
+		Help:    forwardsHelp,
 		Refresh: func(bool) { render() }, // keeps SINCE current
 		OnClose: unsubscribe,
 	}

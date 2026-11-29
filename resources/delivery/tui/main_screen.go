@@ -9,18 +9,6 @@ import (
 	"github.com/rivo/tview"
 )
 
-// mainKeys is the Keys box text for the main screen.
-const mainKeys = "" +
-	"[yellow]Global[-]\n" +
-	"  Tab/⇧Tab  Switch panel\n" +
-	"  r / q     Refresh / Quit\n" +
-	"  F         Port-forwards\n" +
-	"[yellow]Tables[-]\n" +
-	"  ↑/↓       Select & describe\n" +
-	"  Enter / y Open / YAML\n" +
-	"[yellow]Description[-]\n" +
-	"  ↑/↓ PgUp/PgDn Scroll\n"
-
 // MainScreen builds the nodes/namespaces overview; Enter opens the selected node or namespace.
 func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 
@@ -63,6 +51,7 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 		View:    view,
 		Focus:   []tview.Primitive{nodes.View(), nss.View(), desc.View()},
 		Keys:    mainKeys,
+		Help:    mainHelp,
 		Refresh: refresh,
 	}
 }

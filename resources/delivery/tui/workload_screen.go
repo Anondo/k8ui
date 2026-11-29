@@ -10,17 +10,6 @@ import (
 	"github.com/rivo/tview"
 )
 
-// workloadKeys is the Keys box text for a workload's pod list.
-const workloadKeys = "" +
-	"[yellow]Global[-]\n" +
-	"  Tab/⇧Tab  Switch panel\n" +
-	"  r Esc q   Refresh·Back·Quit\n" +
-	"[yellow]Pods[-]\n" +
-	"  ↑/↓       Select & describe\n" +
-	"  l f y s   Logs·Fwd·YAML·Shell\n" +
-	"[yellow]Description[-]\n" +
-	"  ↑/↓ PgUp/PgDn Scroll\n"
-
 // WorkloadPodsScreen lists the pods a workload owns (via its label selector), opened by Enter or l on the workload; l on a pod opens its logs.
 func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name string) *nav.Screen {
 
@@ -94,7 +83,8 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 		Namespace: namespace,
 		View:      view,
 		Focus:     []tview.Primitive{pods.View(), desc.View()},
-		Keys:      workloadKeys,
+		Keys:      podListKeys,
+		Help:      podListHelp,
 		Refresh:   refresh,
 		OnClose: func() {
 			cancel()

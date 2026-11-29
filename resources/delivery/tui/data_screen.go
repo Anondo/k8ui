@@ -19,18 +19,6 @@ const (
 	secretPreviewLen = 80         // runes of a revealed value shown in the table
 )
 
-// dataKeys is the Keys box text for the Secret/ConfigMap data screen.
-const dataKeys = "" +
-	"[yellow]Global[-]\n" +
-	"  Tab/⇧Tab  Switch panel\n" +
-	"  r Esc q   Refresh·Back·Quit\n" +
-	"[yellow]Data[-]\n" +
-	"  ↑/↓       Select key\n" +
-	"  Enter     Reveal/hide key\n" +
-	"  x         Reveal/hide all\n" +
-	"  c         Copy value\n" +
-	"[yellow]Value[-]  ↑/↓ PgUp/PgDn Scroll\n"
-
 // dataSource describes what a data screen shows and how it loads it.
 type dataSource struct {
 	label     string // "Secret" or "ConfigMap"
@@ -148,6 +136,7 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 		View:      view,
 		Focus:     []tview.Primitive{s.table, s.value},
 		Keys:      dataKeys,
+		Help:      dataHelp,
 		Refresh:   refresh,
 		OnClose: func() {
 			cancel()
