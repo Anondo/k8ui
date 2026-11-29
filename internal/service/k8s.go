@@ -24,9 +24,17 @@ const (
 
 // K8sSvc ...
 type K8sSvc struct {
-	kubeConfigPath string
 	rawCfg         api.Config
+	currentContext string
+	namespace      string
 	clientSet      *kubernetes.Clientset
+}
+
+// Options overrides kubeconfig resolution; empty fields use kubectl defaults.
+type Options struct {
+	Kubeconfig string
+	Context    string
+	Namespace  string
 }
 
 // ClusterData ...
@@ -98,23 +106,21 @@ type K8sService interface {
 }
 
 // NewK8s ...
-func NewK8s(kubeConfigPath ...string) (K8sService, error) {
-
-	kcp := ""
-	if len(kubeConfigPath) > 0 {
-		kcp = kubeConfigPath[0]
-	}
+func NewK8s(opts Options) (K8sService, error) {
 
 	ks := &K8sSvc{}
 
-	if kcp == "" {
-		kcp = clientcmd.RecommendedHomeFile
+	// Resolve like kubectl: --kubeconfig, else $KUBECONFIG (merged), else ~/.kube/config.
+	loadingRules := clientcmd.NewDefaultClientConfigLoadingRules()
+	if opts.Kubeconfig != "" {
+		loadingRules.ExplicitPath = opts.Kubeconfig
 	}
 
-	ks.kubeConfigPath = kcp
+	overrides := &clientcmd.ConfigOverrides{CurrentContext: opts.Context}
+	if opts.Namespace != "" {
+		overrides.Context.Namespace = opts.Namespace
+	}
 
-	loadingRules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: ks.kubeConfigPath}
-	overrides := &clientcmd.ConfigOverrides{}
 	clientConfig := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, overrides)
 
 	rawCfg, err := clientConfig.RawConfig()
@@ -122,7 +128,24 @@ func NewK8s(kubeConfigPath ...string) (K8sService, error) {
 		return nil, fmt.Errorf("failed to load raw kubeconfig: %v", err)
 	}
 
+	if len(rawCfg.Contexts) == 0 {
+		return nil, fmt.Errorf("no kubeconfig contexts found (looked in --kubeconfig, $KUBECONFIG, %s)", clientcmd.RecommendedHomeFile)
+	}
+
 	ks.rawCfg = rawCfg
+
+	// Effective context: --context override, else current-context.
+	ks.currentContext = rawCfg.CurrentContext
+	if opts.Context != "" {
+		ks.currentContext = opts.Context
+	}
+
+	// Effective namespace: --namespace, else context's namespace, else "default".
+	ns, _, err := clientConfig.Namespace()
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve namespace: %v", err)
+	}
+	ks.namespace = ns
 
 	restCfg, err := clientConfig.ClientConfig()
 	if err != nil {
@@ -142,7 +165,7 @@ func NewK8s(kubeConfigPath ...string) (K8sService, error) {
 // ClusterInfo ...
 func (ks *K8sSvc) ClusterInfo(ctx context.Context) (*ClusterData, error) {
 
-	currentCtxName := ks.rawCfg.CurrentContext
+	currentCtxName := ks.currentContext
 	ctxCfg, ok := ks.rawCfg.Contexts[currentCtxName]
 	if !ok {
 		return nil, fmt.Errorf("current context %q not found in kubeconfig", currentCtxName)
@@ -168,7 +191,7 @@ func (ks *K8sSvc) ClusterInfo(ctx context.Context) (*ClusterData, error) {
 		APIServerURL:      clusterCfg.Server,
 		K8sVersion:        serverVersion.String(),
 		User:              ctxCfg.AuthInfo,
-		SelectedNamespace: ctxCfg.Namespace,
+		SelectedNamespace: ks.namespace,
 	}
 
 	return cd, nil

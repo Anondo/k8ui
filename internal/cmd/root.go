@@ -20,9 +20,19 @@ var rootCMD = &cobra.Command{
 	RunE:  k8ui,
 }
 
+// k8sOpts holds the kubeconfig flag values.
+var k8sOpts service.Options
+
+func init() {
+	f := rootCMD.PersistentFlags()
+	f.StringVar(&k8sOpts.Kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")
+	f.StringVar(&k8sOpts.Context, "context", "", "kubeconfig context to use (default: current-context)")
+	f.StringVarP(&k8sOpts.Namespace, "namespace", "n", "", "namespace to use (default: the context's namespace)")
+}
+
 func k8ui(cmd *cobra.Command, args []string) error {
 
-	k8sService, err := service.NewK8s()
+	k8sService, err := service.NewK8s(k8sOpts)
 	if err != nil {
 		return err
 	}
