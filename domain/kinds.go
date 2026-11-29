@@ -21,3 +21,12 @@ var NamespacedKinds = []Kind{
 	{Title: "Secrets", Version: "v1", Resource: "secrets", Kind: "Secret"},
 	{Title: "PVCs", Version: "v1", Resource: "persistentvolumeclaims", Kind: "PersistentVolumeClaim"},
 }
+
+// IsWorkload reports whether kind owns pods through a label selector (so it has pod logs).
+func (k Kind) IsWorkload() bool {
+	switch k.Group + "/" + k.Kind {
+	case "apps/Deployment", "apps/StatefulSet", "apps/DaemonSet", "apps/ReplicaSet", "batch/Job":
+		return true
+	}
+	return false
+}

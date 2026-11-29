@@ -15,11 +15,11 @@ import (
 const namespaceKeys = "" +
 	"[yellow]Global[-]\n" +
 	"  Tab/⇧Tab  Switch panel\n" +
-	"  r         Refresh\n" +
-	"  Esc / q   Back / Quit\n" +
+	"  r Esc q   Refresh·Back·Quit\n" +
 	"[yellow]Lists[-]\n" +
 	"  ↑/↓       Select & describe\n" +
 	"  Enter     Open resource list\n" +
+	"  l         Logs (pods/workloads)\n" +
 	"[yellow]Description[-]\n" +
 	"  ↑/↓ PgUp/PgDn Scroll\n"
 
@@ -30,7 +30,9 @@ type kindResult struct {
 }
 
 // NamespaceScreen lists the namespace's resources by kind, with a description pane.
-func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace string) *nav.Screen {
+func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
+
+	uc := d.Resources
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -86,6 +88,17 @@ func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace stri
 	kinds.SetSelectedFunc(func(row, column int) { n.SetFocus(items.View()) })
 
 	items.OnChange(func(r domain.Row) { desc.Show(domain.NamespacedKinds[current], namespace, r.Name) })
+
+	// l opens logs for a pod, or the pod list of a workload.
+	items.OnKey('l', func(r domain.Row) {
+		k := domain.NamespacedKinds[current]
+		switch {
+		case k == domain.KindPod:
+			n.Push(LogsScreen(n, d, namespace, r.Name))
+		case k.IsWorkload():
+			n.Push(WorkloadPodsScreen(n, d, k, namespace, r.Name))
+		}
+	})
 
 	kinds.Select(0, 0)
 

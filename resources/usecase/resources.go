@@ -22,7 +22,7 @@ func NewResources(ksvc service.K8sService) domain.ResourceUsecase {
 // List returns the kubectl-get style table for kind matching query.
 func (r *Resources) List(ctx context.Context, kind domain.Kind, query domain.Query) (*domain.Table, error) {
 
-	td, err := r.k8sSvc.Table(ctx, kind.Group, kind.Version, kind.Resource, query.Namespace, query.FieldSelector)
+	td, err := r.k8sSvc.Table(ctx, kind.Group, kind.Version, kind.Resource, query.Namespace, query.FieldSelector, query.LabelSelector)
 	if err != nil {
 		return nil, err
 	}

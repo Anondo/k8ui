@@ -47,6 +47,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	clusterUsecase := cusecase.NewCluster(k8sService)
 	resourceUsecase := rusecase.NewResources(k8sService)
 	nodeUsecase := rusecase.NewNodes(k8sService)
+	logsUsecase := rusecase.NewLogs(k8sService)
 
 	clusterDelivery := ctui.NewCluster(clusterUsecase)
 
@@ -67,7 +68,11 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	// Load cluster data in the background so the UI shows up immediately.
 	go clusterDelivery.LoadVersion(navigator.Queue)
 
-	navigator.Push(rtui.MainScreen(navigator, resourceUsecase, nodeUsecase))
+	navigator.Push(rtui.MainScreen(navigator, rtui.Deps{
+		Resources: resourceUsecase,
+		Nodes:     nodeUsecase,
+		Logs:      logsUsecase,
+	}))
 
 	if err := app.Run(); err != nil {
 		return fmt.Errorf("failed to run app: %v", err)

@@ -28,6 +28,7 @@ type Row struct {
 type Query struct {
 	Namespace     string
 	FieldSelector string // e.g. "spec.nodeName=node-1"
+	LabelSelector string // e.g. "app=api"
 }
 
 // ResourceUsecase lists and describes resources of any Kind.

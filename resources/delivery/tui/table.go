@@ -21,6 +21,7 @@ type ResourceTable struct {
 	quiet    bool // suppresses onChange while a refresh re-selects the same row
 	onChange func(domain.Row)
 	onEnter  func(domain.Row)
+	keys     map[rune]func(domain.Row)
 }
 
 // NewResourceTable returns a bordered, row-selectable table showing a loading row.
@@ -51,6 +52,21 @@ func NewResourceTable(title string) *ResourceTable {
 		}
 	})
 
+	// Keys bound with OnKey act on the selected row.
+	t.view.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() != tcell.KeyRune {
+			return event
+		}
+		f, ok := t.keys[event.Rune()]
+		if !ok {
+			return event
+		}
+		if r, ok := t.Selected(); ok {
+			f(r)
+		}
+		return nil
+	})
+
 	t.SetMessage("[yellow]loading...[-]")
 
 	return t
@@ -70,6 +86,14 @@ func (t *ResourceTable) SetTitle(title string) {
 // OnChange sets the callback for selection changes while focused (and on focus).
 func (t *ResourceTable) OnChange(f func(domain.Row)) {
 	t.onChange = f
+}
+
+// OnKey binds a rune key to act on the selected row.
+func (t *ResourceTable) OnKey(key rune, f func(domain.Row)) {
+	if t.keys == nil {
+		t.keys = map[rune]func(domain.Row){}
+	}
+	t.keys[key] = f
 }
 
 // OnEnter sets the callback for Enter on a row.

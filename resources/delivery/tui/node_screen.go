@@ -15,10 +15,10 @@ import (
 const nodeKeys = "" +
 	"[yellow]Global[-]\n" +
 	"  Tab/⇧Tab  Switch panel\n" +
-	"  r         Refresh\n" +
-	"  Esc / q   Back / Quit\n" +
+	"  r Esc q   Refresh·Back·Quit\n" +
 	"[yellow]Pods[-]\n" +
 	"  ↑/↓       Select & describe\n" +
+	"  l         Logs\n" +
 	"[yellow]Description[-]\n" +
 	"  ↑/↓ PgUp/PgDn Scroll\n"
 
@@ -26,7 +26,9 @@ const nodeKeys = "" +
 const barWidth = 20
 
 // NodeScreen shows a node's usage and the pods scheduled on it, with a description pane.
-func NodeScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsecase, node string) *nav.Screen {
+func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
+
+	uc, nuc := d.Resources, d.Nodes
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -35,6 +37,7 @@ func NodeScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsec
 	title := " Pods on " + tview.Escape(node) + " "
 	pods := NewResourceTable(title)
 	pods.OnChange(func(r domain.Row) { desc.Show(domain.KindPod, r.Namespace, r.Name) })
+	pods.OnKey('l', func(r domain.Row) { n.Push(LogsScreen(n, d, r.Namespace, r.Name)) })
 
 	usage := tview.NewTextView().
 		SetDynamicColors(true).

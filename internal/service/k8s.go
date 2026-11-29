@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -64,9 +65,12 @@ type TableRowData struct {
 type K8sService interface {
 	ClusterInfo() (*ClusterData, error)
 	ServerVersion(context.Context) (string, error)
-	Table(ctx context.Context, group, version, resource, namespace, fieldSelector string) (*TableData, error)
+	Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error)
 	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
 	NodeStats(ctx context.Context, name string) (*NodeStats, error)
+	PodContainers(ctx context.Context, namespace, pod string) ([]ContainerData, error)
+	StreamLogs(ctx context.Context, namespace, pod string, opts LogOptions) (io.ReadCloser, error)
+	WorkloadSelector(ctx context.Context, group, kind, namespace, name string) (string, error)
 }
 
 // NewK8s ...
@@ -170,7 +174,7 @@ func (ks *K8sSvc) ServerVersion(ctx context.Context) (string, error) {
 }
 
 // Table lists a resource as the server-side table `kubectl get` shows; namespace "" means all/cluster-scoped.
-func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace, fieldSelector string) (*TableData, error) {
+func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error) {
 
 	req := ks.clientSet.Discovery().RESTClient().Get().
 		AbsPath(resourcePath(group, version, resource, namespace)).
@@ -178,6 +182,9 @@ func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace
 
 	if fieldSelector != "" {
 		req = req.Param("fieldSelector", fieldSelector)
+	}
+	if labelSelector != "" {
+		req = req.Param("labelSelector", labelSelector)
 	}
 
 	body, err := req.Do(ctx).Raw()

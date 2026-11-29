@@ -22,7 +22,9 @@ const mainKeys = "" +
 	"  ↑/↓ PgUp/PgDn Scroll\n"
 
 // MainScreen builds the nodes/namespaces overview; Enter opens the selected node or namespace.
-func MainScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsecase) *nav.Screen {
+func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
+
+	uc := d.Resources
 
 	ctx := context.Background()
 
@@ -31,9 +33,9 @@ func MainScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsec
 	nss := NewResourceTable(" Namespaces (Enter to open) ")
 
 	nodes.OnChange(func(r domain.Row) { desc.Show(domain.KindNode, "", r.Name) })
-	nodes.OnEnter(func(r domain.Row) { n.Push(NodeScreen(n, uc, nuc, r.Name)) })
+	nodes.OnEnter(func(r domain.Row) { n.Push(NodeScreen(n, d, r.Name)) })
 	nss.OnChange(func(r domain.Row) { desc.Show(domain.KindNamespace, "", r.Name) })
-	nss.OnEnter(func(r domain.Row) { n.Push(NamespaceScreen(n, uc, r.Name)) })
+	nss.OnEnter(func(r domain.Row) { n.Push(NamespaceScreen(n, d, r.Name)) })
 
 	var nodesGuard, nssGuard guard
 
