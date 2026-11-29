@@ -15,6 +15,7 @@ import (
 const nodeKeys = "" +
 	"[yellow]Global[-]\n" +
 	"  Tab/⇧Tab  Switch panel\n" +
+	"  r         Refresh\n" +
 	"  Esc / q   Back / Quit\n" +
 	"[yellow]Pods[-]\n" +
 	"  ↑/↓       Select & describe\n" +
@@ -29,7 +30,7 @@ func NodeScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsec
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	desc := NewDescribePane(uc, n.Queue)
+	desc := NewDescribePane(uc, n)
 
 	title := " Pods on " + tview.Escape(node) + " "
 	pods := NewResourceTable(title)
@@ -43,26 +44,51 @@ func NodeScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsec
 		SetBorder(true).
 		SetTitle(" Usage ")
 
-	go loadTable(ctx, n.Queue, uc, domain.KindPod, domain.Query{FieldSelector: "spec.nodeName=" + node}, pods,
-		func(data *domain.Table) {
-			pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))
-		})
+	var podsGuard, usageGuard guard
+	hasUsage := false // UI goroutine only
 
-	go func() {
+	// loadUsage refreshes the Usage box; a failure after a good load only marks it stale.
+	loadUsage := func(manual bool) {
 
-		reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
-		defer reqCancel()
+		if !usageGuard.start(trackIf(n, manual)) {
+			return
+		}
 
-		u, err := nuc.Usage(reqCtx, node)
+		go func() {
 
-		n.Queue(func() {
-			if err != nil {
-				usage.SetText(errorText("failed to load node usage", err))
-				return
-			}
-			usage.SetText(renderUsage(u))
-		})
-	}()
+			reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
+			defer reqCancel()
+
+			u, err := nuc.Usage(reqCtx, node)
+
+			n.Queue(func() {
+				usageGuard.finish(loadErr(ctx, err))
+				switch {
+				case err == nil:
+					hasUsage = true
+					usage.SetTitle(" Usage ")
+					usage.SetText(renderUsage(u))
+				case hasUsage:
+					usage.SetTitle(" Usage [red](refresh failed)[-] ")
+				default:
+					usage.SetText(errorText("failed to load node usage", err))
+				}
+			})
+		}()
+	}
+
+	refresh := func(manual bool) {
+		loadTable(ctx, n, uc, domain.KindPod, domain.Query{FieldSelector: "spec.nodeName=" + node}, pods, &podsGuard, manual,
+			func(data *domain.Table) {
+				pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))
+			})
+		loadUsage(manual)
+		if manual {
+			desc.Refresh()
+		}
+	}
+
+	refresh(false)
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(usage, 7, 0, false).
@@ -70,10 +96,11 @@ func NodeScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsec
 		AddItem(desc.View(), 0, 2, false)
 
 	return &nav.Screen{
-		Name:  node,
-		View:  view,
-		Focus: []tview.Primitive{pods.View(), desc.View()},
-		Keys:  nodeKeys,
+		Name:    node,
+		View:    view,
+		Focus:   []tview.Primitive{pods.View(), desc.View()},
+		Keys:    nodeKeys,
+		Refresh: refresh,
 		OnClose: func() {
 			cancel()
 			desc.Stop()

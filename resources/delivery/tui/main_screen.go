@@ -13,6 +13,7 @@ import (
 const mainKeys = "" +
 	"[yellow]Global[-]\n" +
 	"  Tab/⇧Tab  Switch panel\n" +
+	"  r         Refresh\n" +
 	"  q         Quit\n" +
 	"[yellow]Tables[-]\n" +
 	"  ↑/↓       Select & describe\n" +
@@ -23,7 +24,9 @@ const mainKeys = "" +
 // MainScreen builds the nodes/namespaces overview; Enter opens the selected node or namespace.
 func MainScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsecase) *nav.Screen {
 
-	desc := NewDescribePane(uc, n.Queue)
+	ctx := context.Background()
+
+	desc := NewDescribePane(uc, n)
 	nodes := NewResourceTable(" Nodes (Enter to open) ")
 	nss := NewResourceTable(" Namespaces (Enter to open) ")
 
@@ -32,8 +35,17 @@ func MainScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsec
 	nss.OnChange(func(r domain.Row) { desc.Show(domain.KindNamespace, "", r.Name) })
 	nss.OnEnter(func(r domain.Row) { n.Push(NamespaceScreen(n, uc, r.Name)) })
 
-	go loadTable(context.Background(), n.Queue, uc, domain.KindNode, domain.Query{}, nodes, nil)
-	go loadTable(context.Background(), n.Queue, uc, domain.KindNamespace, domain.Query{}, nss, nil)
+	var nodesGuard, nssGuard guard
+
+	refresh := func(manual bool) {
+		loadTable(ctx, n, uc, domain.KindNode, domain.Query{}, nodes, &nodesGuard, manual, nil)
+		loadTable(ctx, n, uc, domain.KindNamespace, domain.Query{}, nss, &nssGuard, manual, nil)
+		if manual {
+			desc.Refresh()
+		}
+	}
+
+	refresh(false)
 
 	tables := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(nodes.View(), 0, 3, true).
@@ -44,28 +56,37 @@ func MainScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsec
 		AddItem(desc.View(), 0, 2, false)
 
 	return &nav.Screen{
-		View:  view,
-		Focus: []tview.Primitive{nodes.View(), nss.View(), desc.View()},
-		Keys:  mainKeys,
+		View:    view,
+		Focus:   []tview.Primitive{nodes.View(), nss.View(), desc.View()},
+		Keys:    mainKeys,
+		Refresh: refresh,
 	}
 }
 
-// loadTable fetches kind into t via queue, showing the error in place; onLoaded (optional) runs after success.
-func loadTable(ctx context.Context, queue func(func()), uc domain.ResourceUsecase, kind domain.Kind, query domain.Query, t *ResourceTable, onLoaded func(*domain.Table)) {
+// loadTable starts fetching kind into t unless g says a load is running; manual loads show in the refresh status (UI goroutine only).
+func loadTable(ctx context.Context, n *nav.Navigator, uc domain.ResourceUsecase, kind domain.Kind, query domain.Query, t *ResourceTable, g *guard, manual bool, onLoaded func(*domain.Table)) {
 
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
+	if !g.start(trackIf(n, manual)) {
+		return
+	}
 
-	data, err := uc.List(ctx, kind, query)
+	go func() {
 
-	queue(func() {
-		if err != nil {
-			t.SetMessage(errorText("failed to load "+strings.ToLower(kind.Title), err))
-			return
-		}
-		t.SetData(data)
-		if onLoaded != nil {
-			onLoaded(data)
-		}
-	})
+		reqCtx, cancel := context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
+
+		data, err := uc.List(reqCtx, kind, query)
+
+		n.Queue(func() {
+			g.finish(loadErr(ctx, err))
+			if err != nil {
+				t.SetError(errorText("failed to load "+strings.ToLower(kind.Title), err))
+				return
+			}
+			t.SetData(data)
+			if onLoaded != nil {
+				onLoaded(data)
+			}
+		})
+	}()
 }

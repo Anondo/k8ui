@@ -15,6 +15,7 @@ import (
 const namespaceKeys = "" +
 	"[yellow]Global[-]\n" +
 	"  Tab/⇧Tab  Switch panel\n" +
+	"  r         Refresh\n" +
 	"  Esc / q   Back / Quit\n" +
 	"[yellow]Lists[-]\n" +
 	"  ↑/↓       Select & describe\n" +
@@ -33,7 +34,7 @@ func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace stri
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	desc := NewDescribePane(uc, n.Queue)
+	desc := NewDescribePane(uc, n)
 	items := NewResourceTable("")
 
 	kinds := tview.NewTable().
@@ -43,12 +44,18 @@ func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace stri
 		SetBorder(true).
 		SetTitle(" Resources ")
 
-	// results and current are only touched on the UI goroutine.
+	// results, guards and current are only touched on the UI goroutine.
 	results := make([]*kindResult, len(domain.NamespacedKinds))
+	guards := make([]guard, len(domain.NamespacedKinds))
 	current := 0
 
 	// showKind fills the items table from the cached result for kind i.
 	showKind := func(i int) {
+
+		// A different kind starts fresh, so no selection carries over by name.
+		if i != current {
+			items.SetMessage("")
+		}
 
 		current = i
 		k := domain.NamespacedKinds[i]
@@ -58,7 +65,7 @@ func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace stri
 		case r == nil:
 			items.SetMessage("[yellow]loading...[-]")
 		case r.err != nil:
-			items.SetMessage(errorText("failed to load "+strings.ToLower(k.Title), r.err))
+			items.SetError(errorText("failed to load "+strings.ToLower(k.Title), r.err))
 		default:
 			items.SetData(r.data)
 		}
@@ -82,23 +89,47 @@ func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace stri
 
 	kinds.Select(0, 0)
 
-	// Fetch every kind in parallel so the counts fill in and switching kinds is instant.
-	for i, k := range domain.NamespacedKinds {
-		go func(i int, k domain.Kind) {
+	// refresh fetches every kind in parallel so counts stay current and switching kinds is instant.
+	refresh := func(manual bool) {
 
-			reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
-			data, err := uc.List(reqCtx, k, domain.Query{Namespace: namespace})
-			reqCancel()
+		for i, k := range domain.NamespacedKinds {
 
-			n.Queue(func() {
-				results[i] = &kindResult{data: data, err: err}
-				kinds.GetCell(i, 1).SetText(countText(results[i]))
-				if current == i {
-					showKind(i)
-				}
-			})
-		}(i, k)
+			if !guards[i].start(trackIf(n, manual)) {
+				continue
+			}
+
+			go func(i int, k domain.Kind) {
+
+				reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
+				data, err := uc.List(reqCtx, k, domain.Query{Namespace: namespace})
+				reqCancel()
+
+				n.Queue(func() {
+					guards[i].finish(loadErr(ctx, err))
+
+					// On a failed refresh keep the last good data, shown as stale.
+					if err != nil && results[i] != nil && results[i].err == nil {
+						if current == i {
+							items.SetError(errorText("failed to load "+strings.ToLower(k.Title), err))
+						}
+						return
+					}
+
+					results[i] = &kindResult{data: data, err: err}
+					kinds.GetCell(i, 1).SetText(countText(results[i]))
+					if current == i {
+						showKind(i)
+					}
+				})
+			}(i, k)
+		}
+
+		if manual {
+			desc.Refresh()
+		}
 	}
+
+	refresh(false)
 
 	content := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(kinds, 22, 0, true).
@@ -114,6 +145,7 @@ func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace stri
 		View:      view,
 		Focus:     []tview.Primitive{kinds, items.View(), desc.View()},
 		Keys:      namespaceKeys,
+		Refresh:   refresh,
 		OnClose: func() {
 			cancel()
 			desc.Stop()

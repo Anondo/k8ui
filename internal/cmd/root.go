@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"time"
 
 	ctui "github.com/Anondo/k8ui/cluster/delivery/tui"
 	cusecase "github.com/Anondo/k8ui/cluster/usecase"
@@ -25,8 +26,12 @@ var rootCMD = &cobra.Command{
 // k8sOpts holds the kubeconfig flag values.
 var k8sOpts service.Options
 
+// refreshInterval is how often the visible screen auto-refreshes (0 disables).
+var refreshInterval time.Duration
+
 func init() {
 	f := rootCMD.PersistentFlags()
+	f.DurationVar(&refreshInterval, "refresh", 5*time.Second, "auto-refresh interval, e.g. 2s or 1m (0 disables)")
 	f.StringVar(&k8sOpts.Kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")
 	f.StringVar(&k8sOpts.Context, "context", "", "kubeconfig context to use (default: current-context)")
 	f.StringVarP(&k8sOpts.Namespace, "namespace", "n", "", "namespace to use (default: the context's namespace)")
@@ -51,7 +56,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	}
 
 	app := tview.NewApplication()
-	navigator := nav.New(app, clusterInfoBox)
+	navigator := nav.New(app, clusterInfoBox, refreshInterval)
 
 	// Cluster Info shows the namespace being viewed (kubeconfig's when none).
 	navigator.OnNamespaceChange(clusterDelivery.SetNamespace)

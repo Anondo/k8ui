@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"context"
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -14,7 +16,9 @@ const requestTimeout = 10 * time.Second
 // ResourceTable is a kubectl-get style table; all methods must run on the UI goroutine.
 type ResourceTable struct {
 	view     *tview.Table
+	title    string
 	rows     []domain.Row
+	quiet    bool // suppresses onChange while a refresh re-selects the same row
 	onChange func(domain.Row)
 	onEnter  func(domain.Row)
 }
@@ -28,13 +32,12 @@ func NewResourceTable(title string) *ResourceTable {
 			SetSelectable(true, false),
 	}
 
-	t.view.
-		SetBorder(true).
-		SetTitle(title)
+	t.view.SetBorder(true)
+	t.SetTitle(title)
 
 	// Report selection changes only while focused, so tables sharing a pane don't race.
 	t.view.SetSelectionChangedFunc(func(row, column int) {
-		if t.view.HasFocus() {
+		if t.view.HasFocus() && !t.quiet {
 			t.notifyChange()
 		}
 	})
@@ -58,8 +61,9 @@ func (t *ResourceTable) View() *tview.Table {
 	return t.view
 }
 
-// SetTitle changes the table's border title.
+// SetTitle changes the table's border title (and clears any stale marker).
 func (t *ResourceTable) SetTitle(title string) {
+	t.title = title
 	t.view.SetTitle(title)
 }
 
@@ -73,10 +77,15 @@ func (t *ResourceTable) OnEnter(f func(domain.Row)) {
 	t.onEnter = f
 }
 
-// SetData replaces the table contents and selects the first row.
+// SetData replaces the contents, keeping the selected object and scroll position across refreshes.
 func (t *ResourceTable) SetData(data *domain.Table) {
 
+	prev, hadPrev := t.Selected()
+	prevRow, _ := t.view.GetSelection()
+	offsetRow, _ := t.view.GetOffset()
+
 	t.view.Clear()
+	t.view.SetTitle(t.title)
 	t.rows = data.Rows
 
 	for col, h := range data.Headers {
@@ -91,20 +100,49 @@ func (t *ResourceTable) SetData(data *domain.Table) {
 
 	if len(data.Rows) == 0 {
 		t.view.SetCell(1, 0, newCell("[gray]no resources found[-]", tcell.StyleDefault).SetSelectable(false))
+		t.view.ScrollToBeginning()
+		return
 	}
 
-	t.view.ScrollToBeginning()
-
-	// Select the first data row so Enter works without moving first.
-	if len(data.Rows) > 0 {
+	if !hadPrev {
+		// First load: select the first row so Enter works without moving first.
+		t.view.ScrollToBeginning()
 		t.view.Select(1, 0)
+		return
 	}
+
+	t.view.SetOffset(offsetRow, 0)
+
+	// Same object still listed: re-select it silently so the description isn't refetched.
+	for i, row := range data.Rows {
+		if row.Namespace == prev.Namespace && row.Name == prev.Name {
+			t.quiet = true
+			t.view.Select(i+1, 0)
+			t.quiet = false
+			return
+		}
+	}
+
+	// It's gone: select the row now at its position, which reports the change.
+	t.view.Select(min(prevRow, len(data.Rows)), 0)
+}
+
+// SetError shows a load failure; existing data stays visible with a stale marker in the title.
+func (t *ResourceTable) SetError(msg string) {
+
+	if len(t.rows) == 0 {
+		t.SetMessage(msg)
+		return
+	}
+
+	t.view.SetTitle(t.title + "[red](refresh failed)[-] ")
 }
 
 // SetMessage replaces the table contents with a single message row.
 func (t *ResourceTable) SetMessage(msg string) {
 
 	t.view.Clear()
+	t.view.SetTitle(t.title)
 	t.rows = nil
 	t.view.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 }
@@ -125,6 +163,49 @@ func (t *ResourceTable) notifyChange() {
 	if r, ok := t.Selected(); ok && t.onChange != nil {
 		t.onChange(r)
 	}
+}
+
+// guard skips starting a load while the previous one is still running (UI goroutine only).
+type guard struct {
+	busy    bool
+	waiters []func(error) // told the result of the running load
+}
+
+// start reports whether to begin a load; wait (optional) receives the result of whichever load is running.
+func (g *guard) start(wait func(error)) bool {
+	if wait != nil {
+		g.waiters = append(g.waiters, wait)
+	}
+	if g.busy {
+		return false
+	}
+	g.busy = true
+	return true
+}
+
+// finish marks the load finished and passes err to any waiters.
+func (g *guard) finish(err error) {
+	g.busy = false
+	for _, w := range g.waiters {
+		w(err)
+	}
+	g.waiters = nil
+}
+
+// trackIf returns a refresh-status tracker for manual refreshes, or nil for automatic ones.
+func trackIf(n *nav.Navigator, manual bool) func(error) {
+	if !manual {
+		return nil
+	}
+	return n.Track()
+}
+
+// loadErr hides errors caused by the screen closing, so they don't count as refresh failures.
+func loadErr(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
 }
 
 // errorText formats an error as escaped red text for tview.

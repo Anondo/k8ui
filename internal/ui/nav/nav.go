@@ -3,6 +3,7 @@ package nav
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -16,6 +17,7 @@ type Screen struct {
 	Focus     []tview.Primitive // Tab order; the first gets focus when pushed
 	Keys      string            // help text for the Keys box
 	OnClose   func()            // optional cleanup when popped
+	Refresh   func(manual bool) // optional reload; manual is true for the r key
 
 	lastFocus tview.Primitive // restored when returning to this screen
 	page      string
@@ -30,10 +32,19 @@ type Navigator struct {
 	stack []*Screen
 
 	onNamespace func(string) // called with the viewed namespace when screens change
+
+	// Manual refresh status shown in the title (UI goroutine only).
+	inflight int       // tracked loads still running
+	failed   bool      // a load in the current round failed
+	updated  time.Time // when the last round finished; zero hides the status
+	round    int       // bumped per round, so an old round's clear timer is ignored
 }
 
-// New builds the frame with header (e.g. cluster info) above the screen stack.
-func New(app *tview.Application, header tview.Primitive) *Navigator {
+// statusLinger is how long the finished-refresh status stays in the title.
+const statusLinger = 3 * time.Second
+
+// New builds the frame with header (e.g. cluster info) above the screen stack; interval > 0 auto-refreshes the top screen.
+func New(app *tview.Application, header tview.Primitive, interval time.Duration) *Navigator {
 
 	n := &Navigator{
 		app:   app,
@@ -50,14 +61,29 @@ func New(app *tview.Application, header tview.Primitive) *Navigator {
 		AddItem(n.keys, 0, 1, false)  // 1/4 width
 
 	n.frame = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(top, 10, 1, false). // ~fixed height row for top
+		AddItem(top, 11, 1, false). // ~fixed height row for top
 		AddItem(n.pages, 0, 1, true)
 
 	n.frame.SetBorder(true)
 
 	app.SetInputCapture(n.handleKey)
 
+	if interval > 0 {
+		go func() {
+			for range time.Tick(interval) {
+				n.Queue(func() { n.refreshTop(false) })
+			}
+		}()
+	}
+
 	return n
+}
+
+// refreshTop reloads the visible screen, if it supports refreshing (UI goroutine only).
+func (n *Navigator) refreshTop(manual bool) {
+	if top := n.top(); top != nil && top.Refresh != nil {
+		top.Refresh(manual)
+	}
 }
 
 // Root returns the primitive to pass to app.SetRoot.
@@ -68,6 +94,49 @@ func (n *Navigator) Root() tview.Primitive {
 // Queue runs f on the UI goroutine and redraws; safe from any goroutine.
 func (n *Navigator) Queue(f func()) {
 	n.app.QueueUpdateDraw(f)
+}
+
+// Track records a load started by a manual refresh for the title status; call the returned func once with its result (UI goroutine only).
+func (n *Navigator) Track() func(error) {
+
+	// A new round starts when nothing is in flight.
+	if n.inflight == 0 {
+		n.round++
+		n.failed = false
+		n.updated = time.Time{}
+	}
+	n.inflight++
+	n.renderTitle()
+
+	finished := false
+	return func(err error) {
+		if finished {
+			return
+		}
+		finished = true
+
+		n.inflight--
+		if err != nil {
+			n.failed = true
+		}
+
+		if n.inflight == 0 {
+			n.updated = time.Now()
+
+			// Clear the status after a while unless a newer round has started.
+			round := n.round
+			time.AfterFunc(statusLinger, func() {
+				n.Queue(func() {
+					if n.round == round && n.inflight == 0 {
+						n.updated = time.Time{}
+						n.renderTitle()
+					}
+				})
+			})
+		}
+
+		n.renderTitle()
+	}
 }
 
 // OnNamespaceChange sets f to receive the innermost viewed namespace ("" if none) on every screen change.
@@ -120,6 +189,9 @@ func (n *Navigator) Pop() {
 	}
 
 	n.refreshChrome()
+
+	// Hidden screens don't auto-refresh, so catch up the one being revealed.
+	n.refreshTop(false)
 }
 
 // top returns the current screen, or nil if the stack is empty.
@@ -130,20 +202,17 @@ func (n *Navigator) top() *Screen {
 	return n.stack[len(n.stack)-1]
 }
 
-// refreshChrome updates the breadcrumb title and Keys box for the current screen.
+// refreshChrome updates the title, viewed namespace and Keys box for the current screen.
 func (n *Navigator) refreshChrome() {
 
-	crumbs := []string{"K8UI"}
+	n.renderTitle()
+
 	namespace := ""
 	for _, s := range n.stack {
-		if s.Name != "" {
-			crumbs = append(crumbs, s.Name)
-		}
 		if s.Namespace != "" {
 			namespace = s.Namespace
 		}
 	}
-	n.frame.SetTitle(" " + tview.Escape(strings.Join(crumbs, " › ")) + " ")
 
 	if n.onNamespace != nil {
 		n.onNamespace(namespace)
@@ -154,7 +223,32 @@ func (n *Navigator) refreshChrome() {
 	}
 }
 
-// handleKey implements the global keys: Tab/Shift+Tab, Esc and q.
+// renderTitle writes the breadcrumb plus any manual refresh status into the frame title.
+func (n *Navigator) renderTitle() {
+
+	crumbs := []string{"K8UI"}
+	for _, s := range n.stack {
+		if s.Name != "" {
+			crumbs = append(crumbs, s.Name)
+		}
+	}
+
+	title := " " + tview.Escape(strings.Join(crumbs, " › "))
+
+	switch {
+	case n.inflight > 0:
+		title += " · [yellow]⟳ refreshing…[-]"
+	case n.updated.IsZero():
+	case n.failed:
+		title += " · [red]⚠ refresh failed " + n.updated.Format("15:04:05") + "[-]"
+	default:
+		title += " · [green]✓ refreshed " + n.updated.Format("15:04:05") + "[-]"
+	}
+
+	n.frame.SetTitle(title + " ")
+}
+
+// handleKey implements the global keys: Tab/Shift+Tab, Esc, r and q.
 func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 
 	top := n.top()
@@ -179,6 +273,9 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	}
 
 	switch event.Rune() {
+	case 'r':
+		n.refreshTop(true)
+		return nil
 	case 'q', 'Q':
 		n.app.Stop()
 		return nil

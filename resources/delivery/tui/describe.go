@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/rivo/tview"
 )
 
@@ -16,7 +17,9 @@ const describeDebounce = 200 * time.Millisecond
 type DescribePane struct {
 	view    *tview.TextView
 	usecase domain.ResourceUsecase
-	queue   func(func())
+	nav     *nav.Navigator
+
+	last *describeTarget // object currently shown, for Refresh (UI goroutine only)
 
 	mu     sync.Mutex
 	seq    uint64             // bumped per request; results for older seqs are dropped
@@ -24,8 +27,15 @@ type DescribePane struct {
 	cancel context.CancelFunc // in-flight request
 }
 
-// NewDescribePane returns an empty description pane; queue must run funcs on the UI goroutine.
-func NewDescribePane(uc domain.ResourceUsecase, queue func(func())) *DescribePane {
+// describeTarget identifies the object a description is for.
+type describeTarget struct {
+	kind      domain.Kind
+	namespace string
+	name      string
+}
+
+// NewDescribePane returns an empty description pane.
+func NewDescribePane(uc domain.ResourceUsecase, n *nav.Navigator) *DescribePane {
 
 	d := &DescribePane{
 		view: tview.NewTextView().
@@ -33,7 +43,7 @@ func NewDescribePane(uc domain.ResourceUsecase, queue func(func())) *DescribePan
 			SetWrap(true).
 			SetScrollable(true),
 		usecase: uc,
-		queue:   queue,
+		nav:     n,
 	}
 
 	d.view.SetBorder(true)
@@ -51,20 +61,34 @@ func (d *DescribePane) View() *tview.TextView {
 func (d *DescribePane) Show(kind domain.Kind, namespace, name string) {
 
 	seq := d.supersede()
+	target := describeTarget{kind: kind, namespace: namespace, name: name}
+	d.last = &target
 
 	d.view.SetTitle(" Description: " + tview.Escape(name) + " ")
 	d.view.SetText("[yellow]fetching description...[-]")
 	d.view.ScrollToBeginning()
 
 	d.mu.Lock()
-	d.timer = time.AfterFunc(describeDebounce, func() { d.fetch(seq, kind, namespace, name) })
+	d.timer = time.AfterFunc(describeDebounce, func() { d.fetch(seq, target, false, nil) })
 	d.mu.Unlock()
+}
+
+// Refresh refetches the shown object immediately, keeping the scroll position; it counts toward the manual refresh status (UI goroutine only).
+func (d *DescribePane) Refresh() {
+
+	if d.last == nil {
+		return
+	}
+
+	seq := d.supersede()
+	go d.fetch(seq, *d.last, true, d.nav.Track())
 }
 
 // SetMessage cancels any pending request and shows msg (UI goroutine only).
 func (d *DescribePane) SetMessage(msg string) {
 
 	d.supersede()
+	d.last = nil
 
 	d.view.SetTitle(" Description ")
 	d.view.SetText(msg)
@@ -102,8 +126,9 @@ func (d *DescribePane) current(seq uint64) bool {
 	return seq == d.seq
 }
 
-// fetch runs one describe request and renders it if it is still current.
-func (d *DescribePane) fetch(seq uint64, kind domain.Kind, namespace, name string) {
+// fetch runs one describe request and renders it if still current; keepScroll preserves the reading position,
+// and done (optional) gets the result on the UI goroutine, nil if superseded.
+func (d *DescribePane) fetch(seq uint64, target describeTarget, keepScroll bool, done func(error)) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 	defer cancel()
@@ -111,23 +136,40 @@ func (d *DescribePane) fetch(seq uint64, kind domain.Kind, namespace, name strin
 	d.mu.Lock()
 	if seq != d.seq {
 		d.mu.Unlock()
+		if done != nil {
+			d.nav.Queue(func() { done(nil) })
+		}
 		return
 	}
 	d.cancel = cancel
 	d.mu.Unlock()
 
-	text, err := d.usecase.Describe(ctx, kind, namespace, name)
+	text, err := d.usecase.Describe(ctx, target.kind, target.namespace, target.name)
 	if err != nil {
-		text = errorText("failed to describe "+name, err)
+		text = errorText("failed to describe "+target.name, err)
 	} else {
 		text = tview.Escape(text)
 	}
 
-	d.queue(func() {
+	d.nav.Queue(func() {
 		if !d.current(seq) {
+			if done != nil {
+				done(nil)
+			}
 			return
 		}
+
+		if done != nil {
+			done(err)
+		}
+
+		// Read the offset now, not at request time, so scrolling during the fetch is kept.
+		row, col := d.view.GetScrollOffset()
 		d.view.SetText(text)
-		d.view.ScrollToBeginning()
+		if keepScroll {
+			d.view.ScrollTo(row, col)
+		} else {
+			d.view.ScrollToBeginning()
+		}
 	})
 }
