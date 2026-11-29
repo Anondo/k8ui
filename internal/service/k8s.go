@@ -64,8 +64,9 @@ type TableRowData struct {
 type K8sService interface {
 	ClusterInfo() (*ClusterData, error)
 	ServerVersion(context.Context) (string, error)
-	Table(ctx context.Context, group, version, resource, namespace string) (*TableData, error)
+	Table(ctx context.Context, group, version, resource, namespace, fieldSelector string) (*TableData, error)
 	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
+	NodeStats(ctx context.Context, name string) (*NodeStats, error)
 }
 
 // NewK8s ...
@@ -169,13 +170,17 @@ func (ks *K8sSvc) ServerVersion(ctx context.Context) (string, error) {
 }
 
 // Table lists a resource as the server-side table `kubectl get` shows; namespace "" means all/cluster-scoped.
-func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace string) (*TableData, error) {
+func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace, fieldSelector string) (*TableData, error) {
 
-	body, err := ks.clientSet.Discovery().RESTClient().Get().
+	req := ks.clientSet.Discovery().RESTClient().Get().
 		AbsPath(resourcePath(group, version, resource, namespace)).
-		SetHeader("Accept", tableAccept).
-		Do(ctx).
-		Raw()
+		SetHeader("Accept", tableAccept)
+
+	if fieldSelector != "" {
+		req = req.Param("fieldSelector", fieldSelector)
+	}
+
+	body, err := req.Do(ctx).Raw()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list %s: %v", resource, err)
 	}

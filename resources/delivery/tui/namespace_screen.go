@@ -87,7 +87,7 @@ func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace stri
 		go func(i int, k domain.Kind) {
 
 			reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
-			data, err := uc.List(reqCtx, k, namespace)
+			data, err := uc.List(reqCtx, k, domain.Query{Namespace: namespace})
 			reqCancel()
 
 			n.Queue(func() {
@@ -109,10 +109,11 @@ func NamespaceScreen(n *nav.Navigator, uc domain.ResourceUsecase, namespace stri
 		AddItem(desc.View(), 0, 2, false)
 
 	return &nav.Screen{
-		Name:  namespace,
-		View:  view,
-		Focus: []tview.Primitive{kinds, items.View(), desc.View()},
-		Keys:  namespaceKeys,
+		Name:      namespace,
+		Namespace: namespace,
+		View:      view,
+		Focus:     []tview.Primitive{kinds, items.View(), desc.View()},
+		Keys:      namespaceKeys,
 		OnClose: func() {
 			cancel()
 			desc.Stop()

@@ -10,11 +10,12 @@ import (
 
 // Screen is one page in the navigation stack.
 type Screen struct {
-	Name    string            // breadcrumb label
-	View    tview.Primitive   // screen content
-	Focus   []tview.Primitive // Tab order; the first gets focus when pushed
-	Keys    string            // help text for the Keys box
-	OnClose func()            // optional cleanup when popped
+	Name      string            // breadcrumb label
+	Namespace string            // namespace being viewed, "" if none
+	View      tview.Primitive   // screen content
+	Focus     []tview.Primitive // Tab order; the first gets focus when pushed
+	Keys      string            // help text for the Keys box
+	OnClose   func()            // optional cleanup when popped
 
 	lastFocus tview.Primitive // restored when returning to this screen
 	page      string
@@ -27,6 +28,8 @@ type Navigator struct {
 	pages *tview.Pages
 	keys  *tview.TextView
 	stack []*Screen
+
+	onNamespace func(string) // called with the viewed namespace when screens change
 }
 
 // New builds the frame with header (e.g. cluster info) above the screen stack.
@@ -65,6 +68,11 @@ func (n *Navigator) Root() tview.Primitive {
 // Queue runs f on the UI goroutine and redraws; safe from any goroutine.
 func (n *Navigator) Queue(f func()) {
 	n.app.QueueUpdateDraw(f)
+}
+
+// OnNamespaceChange sets f to receive the innermost viewed namespace ("" if none) on every screen change.
+func (n *Navigator) OnNamespaceChange(f func(string)) {
+	n.onNamespace = f
 }
 
 // SetFocus moves keyboard focus to p (UI goroutine only).
@@ -126,12 +134,20 @@ func (n *Navigator) top() *Screen {
 func (n *Navigator) refreshChrome() {
 
 	crumbs := []string{"K8UI"}
+	namespace := ""
 	for _, s := range n.stack {
 		if s.Name != "" {
 			crumbs = append(crumbs, s.Name)
 		}
+		if s.Namespace != "" {
+			namespace = s.Namespace
+		}
 	}
 	n.frame.SetTitle(" " + tview.Escape(strings.Join(crumbs, " › ")) + " ")
+
+	if n.onNamespace != nil {
+		n.onNamespace(namespace)
+	}
 
 	if top := n.top(); top != nil {
 		n.keys.SetText(top.Keys)

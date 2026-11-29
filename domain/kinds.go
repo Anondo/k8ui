@@ -1,14 +1,15 @@
 package domain
 
-// Cluster-scoped kinds shown on the main screen.
+// Kinds referenced directly by screens.
 var (
 	KindNode      = Kind{Title: "Nodes", Version: "v1", Resource: "nodes", Kind: "Node"}
 	KindNamespace = Kind{Title: "Namespaces", Version: "v1", Resource: "namespaces", Kind: "Namespace"}
+	KindPod       = Kind{Title: "Pods", Version: "v1", Resource: "pods", Kind: "Pod"}
 )
 
 // NamespacedKinds are the resource types shown on the namespace screen, in display order.
 var NamespacedKinds = []Kind{
-	{Title: "Pods", Version: "v1", Resource: "pods", Kind: "Pod"},
+	KindPod,
 	{Title: "Deployments", Group: "apps", Version: "v1", Resource: "deployments", Kind: "Deployment"},
 	{Title: "StatefulSets", Group: "apps", Version: "v1", Resource: "statefulsets", Kind: "StatefulSet"},
 	{Title: "DaemonSets", Group: "apps", Version: "v1", Resource: "daemonsets", Kind: "DaemonSet"},

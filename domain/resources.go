@@ -24,8 +24,14 @@ type Row struct {
 	Cells     []string
 }
 
+// Query narrows a listing; empty fields mean all namespaces / no filter.
+type Query struct {
+	Namespace     string
+	FieldSelector string // e.g. "spec.nodeName=node-1"
+}
+
 // ResourceUsecase lists and describes resources of any Kind.
 type ResourceUsecase interface {
-	List(ctx context.Context, kind Kind, namespace string) (*Table, error)
+	List(ctx context.Context, kind Kind, query Query) (*Table, error)
 	Describe(ctx context.Context, kind Kind, namespace, name string) (string, error)
 }

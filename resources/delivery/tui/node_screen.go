@@ -1,0 +1,208 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/rivo/tview"
+)
+
+// nodeKeys is the Keys box text for the node screen.
+const nodeKeys = "" +
+	"[yellow]Global[-]\n" +
+	"  Tab/⇧Tab  Switch panel\n" +
+	"  Esc / q   Back / Quit\n" +
+	"[yellow]Pods[-]\n" +
+	"  ↑/↓       Select & describe\n" +
+	"[yellow]Description[-]\n" +
+	"  ↑/↓ PgUp/PgDn Scroll\n"
+
+// barWidth is the number of cells in a usage bar.
+const barWidth = 20
+
+// NodeScreen shows a node's usage and the pods scheduled on it, with a description pane.
+func NodeScreen(n *nav.Navigator, uc domain.ResourceUsecase, nuc domain.NodeUsecase, node string) *nav.Screen {
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	desc := NewDescribePane(uc, n.Queue)
+
+	title := " Pods on " + tview.Escape(node) + " "
+	pods := NewResourceTable(title)
+	pods.OnChange(func(r domain.Row) { desc.Show(domain.KindPod, r.Namespace, r.Name) })
+
+	usage := tview.NewTextView().
+		SetDynamicColors(true).
+		SetWrap(false).
+		SetText("[yellow]loading...[-]")
+	usage.
+		SetBorder(true).
+		SetTitle(" Usage ")
+
+	go loadTable(ctx, n.Queue, uc, domain.KindPod, domain.Query{FieldSelector: "spec.nodeName=" + node}, pods,
+		func(data *domain.Table) {
+			pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))
+		})
+
+	go func() {
+
+		reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
+		defer reqCancel()
+
+		u, err := nuc.Usage(reqCtx, node)
+
+		n.Queue(func() {
+			if err != nil {
+				usage.SetText(errorText("failed to load node usage", err))
+				return
+			}
+			usage.SetText(renderUsage(u))
+		})
+	}()
+
+	view := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(usage, 7, 0, false).
+		AddItem(pods.View(), 0, 3, true).
+		AddItem(desc.View(), 0, 2, false)
+
+	return &nav.Screen{
+		Name:  node,
+		View:  view,
+		Focus: []tview.Primitive{pods.View(), desc.View()},
+		Keys:  nodeKeys,
+		OnClose: func() {
+			cancel()
+			desc.Stop()
+		},
+	}
+}
+
+// renderUsage formats the Usage box: CPU, memory, disk and pod bars plus a status line.
+func renderUsage(u *domain.NodeUsage) string {
+
+	var b strings.Builder
+
+	fmt.Fprintf(&b, "%-7s %s\n", "CPU", computeLine(u.CPU, u.MetricsErr, formatCPU))
+	fmt.Fprintf(&b, "%-7s %s\n", "Memory", computeLine(u.Memory, u.MetricsErr, formatBytes))
+	fmt.Fprintf(&b, "%-7s %s\n", "Disk", diskLine(u.Disk, u.DiskErr))
+	fmt.Fprintf(&b, "%-7s %s %d of %d\n", "Pods", bar(percent(u.Pods.Used, u.Pods.Total)), u.Pods.Used, u.Pods.Total)
+	fmt.Fprintf(&b, "%-7s %s", "Status", statusLine(u))
+
+	return b.String()
+}
+
+// computeLine renders CPU/memory: the bar shows live use when known, else requests.
+func computeLine(r domain.ResourceUsage, metricsErr error, format func(int64) string) string {
+
+	parts := []string{}
+	barPct := percent(r.Requests, r.Total)
+
+	if r.Used >= 0 {
+		barPct = percent(r.Used, r.Total)
+		parts = append(parts, fmt.Sprintf("used %s (%d%%)", format(r.Used), barPct))
+	}
+
+	parts = append(parts,
+		fmt.Sprintf("requests %s (%d%%)", format(r.Requests), percent(r.Requests, r.Total)),
+		fmt.Sprintf("limits %s (%d%%)", format(r.Limits), percent(r.Limits, r.Total)),
+		fmt.Sprintf("allocatable %s", format(r.Total)),
+	)
+
+	line := bar(barPct) + " " + strings.Join(parts, " · ")
+	if metricsErr != nil {
+		line += " · [gray]live usage unavailable[-]"
+	}
+
+	return line
+}
+
+// diskLine renders the node root filesystem use, or why it is unavailable.
+func diskLine(d domain.ResourceUsage, diskErr error) string {
+
+	if diskErr != nil || d.Used < 0 {
+		line := "[gray]usage unavailable[-]"
+		if d.Total > 0 {
+			line = fmt.Sprintf("capacity %s · %s", formatBytes(d.Total), line)
+		}
+		return line
+	}
+
+	pct := percent(d.Used, d.Total)
+	return fmt.Sprintf("%s used %s of %s (%d%%) · free %s",
+		bar(pct), formatBytes(d.Used), formatBytes(d.Total), pct, formatBytes(d.Total-d.Used))
+}
+
+// statusLine renders readiness, schedulability and kubelet version.
+func statusLine(u *domain.NodeUsage) string {
+
+	ready := "[green]Ready[-]"
+	if !u.Ready {
+		ready = "[red]NotReady[-]"
+	}
+
+	sched := "[green]Schedulable[-]"
+	if !u.Schedulable {
+		sched = "[yellow]Cordoned[-]"
+	}
+
+	return ready + " · " + sched + " · kubelet " + tview.Escape(u.KubeletVersion)
+}
+
+// bar renders a usage bar coloured green/yellow/red by percentage.
+func bar(pct int) string {
+
+	filled := pct * barWidth / 100
+	if filled > barWidth {
+		filled = barWidth
+	}
+	if filled < 0 {
+		filled = 0
+	}
+
+	color := "green"
+	switch {
+	case pct >= 90:
+		color = "red"
+	case pct >= 70:
+		color = "yellow"
+	}
+
+	return "[" + color + "]" + strings.Repeat("█", filled) + "[-][gray]" + strings.Repeat("░", barWidth-filled) + "[-]"
+}
+
+// percent returns a/b as a rounded integer percentage (0 when b is 0).
+func percent(a, b int64) int {
+	if b <= 0 {
+		return 0
+	}
+	return int((float64(a)/float64(b))*100 + 0.5)
+}
+
+// formatCPU renders millicores like kubectl: "800m", or cores ("1.5") at 1000m and above.
+func formatCPU(m int64) string {
+	if m < 1000 {
+		return fmt.Sprintf("%dm", m)
+	}
+	return strconv.FormatFloat(float64(m)/1000, 'f', -1, 64)
+}
+
+// formatBytes renders bytes with binary units, e.g. "2.2Gi".
+func formatBytes(b int64) string {
+
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%dB", b)
+	}
+
+	div, exp := int64(unit), 0
+	for n := b / unit; n >= unit && exp < 4; n /= unit {
+		div *= unit
+		exp++
+	}
+
+	return fmt.Sprintf("%.1f%ci", float64(b)/float64(div), "KMGTP"[exp])
+}

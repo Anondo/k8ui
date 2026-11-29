@@ -41,6 +41,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 
 	clusterUsecase := cusecase.NewCluster(k8sService)
 	resourceUsecase := rusecase.NewResources(k8sService)
+	nodeUsecase := rusecase.NewNodes(k8sService)
 
 	clusterDelivery := ctui.NewCluster(clusterUsecase)
 
@@ -52,13 +53,16 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	app := tview.NewApplication()
 	navigator := nav.New(app, clusterInfoBox)
 
+	// Cluster Info shows the namespace being viewed (kubeconfig's when none).
+	navigator.OnNamespaceChange(clusterDelivery.SetNamespace)
+
 	// SetRoot first: it resets focus, and Push sets the first screen's focus.
 	app.SetRoot(navigator.Root(), true).EnableMouse(true)
 
 	// Load cluster data in the background so the UI shows up immediately.
 	go clusterDelivery.LoadVersion(navigator.Queue)
 
-	navigator.Push(rtui.MainScreen(navigator, resourceUsecase))
+	navigator.Push(rtui.MainScreen(navigator, resourceUsecase, nodeUsecase))
 
 	if err := app.Run(); err != nil {
 		return fmt.Errorf("failed to run app: %v", err)
