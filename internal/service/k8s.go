@@ -73,6 +73,10 @@ type K8sService interface {
 	WorkloadSelector(ctx context.Context, group, kind, namespace, name string) (string, error)
 	Secret(ctx context.Context, namespace, name string) (*KeyData, error)
 	ConfigMap(ctx context.Context, namespace, name string) (*KeyData, error)
+	PodPorts(ctx context.Context, namespace, pod string) ([]PortData, error)
+	ServicePorts(ctx context.Context, namespace, service string) ([]PortData, error)
+	ResolveServicePort(ctx context.Context, namespace, service string, servicePort int32) (string, int, error)
+	PortForward(ctx context.Context, namespace, pod string, local, remote int, ready func()) error
 }
 
 // NewK8s ...
@@ -121,6 +125,9 @@ func NewK8s(opts Options) (K8sService, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to build rest config: %v", err)
 	}
+
+	// API deprecation warnings are printed to stderr, which would corrupt the TUI.
+	restCfg.WarningHandler = rest.NoWarnings{}
 
 	ks.restCfg = restCfg
 

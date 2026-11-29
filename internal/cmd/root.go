@@ -7,12 +7,15 @@ import (
 
 	ctui "github.com/Anondo/k8ui/cluster/delivery/tui"
 	cusecase "github.com/Anondo/k8ui/cluster/usecase"
+	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/service"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	rtui "github.com/Anondo/k8ui/resources/delivery/tui"
 	rusecase "github.com/Anondo/k8ui/resources/usecase"
+	"github.com/go-logr/logr"
 	"github.com/rivo/tview"
 	"github.com/spf13/cobra"
+	"k8s.io/klog/v2"
 )
 
 var rootCMD = &cobra.Command{
@@ -39,6 +42,9 @@ func init() {
 
 func k8ui(cmd *cobra.Command, args []string) error {
 
+	// Client libraries log through klog to stderr, which would draw over the TUI.
+	klog.SetLogger(logr.Discard())
+
 	k8sService, err := service.NewK8s(k8sOpts)
 	if err != nil {
 		return err
@@ -49,6 +55,10 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	nodeUsecase := rusecase.NewNodes(k8sService)
 	logsUsecase := rusecase.NewLogs(k8sService)
 	dataUsecase := rusecase.NewData(k8sService)
+	forwardUsecase := rusecase.NewForwards(k8sService)
+
+	// Port-forwards run in the background; quitting k8ui stops them.
+	defer forwardUsecase.StopAll()
 
 	clusterDelivery := ctui.NewCluster(clusterUsecase)
 
@@ -69,12 +79,27 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	// Load cluster data in the background so the UI shows up immediately.
 	go clusterDelivery.LoadVersion(navigator.Queue)
 
-	navigator.Push(rtui.MainScreen(navigator, rtui.Deps{
+	deps := rtui.Deps{
 		Resources: resourceUsecase,
 		Nodes:     nodeUsecase,
 		Logs:      logsUsecase,
 		Data:      dataUsecase,
-	}))
+		Forwards:  forwardUsecase,
+	}
+
+	// Forward changes update the title badge and show notices, whatever screen is open.
+	forwardUsecase.Subscribe(func(f domain.Forward) {
+		navigator.Queue(func() { rtui.OnForwardEvent(navigator, deps, f) })
+	})
+
+	// F opens the Port-forwards screen from anywhere.
+	navigator.BindKey('F', func() {
+		if navigator.TopName() != rtui.ForwardsScreenName {
+			navigator.Push(rtui.ForwardsScreen(navigator, deps))
+		}
+	})
+
+	navigator.Push(rtui.MainScreen(navigator, deps))
 
 	if err := app.Run(); err != nil {
 		return fmt.Errorf("failed to run app: %v", err)

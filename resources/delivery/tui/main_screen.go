@@ -13,8 +13,8 @@ import (
 const mainKeys = "" +
 	"[yellow]Global[-]\n" +
 	"  Tab/⇧Tab  Switch panel\n" +
-	"  r         Refresh\n" +
-	"  q         Quit\n" +
+	"  r / q     Refresh / Quit\n" +
+	"  F         Port-forwards\n" +
 	"[yellow]Tables[-]\n" +
 	"  ↑/↓       Select & describe\n" +
 	"  Enter     Open node/namespace\n" +

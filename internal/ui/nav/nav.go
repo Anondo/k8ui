@@ -41,6 +41,12 @@ type Navigator struct {
 
 	notice    string // short message shown in the title (UI goroutine only)
 	noticeSeq int    // bumped per notice, so an old notice's clear timer is ignored
+
+	badge      string          // persistent title suffix, e.g. active port-forwards (UI goroutine only)
+	globalKeys map[rune]func() // extra global keys
+
+	modal      tview.Primitive // open dialog, if any; it gets all keys except Esc
+	modalFocus tview.Primitive // focus to restore when the dialog closes
 }
 
 // statusLinger is how long the finished-refresh status stays in the title.
@@ -94,7 +100,8 @@ func (n *Navigator) Root() tview.Primitive {
 	return n.frame
 }
 
-// Queue runs f on the UI goroutine and redraws; safe from any goroutine.
+// Queue runs f on the UI goroutine and redraws, waiting until it has run; call it only from
+// background goroutines, never from the UI goroutine itself (that would deadlock).
 func (n *Navigator) Queue(f func()) {
 	n.app.QueueUpdateDraw(f)
 }
@@ -158,6 +165,64 @@ func (n *Navigator) Notify(msg string) {
 			}
 		})
 	})
+}
+
+// BindKey adds a global key (ignored while a dialog is open); f runs on the UI goroutine.
+func (n *Navigator) BindKey(key rune, f func()) {
+	if n.globalKeys == nil {
+		n.globalKeys = map[rune]func(){}
+	}
+	n.globalKeys[key] = f
+}
+
+// SetBadge sets a persistent, pre-formatted title suffix; "" clears it (UI goroutine only).
+func (n *Navigator) SetBadge(badge string) {
+	n.badge = badge
+	n.renderTitle()
+}
+
+// TopName returns the current screen's breadcrumb label.
+func (n *Navigator) TopName() string {
+	if top := n.top(); top != nil {
+		return top.Name
+	}
+	return ""
+}
+
+// ShowModal overlays p (e.g. a centred form) on the current screen and focuses focus; Esc closes it (UI goroutine only).
+func (n *Navigator) ShowModal(p, focus tview.Primitive) {
+
+	n.CloseModal()
+
+	n.modal = p
+	n.modalFocus = n.app.GetFocus()
+	n.pages.AddPage("modal", p, true, true)
+	n.app.SetFocus(focus)
+}
+
+// CloseModal removes the open dialog, if any, and restores focus (UI goroutine only).
+func (n *Navigator) CloseModal() {
+
+	if n.modal == nil {
+		return
+	}
+
+	n.pages.RemovePage("modal")
+	n.modal = nil
+	if n.modalFocus != nil {
+		n.app.SetFocus(n.modalFocus)
+	}
+}
+
+// Centered returns p in a w×h box centred over whatever is behind it.
+func Centered(p tview.Primitive, w, h int) tview.Primitive {
+	return tview.NewFlex().
+		AddItem(nil, 0, 1, false).
+		AddItem(tview.NewFlex().SetDirection(tview.FlexRow).
+			AddItem(nil, 0, 1, false).
+			AddItem(p, h, 0, true).
+			AddItem(nil, 0, 1, false), w, 0, true).
+		AddItem(nil, 0, 1, false)
 }
 
 // OnNamespaceChange sets f to receive the innermost viewed namespace ("" if none) on every screen change.
@@ -256,6 +321,10 @@ func (n *Navigator) renderTitle() {
 
 	title := " " + tview.Escape(strings.Join(crumbs, " › "))
 
+	if n.badge != "" {
+		title += " · " + n.badge
+	}
+
 	switch {
 	case n.inflight > 0:
 		title += " · [yellow]⟳ refreshing…[-]"
@@ -276,6 +345,15 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 
 	top := n.top()
 	if top == nil {
+		return event
+	}
+
+	// An open dialog gets every key (so typing works); Esc closes it.
+	if n.modal != nil {
+		if event.Key() == tcell.KeyEsc {
+			n.CloseModal()
+			return nil
+		}
 		return event
 	}
 
@@ -301,6 +379,11 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		return nil
 	case 'q', 'Q':
 		n.app.Stop()
+		return nil
+	}
+
+	if f, ok := n.globalKeys[event.Rune()]; ok && event.Key() == tcell.KeyRune {
+		f()
 		return nil
 	}
 

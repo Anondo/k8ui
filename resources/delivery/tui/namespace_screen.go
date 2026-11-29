@@ -20,8 +20,8 @@ const namespaceKeys = "" +
 	"  ↑/↓       Select & describe\n" +
 	"  Enter     Open resource list\n" +
 	"  l / x     Logs / Values\n" +
-	"[yellow]Description[-]\n" +
-	"  ↑/↓ PgUp/PgDn Scroll\n"
+	"  f / F     Forward / Forwards\n" +
+	"[yellow]Desc[-]  ↑/↓ PgUp/PgDn Scroll\n"
 
 // kindResult is the loaded listing (or error) for one kind.
 type kindResult struct {
@@ -97,6 +97,16 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			n.Push(LogsScreen(n, d, namespace, r.Name))
 		case k.IsWorkload():
 			n.Push(WorkloadPodsScreen(n, d, k, namespace, r.Name))
+		}
+	})
+
+	// f port-forwards a pod or service.
+	items.OnKey('f', func(r domain.Row) {
+		switch domain.NamespacedKinds[current] {
+		case domain.KindPod:
+			openForwardDialog(n, d, namespace, r.Name, false)
+		case domain.KindService:
+			openForwardDialog(n, d, namespace, r.Name, true)
 		}
 	})
 

@@ -8,4 +8,5 @@ type Deps struct {
 	Nodes     domain.NodeUsecase
 	Logs      domain.LogsUsecase
 	Data      domain.DataUsecase
+	Forwards  domain.ForwardUsecase
 }
