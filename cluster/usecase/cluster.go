@@ -38,6 +38,19 @@ func (c *Cluster) Info() (*domain.ClusterInfo, error) {
 	return ci, nil
 }
 
+// Contexts lists the kubeconfig's contexts, marking the one in use.
+func (c *Cluster) Contexts() []domain.ContextInfo {
+
+	cs := c.k8sSvc.Contexts()
+
+	out := make([]domain.ContextInfo, 0, len(cs))
+	for _, x := range cs {
+		out = append(out, domain.ContextInfo{Name: x.Name, Cluster: x.Cluster, User: x.User, Namespace: x.Namespace, Current: x.Current})
+	}
+
+	return out
+}
+
 // Version returns the API server version.
 func (c *Cluster) Version(ctx context.Context) (string, error) {
 	return c.k8sSvc.ServerVersion(ctx)

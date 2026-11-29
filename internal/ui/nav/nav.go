@@ -3,6 +3,7 @@ package nav
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -34,6 +35,9 @@ type Navigator struct {
 
 	onNamespace func(string) // called with the viewed namespace when screens change
 
+	closed    chan struct{} // closed by Close; stops the refresh timer and unblocks Queue
+	closeOnce sync.Once
+
 	// Manual refresh status shown in the title (UI goroutine only).
 	inflight int       // tracked loads still running
 	failed   bool      // a load in the current round failed
@@ -59,9 +63,10 @@ const statusLinger = 3 * time.Second
 func New(app *tview.Application, header tview.Primitive, interval time.Duration) *Navigator {
 
 	n := &Navigator{
-		app:   app,
-		pages: tview.NewPages(),
-		keys:  tview.NewTextView().SetDynamicColors(true),
+		closed: make(chan struct{}),
+		app:    app,
+		pages:  tview.NewPages(),
+		keys:   tview.NewTextView().SetDynamicColors(true),
 	}
 
 	n.keys.
@@ -82,8 +87,15 @@ func New(app *tview.Application, header tview.Primitive, interval time.Duration)
 
 	if interval > 0 {
 		go func() {
-			for range time.Tick(interval) {
-				n.Queue(func() { n.refreshTop(false) })
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-n.closed:
+					return
+				case <-ticker.C:
+					n.Queue(func() { n.refreshTop(false) })
+				}
 			}
 		}()
 	}
@@ -106,7 +118,34 @@ func (n *Navigator) Root() tview.Primitive {
 // Queue runs f on the UI goroutine and redraws, waiting until it has run; call it only from
 // background goroutines, never from the UI goroutine itself (that would deadlock).
 func (n *Navigator) Queue(f func()) {
-	n.app.QueueUpdateDraw(f)
+
+	select {
+	case <-n.closed:
+		return // the app has stopped; nothing would run f
+	default:
+	}
+
+	// Wait for f to run, or for Close (after which the app won't run it), so no caller hangs forever.
+	done := make(chan struct{})
+	go func() {
+		n.app.QueueUpdateDraw(f)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-n.closed:
+	}
+}
+
+// Close stops the refresh timer and releases goroutines waiting in Queue; call it once the app has stopped.
+func (n *Navigator) Close() {
+	n.closeOnce.Do(func() { close(n.closed) })
+}
+
+// Stop ends the app's event loop (Run returns); safe from any goroutine.
+func (n *Navigator) Stop() {
+	n.app.Stop()
 }
 
 // Track records a load started by a manual refresh for the title status; call the returned func once with its result (UI goroutine only).

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,7 @@ type TableRowData struct {
 // K8sService ...
 type K8sService interface {
 	ClusterInfo() (*ClusterData, error)
+	Contexts() []ContextData
 	ServerVersion(context.Context) (string, error)
 	Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error)
 	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
@@ -116,6 +118,17 @@ func NewK8s(opts Options) (K8sService, error) {
 		ks.currentContext = opts.Context
 	}
 
+	// client-go reports a context with a missing cluster/user only as "no configuration has been provided";
+	// say what's actually wrong.
+	if c, ok := rawCfg.Contexts[ks.currentContext]; ok {
+		if _, ok := rawCfg.Clusters[c.Cluster]; !ok {
+			return nil, fmt.Errorf("context %q refers to cluster %q, which isn't in the kubeconfig", ks.currentContext, c.Cluster)
+		}
+		if _, ok := rawCfg.AuthInfos[c.AuthInfo]; c.AuthInfo != "" && !ok {
+			return nil, fmt.Errorf("context %q refers to user %q, which isn't in the kubeconfig", ks.currentContext, c.AuthInfo)
+		}
+	}
+
 	// Effective namespace: --namespace, else context's namespace, else "default".
 	ns, _, err := clientConfig.Namespace()
 	if err != nil {
@@ -166,6 +179,39 @@ func (ks *K8sSvc) ClusterInfo() (*ClusterData, error) {
 	}
 
 	return cd, nil
+}
+
+// ContextData is one kubeconfig context.
+type ContextData struct {
+	Name      string
+	Cluster   string
+	User      string
+	Namespace string
+	Current   bool // the context k8ui is using
+}
+
+// Contexts lists the kubeconfig's contexts by name, marking the one in use (no network call).
+func (ks *K8sSvc) Contexts() []ContextData {
+
+	names := make([]string, 0, len(ks.rawCfg.Contexts))
+	for name := range ks.rawCfg.Contexts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	out := make([]ContextData, 0, len(names))
+	for _, name := range names {
+		c := ks.rawCfg.Contexts[name]
+		out = append(out, ContextData{
+			Name:      name,
+			Cluster:   c.Cluster,
+			User:      c.AuthInfo,
+			Namespace: c.Namespace,
+			Current:   name == ks.currentContext,
+		})
+	}
+
+	return out
 }
 
 // ServerVersion fetches the API server version, honouring ctx deadlines.

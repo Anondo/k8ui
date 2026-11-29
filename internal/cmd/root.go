@@ -45,9 +45,39 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	// Client libraries log through klog to stderr, which would draw over the TUI.
 	klog.SetLogger(logr.Discard())
 
-	k8sService, err := service.NewK8s(k8sOpts)
+	// Each context switch rebuilds the whole UI for the new cluster; runApp returns the context to switch to.
+	opts, prev := k8sOpts, k8sOpts
+	switching := false
+	notice := ""
+
+	for {
+		next, err := runApp(opts, notice)
+
+		switch {
+		case err != nil && switching:
+			// The chosen context couldn't be loaded: go back to the previous one and say why.
+			notice = "[red]⚠ couldn't switch to " + tview.Escape(opts.Context) + ": " + tview.Escape(shorten(err.Error(), 90)) + "[-]"
+			opts, switching = prev, false
+		case err != nil:
+			return err
+		case next == "":
+			return nil
+		default:
+			prev = opts
+			opts.Context = next
+			opts.Namespace = "" // use the new context's own namespace
+			switching = true
+			notice = "[green]✓ switched to context " + tview.Escape(next) + "[-]"
+		}
+	}
+}
+
+// runApp runs the UI for one kubeconfig context until quit (returns "") or a context switch (returns its name).
+func runApp(opts service.Options, notice string) (string, error) {
+
+	k8sService, err := service.NewK8s(opts)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	clusterUsecase := cusecase.NewCluster(k8sService)
@@ -58,18 +88,19 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	forwardUsecase := rusecase.NewForwards(k8sService)
 	shellUsecase := rusecase.NewShell(k8sService)
 
-	// Port-forwards run in the background; quitting k8ui stops them.
+	// Port-forwards run in the background; quitting k8ui (or switching context) stops them.
 	defer forwardUsecase.StopAll()
 
 	clusterDelivery := ctui.NewCluster(clusterUsecase)
 
 	clusterInfoBox, err := clusterDelivery.ClusterInfo()
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	app := tview.NewApplication()
 	navigator := nav.New(app, clusterInfoBox, refreshInterval)
+	defer navigator.Close()
 
 	// Cluster Info shows the namespace being viewed (kubeconfig's when none).
 	navigator.OnNamespaceChange(clusterDelivery.SetNamespace)
@@ -103,13 +134,52 @@ func k8ui(cmd *cobra.Command, args []string) error {
 		}
 	})
 
+	// c switches kubeconfig context: the UI is rebuilt for the chosen one.
+	switchTo := ""
+	navigator.BindKey('c', func() {
+
+		warning := ""
+		if n := runningForwards(deps); n > 0 {
+			warning = fmt.Sprintf("[yellow]switching stops %d port-forward(s)[-]", n)
+		}
+
+		clusterDelivery.ContextPicker(navigator, warning, func(name string) {
+			switchTo = name
+			navigator.Stop()
+		})
+	})
+
 	navigator.Push(rtui.MainScreen(navigator, deps))
 
-	if err := app.Run(); err != nil {
-		return fmt.Errorf("failed to run app: %v", err)
+	if notice != "" {
+		navigator.Notify(notice)
 	}
 
-	return nil
+	if err := app.Run(); err != nil {
+		return "", fmt.Errorf("failed to run app: %v", err)
+	}
+
+	return switchTo, nil
+}
+
+// shorten cuts s to at most max runes so title notices stay readable.
+func shorten(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max-1]) + "…"
+}
+
+// runningForwards counts port-forwards that are starting or active.
+func runningForwards(deps rtui.Deps) int {
+	count := 0
+	for _, f := range deps.Forwards.List() {
+		if f.Status == domain.ForwardActive || f.Status == domain.ForwardStarting {
+			count++
+		}
+	}
+	return count
 }
 
 // globalHelp lists the keys that work on every screen, for the ? popup.
@@ -126,6 +196,7 @@ func globalHelp() string {
 		"  r              Refresh now (" + refresh + ")\n" +
 		"  Esc            Back, or close a dialog\n" +
 		"  F              Port-forwards\n" +
+		"  c              Switch kubeconfig context (stops port-forwards)\n" +
 		"  ?              This help\n" +
 		"  q              Quit (stops port-forwards)\n"
 }

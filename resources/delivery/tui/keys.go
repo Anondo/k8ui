@@ -9,7 +9,7 @@ const (
 		"  Enter     Open node/namespace\n" +
 		"  y         YAML\n" +
 		"  Tab       Next panel\n" +
-		"  F         Port-forwards\n" +
+		"  F / c     Forwards / Context\n" +
 		"  r / q     Refresh / Quit\n" +
 		"  [yellow]?         All keys[-]\n"
 
