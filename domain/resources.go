@@ -2,16 +2,30 @@ package domain
 
 import "context"
 
-// Resource ...
-type Resource struct {
-	Name    string
-	IsReady bool
-	Roles   string
-	Age     string
+// Kind identifies a resource type the UI can list and describe.
+type Kind struct {
+	Title    string // display name, e.g. "Deployments"
+	Group    string // API group, "" for core
+	Version  string // API version, e.g. "v1"
+	Resource string // plural REST name, e.g. "deployments"
+	Kind     string // object kind, e.g. "Deployment"
 }
 
-// ResourceUsecase ...
+// Table is a kubectl-get style listing of one kind.
+type Table struct {
+	Headers []string
+	Rows    []Row
+}
+
+// Row is one listed object with its display cells.
+type Row struct {
+	Namespace string
+	Name      string
+	Cells     []string
+}
+
+// ResourceUsecase lists and describes resources of any Kind.
 type ResourceUsecase interface {
-	List(context.Context) ([]Resource, error)
-	Describe(context.Context, string) (*string, error)
+	List(ctx context.Context, kind Kind, namespace string) (*Table, error)
+	Describe(ctx context.Context, kind Kind, namespace, name string) (string, error)
 }

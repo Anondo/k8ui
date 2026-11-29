@@ -4,31 +4,30 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
 	"time"
 
-	coordv1 "k8s.io/api/coordination/v1"
-	v1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/version"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
+	"k8s.io/kubectl/pkg/describe"
 )
 
-// ResourceName ...
-type ResourceName string
-
-// Resources ...
-const (
-	K8sResourcePods ResourceName = "pods"
-)
+// tableAccept asks the API server for kubectl-get style tables, falling back to plain JSON.
+const tableAccept = "application/json;as=Table;v=v1;g=meta.k8s.io,application/json;as=Table;v=v1beta1;g=meta.k8s.io,application/json"
 
 // K8sSvc ...
 type K8sSvc struct {
 	rawCfg         api.Config
 	currentContext string
 	namespace      string
+	restCfg        *rest.Config
 	clientSet      *kubernetes.Clientset
 }
 
@@ -48,63 +47,25 @@ type ClusterData struct {
 	SelectedNamespace string
 }
 
-// NodeData ...
-type NodeData struct {
-	Name    string
-	IsReady bool
-	Roles   string
-	Age     string
+// TableData is a kubectl-get style listing (default columns only).
+type TableData struct {
+	Headers []string
+	Rows    []TableRowData
 }
 
-// NamespaceData ...
-type NamespaceData struct {
-	Name string
-}
-
-// PodOnNode ...
-type PodOnNode struct {
-	Namespace    string            `json:"namespace"`
-	Name         string            `json:"name"`
-	CPURequests  resource.Quantity `json:"cpu_requests"`
-	CPULimits    resource.Quantity `json:"cpu_limits"`
-	MemRequests  resource.Quantity `json:"mem_requests"`
-	MemLimits    resource.Quantity `json:"mem_limits"`
-	EpheRequests resource.Quantity `json:"ephe_requests"`
-	EpheLimits   resource.Quantity `json:"ephe_limits"`
-	Age          time.Duration     `json:"age"`
-}
-
-// AggregatedResources ...
-type AggregatedResources struct {
-	TotalRequests v1.ResourceList `json:"total_requests"`
-	TotalLimits   v1.ResourceList `json:"total_limits"`
-}
-
-// NodeDescribe ...
-type NodeDescribe struct {
-	Node       *v1.Node            `json:"node"`
-	Roles      []string            `json:"roles"`
-	Lease      *coordv1.Lease      `json:"lease"`
-	Pods       []PodOnNode         `json:"pods"`
-	Aggregated AggregatedResources `json:"aggregated"`
-	Events     []v1.Event          `json:"events"`
-}
-
-// NamespaceDescribe ...
-type NamespaceDescribe struct {
-	Namespace      *v1.Namespace
-	ResourceQuotas []v1.ResourceQuota
-	LimitRanges    []v1.LimitRange
+// TableRowData is one listed object with its display cells.
+type TableRowData struct {
+	Namespace string
+	Name      string
+	Cells     []string
 }
 
 // K8sService ...
 type K8sService interface {
 	ClusterInfo() (*ClusterData, error)
 	ServerVersion(context.Context) (string, error)
-	Nodes(context.Context) ([]NodeData, error)
-	Namespaces(context.Context) ([]NamespaceData, error)
-	DescribeNode(context.Context, string) (*NodeDescribe, error)
-	DescribeNamespace(context.Context, string) (*NamespaceDescribe, error)
+	Table(ctx context.Context, group, version, resource, namespace string) (*TableData, error)
+	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
 }
 
 // NewK8s ...
@@ -153,6 +114,8 @@ func NewK8s(opts Options) (K8sService, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to build rest config: %v", err)
 	}
+
+	ks.restCfg = restCfg
 
 	clientset, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
@@ -205,235 +168,127 @@ func (ks *K8sSvc) ServerVersion(ctx context.Context) (string, error) {
 	return info.String(), nil
 }
 
-// Nodes ...
-func (ks *K8sSvc) Nodes(ctx context.Context) ([]NodeData, error) {
+// Table lists a resource as the server-side table `kubectl get` shows; namespace "" means all/cluster-scoped.
+func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace string) (*TableData, error) {
 
-	nds := []NodeData{}
-
-	nodes, err := ks.clientSet.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	body, err := ks.clientSet.Discovery().RESTClient().Get().
+		AbsPath(resourcePath(group, version, resource, namespace)).
+		SetHeader("Accept", tableAccept).
+		Do(ctx).
+		Raw()
 	if err != nil {
-		return nil, fmt.Errorf("failed to list nodes: %v", err)
+		return nil, fmt.Errorf("failed to list %s: %v", resource, err)
 	}
 
-	for _, n := range nodes.Items {
-		node := NodeData{
-			Name:    n.Name,
-			IsReady: ks.isNodeReady(&n),
-			Roles:   ks.nodeRoles(&n),
-			Age:     ks.nodeAge(&n),
-		}
-
-		nds = append(nds, node)
+	var tbl metav1.Table
+	if err := json.Unmarshal(body, &tbl); err != nil {
+		return nil, fmt.Errorf("failed to decode %s table: %v", resource, err)
 	}
 
-	return nds, nil
-}
+	if len(tbl.ColumnDefinitions) == 0 {
+		return nil, fmt.Errorf("server did not return a table for %s", resource)
+	}
 
-func (ks *K8sSvc) isNodeReady(node *v1.Node) bool {
-	for _, cond := range node.Status.Conditions {
-		if cond.Type == v1.NodeReady && cond.Status == v1.ConditionTrue {
-			return true
+	// Keep priority-0 columns only, i.e. kubectl's default (non -o wide) view.
+	td := &TableData{}
+	var cols []int
+	for i, c := range tbl.ColumnDefinitions {
+		if c.Priority == 0 {
+			cols = append(cols, i)
+			td.Headers = append(td.Headers, strings.ToUpper(c.Name))
 		}
 	}
-	return false
-}
 
-func (ks *K8sSvc) nodeRoles(n *v1.Node) string {
-	roles := ""
-	for k := range n.Labels {
-		const prefix = "node-role.kubernetes.io/"
-		if len(k) > len(prefix) && k[:len(prefix)] == prefix {
-			if roles != "" {
-				roles += ","
+	for _, r := range tbl.Rows {
+
+		cells := make([]string, 0, len(cols))
+		for _, i := range cols {
+			cell := ""
+			if i < len(r.Cells) {
+				cell = formatCell(r.Cells[i])
 			}
-			roles += k[len(prefix):]
-		}
-	}
-	if roles == "" {
-		return "<none>"
-	}
-	return roles
-}
-
-func (ks *K8sSvc) nodeAge(n *v1.Node) string {
-	d := time.Since(n.CreationTimestamp.Time)
-	if d.Hours() >= 24 {
-		return fmt.Sprintf("%dd", int(d.Hours()/24))
-	}
-	if d.Hours() >= 1 {
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	}
-	return fmt.Sprintf("%dm", int(d.Minutes()))
-}
-
-// Namespaces ...
-func (ks *K8sSvc) Namespaces(ctx context.Context) ([]NamespaceData, error) {
-
-	nss := []NamespaceData{}
-
-	namespaces, err := ks.clientSet.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list namespaces: %v", err)
-	}
-
-	for _, n := range namespaces.Items {
-		ns := NamespaceData{
-			Name: n.Name,
+			cells = append(cells, cell)
 		}
 
-		nss = append(nss, ns)
-	}
-
-	return nss, nil
-}
-
-// DescribeNode ...
-func (ks *K8sSvc) DescribeNode(ctx context.Context, nodeName string) (*NodeDescribe, error) {
-
-	node, err := ks.clientSet.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("get node: %w", err)
-	}
-
-	roles := ks.extractNodeRoles(node)
-
-	var lease *coordv1.Lease
-	leaseObj, err := ks.clientSet.CoordinationV1().
-		Leases("kube-node-lease").
-		Get(ctx, nodeName, metav1.GetOptions{})
-	if err == nil {
-		lease = leaseObj
-	}
-
-	podList, err := ks.clientSet.CoreV1().Pods("").
-		List(ctx, metav1.ListOptions{
-			FieldSelector: fmt.Sprintf("spec.nodeName=%s", nodeName),
-		})
-	if err != nil {
-		return nil, fmt.Errorf("list pods on node: %w", err)
-	}
-
-	var podsOnNode []PodOnNode
-	totalReq := v1.ResourceList{}
-	totalLim := v1.ResourceList{}
-
-	for _, p := range podList.Items {
-		if p.Status.Phase == v1.PodSucceeded || p.Status.Phase == v1.PodFailed {
-			continue
+		// Rows carry object metadata by default; fall back to the first cell for the name.
+		var meta metav1.PartialObjectMetadata
+		_ = json.Unmarshal(r.Object.Raw, &meta)
+		if meta.Name == "" && len(cells) > 0 {
+			meta.Name = cells[0]
 		}
 
-		podInfo, reqs, lims := ks.summarizePod(&p)
-		podsOnNode = append(podsOnNode, podInfo)
-
-		ks.addResourceList(totalReq, reqs)
-		ks.addResourceList(totalLim, lims)
+		td.Rows = append(td.Rows, TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells})
 	}
 
-	evtList, err := ks.clientSet.CoreV1().Events("").
-		List(ctx, metav1.ListOptions{
-			FieldSelector: fmt.Sprintf("involvedObject.kind=Node,involvedObject.name=%s", nodeName),
-		})
-	if err != nil {
-		evtList = &v1.EventList{}
-	}
-
-	desc := &NodeDescribe{
-		Node:  node,
-		Roles: roles,
-		Lease: lease,
-		Pods:  podsOnNode,
-		Aggregated: AggregatedResources{
-			TotalRequests: totalReq,
-			TotalLimits:   totalLim,
-		},
-		Events: evtList.Items,
-	}
-
-	return desc, nil
+	return td, nil
 }
 
-func (ks *K8sSvc) extractNodeRoles(n *v1.Node) []string {
-	var roles []string
-	for k := range n.Labels {
-		const prefix = "node-role.kubernetes.io/"
-		if len(k) > len(prefix) && k[:len(prefix)] == prefix {
-			roles = append(roles, k[len(prefix):])
+// Describe returns `kubectl describe` output for a built-in kind, bounded by ctx.
+func (ks *K8sSvc) Describe(ctx context.Context, group, kind, namespace, name string) (string, error) {
+
+	// kubectl's describers take no context, so apply the deadline as an HTTP timeout.
+	cfg := rest.CopyConfig(ks.restCfg)
+	if deadline, ok := ctx.Deadline(); ok {
+		cfg.Timeout = time.Until(deadline)
+		if cfg.Timeout <= 0 {
+			return "", ctx.Err()
 		}
 	}
 
-	if r, ok := n.Labels["kubernetes.io/role"]; ok && r != "" {
-		roles = append(roles, r)
+	d, ok := describe.DescriberFor(schema.GroupKind{Group: group, Kind: kind}, cfg)
+	if !ok {
+		return "", fmt.Errorf("no describer available for %s", kind)
 	}
 
-	if len(roles) == 0 {
-		roles = []string{"<none>"}
+	type result struct {
+		out string
+		err error
 	}
-	return roles
+
+	// Run in the background so cancellation (e.g. the user moved on) returns immediately.
+	done := make(chan result, 1)
+	go func() {
+		out, err := d.Describe(namespace, name, describe.DescriberSettings{ShowEvents: true, ChunkSize: 500})
+		done <- result{out, err}
+	}()
+
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case r := <-done:
+		return r.out, r.err
+	}
 }
 
-func (ks *K8sSvc) summarizePod(pod *v1.Pod) (PodOnNode, v1.ResourceList, v1.ResourceList) {
-	reqs := v1.ResourceList{}
-	lims := v1.ResourceList{}
+// resourcePath builds the REST path for a resource list.
+func resourcePath(group, version, resource, namespace string) string {
 
-	for _, c := range pod.Spec.Containers {
-		ks.addResourceList(reqs, c.Resources.Requests)
-		ks.addResourceList(lims, c.Resources.Limits)
+	p := "/api/" + version
+	if group != "" {
+		p = "/apis/" + group + "/" + version
 	}
 
-	age := time.Since(pod.CreationTimestamp.Time)
-
-	info := PodOnNode{
-		Namespace:    pod.Namespace,
-		Name:         pod.Name,
-		CPURequests:  reqs[v1.ResourceCPU],
-		CPULimits:    lims[v1.ResourceCPU],
-		MemRequests:  reqs[v1.ResourceMemory],
-		MemLimits:    lims[v1.ResourceMemory],
-		EpheRequests: reqs[v1.ResourceEphemeralStorage],
-		EpheLimits:   lims[v1.ResourceEphemeralStorage],
-		Age:          age,
+	if namespace != "" {
+		p += "/namespaces/" + namespace
 	}
 
-	return info, reqs, lims
+	return p + "/" + resource
 }
 
-func (ks *K8sSvc) addResourceList(target v1.ResourceList, src v1.ResourceList) {
-	if target == nil {
-		return
-	}
-	for name, qty := range src {
-		if existing, ok := target[name]; ok {
-			existing.Add(qty)
-			target[name] = existing
-		} else {
-			target[name] = qty.DeepCopy()
+// formatCell renders a table cell value; JSON numbers decode as float64, so print integers without decimals.
+func formatCell(v interface{}) string {
+
+	switch val := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return val
+	case float64:
+		if val == math.Trunc(val) {
+			return strconv.FormatInt(int64(val), 10)
 		}
+		return strconv.FormatFloat(val, 'f', -1, 64)
+	default:
+		return fmt.Sprint(val)
 	}
-}
-
-// DescribeNamespace ...
-func (ks *K8sSvc) DescribeNamespace(ctx context.Context, nsName string) (*NamespaceDescribe, error) {
-
-	ns, err := ks.clientSet.CoreV1().Namespaces().Get(ctx, nsName, metav1.GetOptions{})
-	if err != nil {
-		return nil, err
-	}
-
-	rqList, err := ks.clientSet.CoreV1().ResourceQuotas(nsName).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, err
-	}
-
-	lrList, err := ks.clientSet.CoreV1().LimitRanges(nsName).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, err
-	}
-
-	desc := &NamespaceDescribe{
-		Namespace:      ns,
-		ResourceQuotas: rqList.Items,
-		LimitRanges:    lrList.Items,
-	}
-
-	return desc, nil
 }

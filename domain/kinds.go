@@ -1,0 +1,22 @@
+package domain
+
+// Cluster-scoped kinds shown on the main screen.
+var (
+	KindNode      = Kind{Title: "Nodes", Version: "v1", Resource: "nodes", Kind: "Node"}
+	KindNamespace = Kind{Title: "Namespaces", Version: "v1", Resource: "namespaces", Kind: "Namespace"}
+)
+
+// NamespacedKinds are the resource types shown on the namespace screen, in display order.
+var NamespacedKinds = []Kind{
+	{Title: "Pods", Version: "v1", Resource: "pods", Kind: "Pod"},
+	{Title: "Deployments", Group: "apps", Version: "v1", Resource: "deployments", Kind: "Deployment"},
+	{Title: "StatefulSets", Group: "apps", Version: "v1", Resource: "statefulsets", Kind: "StatefulSet"},
+	{Title: "DaemonSets", Group: "apps", Version: "v1", Resource: "daemonsets", Kind: "DaemonSet"},
+	{Title: "Jobs", Group: "batch", Version: "v1", Resource: "jobs", Kind: "Job"},
+	{Title: "CronJobs", Group: "batch", Version: "v1", Resource: "cronjobs", Kind: "CronJob"},
+	{Title: "Services", Version: "v1", Resource: "services", Kind: "Service"},
+	{Title: "Ingresses", Group: "networking.k8s.io", Version: "v1", Resource: "ingresses", Kind: "Ingress"},
+	{Title: "ConfigMaps", Version: "v1", Resource: "configmaps", Kind: "ConfigMap"},
+	{Title: "Secrets", Version: "v1", Resource: "secrets", Kind: "Secret"},
+	{Title: "PVCs", Version: "v1", Resource: "persistentvolumeclaims", Kind: "PersistentVolumeClaim"},
+}
