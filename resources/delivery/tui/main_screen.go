@@ -17,7 +17,7 @@ const mainKeys = "" +
 	"  F         Port-forwards\n" +
 	"[yellow]Tables[-]\n" +
 	"  ↑/↓       Select & describe\n" +
-	"  Enter     Open node/namespace\n" +
+	"  Enter / y Open / YAML\n" +
 	"[yellow]Description[-]\n" +
 	"  ↑/↓ PgUp/PgDn Scroll\n"
 
@@ -36,6 +36,8 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 	nodes.OnEnter(func(r domain.Row) { n.Push(NodeScreen(n, d, r.Name)) })
 	nss.OnChange(func(r domain.Row) { desc.Show(domain.KindNamespace, "", r.Name) })
 	nss.OnEnter(func(r domain.Row) { n.Push(NamespaceScreen(n, d, r.Name)) })
+	nodes.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindNode, "", r.Name)) })
+	nss.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindNamespace, "", r.Name)) })
 
 	var nodesGuard, nssGuard guard
 

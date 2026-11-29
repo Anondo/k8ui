@@ -35,4 +35,5 @@ type Query struct {
 type ResourceUsecase interface {
 	List(ctx context.Context, kind Kind, query Query) (*Table, error)
 	Describe(ctx context.Context, kind Kind, namespace, name string) (string, error)
+	YAML(ctx context.Context, kind Kind, namespace, name string, redactSecretData bool) (string, error)
 }

@@ -67,6 +67,7 @@ type K8sService interface {
 	ServerVersion(context.Context) (string, error)
 	Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error)
 	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
+	Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	NodeStats(ctx context.Context, name string) (*NodeStats, error)
 	PodContainers(ctx context.Context, namespace, pod string) ([]ContainerData, error)
 	StreamLogs(ctx context.Context, namespace, pod string, opts LogOptions) (io.ReadCloser, error)
@@ -279,6 +280,20 @@ func (ks *K8sSvc) Describe(ctx context.Context, group, kind, namespace, name str
 	case r := <-done:
 		return r.out, r.err
 	}
+}
+
+// Get fetches one object as JSON; namespace "" for cluster-scoped kinds.
+func (ks *K8sSvc) Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error) {
+
+	body, err := ks.clientSet.Discovery().RESTClient().Get().
+		AbsPath(resourcePath(group, version, resource, namespace), name).
+		Do(ctx).
+		Raw()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get %s %s: %v", resource, name, err)
+	}
+
+	return body, nil
 }
 
 // resourcePath builds the REST path for a resource list.

@@ -1,10 +1,14 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/service"
+	"sigs.k8s.io/yaml"
 )
 
 // Resources ...
@@ -44,6 +48,64 @@ func (r *Resources) List(ctx context.Context, kind domain.Kind, query domain.Que
 	}
 
 	return tbl, nil
+}
+
+// redacted replaces secret values in YAML until the user reveals them.
+const redacted = "••••••••"
+
+// lastAppliedAnnotation holds the object as last applied with kubectl apply, which for Secrets includes their data.
+const lastAppliedAnnotation = "kubectl.kubernetes.io/last-applied-configuration"
+
+// YAML returns the object as `kubectl get -o yaml` shows it (without managedFields); redactSecretData masks Secret values.
+func (r *Resources) YAML(ctx context.Context, kind domain.Kind, namespace, name string, redactSecretData bool) (string, error) {
+
+	raw, err := r.k8sSvc.Get(ctx, kind.Group, kind.Version, kind.Resource, namespace, name)
+	if err != nil {
+		return "", err
+	}
+
+	// UseNumber keeps integers exact (no float64 round trip, no 1e+06).
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
+	var obj map[string]interface{}
+	if err := dec.Decode(&obj); err != nil {
+		return "", fmt.Errorf("failed to decode %s %s: %v", kind.Kind, name, err)
+	}
+
+	if md, ok := obj["metadata"].(map[string]interface{}); ok {
+		delete(md, "managedFields") // hidden by kubectl get -o yaml too; it's noise
+
+		if redactSecretData && kind == domain.KindSecret {
+			if ann, ok := md["annotations"].(map[string]interface{}); ok {
+				if _, ok := ann[lastAppliedAnnotation]; ok {
+					ann[lastAppliedAnnotation] = redacted
+				}
+			}
+		}
+	}
+
+	if redactSecretData && kind == domain.KindSecret {
+		for _, field := range []string{"data", "stringData"} {
+			if m, ok := obj[field].(map[string]interface{}); ok {
+				for k := range m {
+					m[k] = redacted
+				}
+			}
+		}
+	}
+
+	j, err := json.Marshal(obj)
+	if err != nil {
+		return "", fmt.Errorf("failed to encode %s %s: %v", kind.Kind, name, err)
+	}
+
+	y, err := yaml.JSONToYAML(j)
+	if err != nil {
+		return "", fmt.Errorf("failed to convert %s %s to YAML: %v", kind.Kind, name, err)
+	}
+
+	return string(y), nil
 }
 
 // hasNamespacedRows reports whether any row belongs to a namespace.

@@ -19,7 +19,7 @@ const namespaceKeys = "" +
 	"[yellow]Lists[-]\n" +
 	"  ↑/↓       Select & describe\n" +
 	"  Enter     Open resource list\n" +
-	"  l / x     Logs / Values\n" +
+	"  l x y     Logs·Values·YAML\n" +
 	"  f / F     Forward / Forwards\n" +
 	"[yellow]Desc[-]  ↑/↓ PgUp/PgDn Scroll\n"
 
@@ -98,6 +98,11 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		case k.IsWorkload():
 			n.Push(WorkloadPodsScreen(n, d, k, namespace, r.Name))
 		}
+	})
+
+	// y shows any item's YAML.
+	items.OnKey('y', func(r domain.Row) {
+		n.Push(YAMLScreen(n, d, domain.NamespacedKinds[current], namespace, r.Name))
 	})
 
 	// f port-forwards a pod or service.

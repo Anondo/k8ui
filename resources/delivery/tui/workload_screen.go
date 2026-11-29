@@ -17,7 +17,7 @@ const workloadKeys = "" +
 	"  r Esc q   Refresh·Back·Quit\n" +
 	"[yellow]Pods[-]\n" +
 	"  ↑/↓       Select & describe\n" +
-	"  l / f     Logs / Port-forward\n" +
+	"  l f y     Logs·Forward·YAML\n" +
 	"[yellow]Description[-]\n" +
 	"  ↑/↓ PgUp/PgDn Scroll\n"
 
@@ -35,6 +35,7 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 	pods.OnChange(func(r domain.Row) { desc.Show(domain.KindPod, r.Namespace, r.Name) })
 	pods.OnKey('l', func(r domain.Row) { n.Push(LogsScreen(n, d, r.Namespace, r.Name)) })
 	pods.OnKey('f', func(r domain.Row) { openForwardDialog(n, d, r.Namespace, r.Name, false) })
+	pods.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindPod, r.Namespace, r.Name)) })
 
 	// selector and the guards are only touched on the UI goroutine.
 	selector := ""
