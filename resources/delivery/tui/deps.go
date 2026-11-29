@@ -7,4 +7,5 @@ type Deps struct {
 	Resources domain.ResourceUsecase
 	Nodes     domain.NodeUsecase
 	Logs      domain.LogsUsecase
+	Data      domain.DataUsecase
 }

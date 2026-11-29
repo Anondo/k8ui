@@ -48,6 +48,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	resourceUsecase := rusecase.NewResources(k8sService)
 	nodeUsecase := rusecase.NewNodes(k8sService)
 	logsUsecase := rusecase.NewLogs(k8sService)
+	dataUsecase := rusecase.NewData(k8sService)
 
 	clusterDelivery := ctui.NewCluster(clusterUsecase)
 
@@ -72,6 +73,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 		Resources: resourceUsecase,
 		Nodes:     nodeUsecase,
 		Logs:      logsUsecase,
+		Data:      dataUsecase,
 	}))
 
 	if err := app.Run(); err != nil {

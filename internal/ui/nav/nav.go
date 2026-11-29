@@ -38,6 +38,9 @@ type Navigator struct {
 	failed   bool      // a load in the current round failed
 	updated  time.Time // when the last round finished; zero hides the status
 	round    int       // bumped per round, so an old round's clear timer is ignored
+
+	notice    string // short message shown in the title (UI goroutine only)
+	noticeSeq int    // bumped per notice, so an old notice's clear timer is ignored
 }
 
 // statusLinger is how long the finished-refresh status stays in the title.
@@ -139,6 +142,24 @@ func (n *Navigator) Track() func(error) {
 	}
 }
 
+// Notify shows a short, pre-formatted message in the title for a few seconds (UI goroutine only).
+func (n *Navigator) Notify(msg string) {
+
+	n.notice = msg
+	n.noticeSeq++
+	seq := n.noticeSeq
+	n.renderTitle()
+
+	time.AfterFunc(statusLinger, func() {
+		n.Queue(func() {
+			if n.noticeSeq == seq {
+				n.notice = ""
+				n.renderTitle()
+			}
+		})
+	})
+}
+
 // OnNamespaceChange sets f to receive the innermost viewed namespace ("" if none) on every screen change.
 func (n *Navigator) OnNamespaceChange(f func(string)) {
 	n.onNamespace = f
@@ -238,6 +259,8 @@ func (n *Navigator) renderTitle() {
 	switch {
 	case n.inflight > 0:
 		title += " · [yellow]⟳ refreshing…[-]"
+	case n.notice != "":
+		title += " · " + n.notice
 	case n.updated.IsZero():
 	case n.failed:
 		title += " · [red]⚠ refresh failed " + n.updated.Format("15:04:05") + "[-]"

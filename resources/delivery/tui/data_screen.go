@@ -1,0 +1,398 @@
+package tui
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/clipboard"
+	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+)
+
+const (
+	secretMask       = "••••••••" // fixed width, so the mask doesn't hint at the value's length
+	secretPreviewLen = 80         // runes of a revealed value shown in the table
+)
+
+// dataKeys is the Keys box text for the Secret/ConfigMap data screen.
+const dataKeys = "" +
+	"[yellow]Global[-]\n" +
+	"  Tab/⇧Tab  Switch panel\n" +
+	"  r Esc q   Refresh·Back·Quit\n" +
+	"[yellow]Data[-]\n" +
+	"  ↑/↓       Select key\n" +
+	"  Enter     Reveal/hide key\n" +
+	"  x         Reveal/hide all\n" +
+	"  c         Copy value\n" +
+	"[yellow]Value[-]  ↑/↓ PgUp/PgDn Scroll\n"
+
+// dataSource describes what a data screen shows and how it loads it.
+type dataSource struct {
+	label     string // "Secret" or "ConfigMap"
+	sensitive bool   // masked by default, with a revealed-count warning
+	load      func(ctx context.Context, namespace, name string) (*domain.KeyData, error)
+}
+
+// dataView holds the data screen state; fields are only touched on the UI goroutine.
+type dataView struct {
+	n         *nav.Navigator
+	src       dataSource
+	name      string
+	table     *tview.Table
+	value     *tview.TextView
+	data      *domain.KeyData
+	revealed  map[string]bool // explicit per-key choices; missing keys use the source default
+	shownKey  string          // key whose value the pane shows, to keep its scroll across re-renders
+	errorText string
+}
+
+// SecretScreen shows a secret's decoded values, masked until revealed; nothing is kept after it closes.
+func SecretScreen(n *nav.Navigator, d Deps, namespace, name string) *nav.Screen {
+	return dataScreen(n, dataSource{label: "Secret", sensitive: true, load: d.Data.Secret}, namespace, name)
+}
+
+// ConfigMapScreen shows a configmap's values; they're visible by default but can be hidden like a secret's.
+func ConfigMapScreen(n *nav.Navigator, d Deps, namespace, name string) *nav.Screen {
+	return dataScreen(n, dataSource{label: "ConfigMap", load: d.Data.ConfigMap}, namespace, name)
+}
+
+// dataScreen builds the key/value screen shared by Secrets and ConfigMaps.
+func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.Screen {
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	s := &dataView{
+		n:        n,
+		src:      src,
+		name:     name,
+		revealed: map[string]bool{},
+		table: tview.NewTable().
+			SetBorders(false).
+			SetSelectable(true, false),
+		value: tview.NewTextView().
+			SetDynamicColors(true).
+			SetWrap(true).
+			SetScrollable(true),
+	}
+
+	s.table.SetBorder(true)
+	s.value.SetBorder(true)
+
+	s.table.SetSelectionChangedFunc(func(row, column int) { s.renderValue() })
+	s.table.SetSelectedFunc(func(row, column int) {
+		if e, ok := s.selected(); ok {
+			s.revealed[e.Key] = !s.isRevealed(e.Key)
+			s.render()
+		}
+	})
+	s.table.SetInputCapture(s.handleKey)
+	s.value.SetInputCapture(s.handleKey)
+
+	s.render()
+
+	var g guard
+
+	refresh := func(manual bool) {
+
+		if !g.start(trackIf(n, manual)) {
+			return
+		}
+
+		go func() {
+
+			reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
+			kd, err := src.load(reqCtx, namespace, name)
+			reqCancel()
+
+			n.Queue(func() {
+				g.finish(loadErr(ctx, err))
+
+				if err != nil {
+					// Keep showing the last good values; only note the failure.
+					if s.data == nil {
+						s.errorText = errorText("failed to load "+strings.ToLower(src.label), err)
+					} else {
+						s.table.SetTitle(s.title() + "[red](refresh failed)[-] ")
+					}
+					s.render()
+					return
+				}
+
+				// Unchanged data: skip re-rendering so the value pane keeps its scroll position.
+				if s.data != nil && sameData(s.data, kd) {
+					s.table.SetTitle(s.title())
+					return
+				}
+
+				s.data = kd
+				s.errorText = ""
+				s.render()
+			})
+		}()
+	}
+
+	refresh(false)
+
+	view := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(s.table, 0, 2, true).
+		AddItem(s.value, 0, 3, false)
+
+	return &nav.Screen{
+		Name:      strings.ToLower(src.label) + " " + name,
+		Namespace: namespace,
+		View:      view,
+		Focus:     []tview.Primitive{s.table, s.value},
+		Keys:      dataKeys,
+		Refresh:   refresh,
+		OnClose: func() {
+			cancel()
+			// Drop decoded values as soon as the screen closes.
+			s.data = nil
+			s.revealed = nil
+		},
+	}
+}
+
+// handleKey implements x (reveal/hide all) and c (copy) on both panels.
+func (s *dataView) handleKey(event *tcell.EventKey) *tcell.EventKey {
+
+	if event.Key() != tcell.KeyRune {
+		return event
+	}
+
+	switch event.Rune() {
+	case 'x':
+		s.toggleAll()
+		return nil
+	case 'c':
+		s.copySelected()
+		return nil
+	}
+
+	return event
+}
+
+// toggleAll reveals every key if any is hidden, otherwise hides them all.
+func (s *dataView) toggleAll() {
+
+	if s.data == nil {
+		return
+	}
+
+	reveal := s.revealedCount() < len(s.data.Entries)
+	for _, e := range s.data.Entries {
+		s.revealed[e.Key] = reveal
+	}
+
+	s.render()
+}
+
+// copySelected copies the selected value (even while masked) and reports the result in the title.
+func (s *dataView) copySelected() {
+
+	e, ok := s.selected()
+	if !ok {
+		return
+	}
+
+	key, value := e.Key, e.Value
+
+	go func() {
+		err := clipboard.Copy(value)
+		s.n.Queue(func() {
+			if err != nil {
+				s.n.Notify("[red]⚠ copy failed: " + tview.Escape(err.Error()) + "[-]")
+				return
+			}
+			s.n.Notify("[green]✓ copied " + tview.Escape(key) + "[-]")
+		})
+	}()
+}
+
+// render redraws the key table (keeping the selected key) and the value pane.
+func (s *dataView) render() {
+
+	prev, hadPrev := s.selected()
+
+	s.table.Clear()
+	s.table.SetTitle(s.title())
+
+	if s.data == nil {
+		msg := s.errorText
+		if msg == "" {
+			msg = "[yellow]loading...[-]"
+		}
+		s.table.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
+		s.renderValue()
+		return
+	}
+
+	bold := tcell.StyleDefault.Bold(true)
+	s.table.SetCell(0, 0, newCell("KEY", bold).SetSelectable(false))
+	s.table.SetCell(0, 1, newCell("SIZE", bold).SetSelectable(false).SetExpansion(0))
+	s.table.SetCell(0, 2, newCell("VALUE", bold).SetSelectable(false).SetExpansion(3))
+
+	if len(s.data.Entries) == 0 {
+		s.table.SetCell(1, 0, newCell("[gray]"+strings.ToLower(s.src.label)+" has no data[-]", tcell.StyleDefault).SetSelectable(false))
+		s.renderValue()
+		return
+	}
+
+	selectRow := 1
+	for i, e := range s.data.Entries {
+
+		row := i + 1
+		if hadPrev && e.Key == prev.Key {
+			selectRow = row
+		}
+
+		val := "[gray]" + secretMask + "[-]"
+		if s.isRevealed(e.Key) {
+			val = previewValue(e.Value)
+		}
+
+		s.table.SetCell(row, 0, newCell(tview.Escape(e.Key), tcell.StyleDefault))
+		s.table.SetCell(row, 1, newCell(formatBytes(int64(len(e.Value))), tcell.StyleDefault).SetExpansion(0))
+		s.table.SetCell(row, 2, newCell(val, tcell.StyleDefault).SetExpansion(3))
+	}
+
+	s.table.Select(selectRow, 0)
+	s.renderValue()
+}
+
+// renderValue shows the selected key's full value, masked unless revealed.
+func (s *dataView) renderValue() {
+
+	e, ok := s.selected()
+	if !ok {
+		s.shownKey = ""
+		s.value.SetTitle(" Value ")
+		s.value.SetText("")
+		return
+	}
+
+	row, col := s.value.GetScrollOffset()
+
+	s.value.SetTitle(" Value: " + tview.Escape(e.Key) + " ")
+
+	switch {
+	case !s.isRevealed(e.Key):
+		s.value.SetText(fmt.Sprintf("[gray]%s (%d bytes): Enter to reveal, c to copy without revealing[-]", secretMask, len(e.Value)))
+	case isBinary(e.Value):
+		s.value.SetText(fmt.Sprintf("[gray]binary data (%d bytes): c copies the raw bytes[-]", len(e.Value)))
+	default:
+		s.value.SetText(tview.Escape(string(e.Value)))
+	}
+
+	// Same key re-rendered (e.g. reveal toggled): keep the reading position; new key: start at the top.
+	if e.Key == s.shownKey {
+		s.value.ScrollTo(row, col)
+	} else {
+		s.value.ScrollToBeginning()
+	}
+	s.shownKey = e.Key
+}
+
+// selected returns the entry on the selected row, if any.
+func (s *dataView) selected() (domain.DataEntry, bool) {
+
+	if s.data == nil {
+		return domain.DataEntry{}, false
+	}
+
+	row, _ := s.table.GetSelection()
+	if row < 1 || row > len(s.data.Entries) {
+		return domain.DataEntry{}, false
+	}
+
+	return s.data.Entries[row-1], true
+}
+
+// revealedCount returns how many keys are currently revealed.
+func (s *dataView) revealedCount() int {
+
+	if s.data == nil {
+		return 0
+	}
+
+	count := 0
+	for _, e := range s.data.Entries {
+		if s.isRevealed(e.Key) {
+			count++
+		}
+	}
+	return count
+}
+
+// isRevealed reports whether key's value is shown: an explicit choice, else the source default.
+func (s *dataView) isRevealed(key string) bool {
+	if v, ok := s.revealed[key]; ok {
+		return v
+	}
+	return !s.src.sensitive
+}
+
+// title shows the name, secret type and, for sensitive data, a warning when values are revealed.
+func (s *dataView) title() string {
+
+	title := " " + s.src.label + ": " + tview.Escape(s.name)
+	if s.data != nil && s.data.Type != "" {
+		title += " (" + tview.Escape(s.data.Type) + ")"
+	}
+	if c := s.revealedCount(); c > 0 && s.src.sensitive {
+		title += fmt.Sprintf(" · [yellow]%d revealed[-]", c)
+	}
+
+	return title + " "
+}
+
+// previewValue renders a revealed value on one table line: first line, truncated.
+func previewValue(v []byte) string {
+
+	if isBinary(v) {
+		return "[gray]binary data[-]"
+	}
+
+	text := string(v)
+	more := false
+
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+		text, more = text[:i], true
+	}
+	if r := []rune(text); len(r) > secretPreviewLen {
+		text, more = string(r[:secretPreviewLen]), true
+	}
+
+	out := tview.Escape(text)
+	if more {
+		out += "[gray]…[-]"
+	}
+
+	return out
+}
+
+// isBinary reports whether v isn't printable text (invalid UTF-8 or NUL bytes).
+func isBinary(v []byte) bool {
+	return !utf8.Valid(v) || bytes.IndexByte(v, 0) >= 0
+}
+
+// sameData reports whether two loads hold identical data.
+func sameData(a, b *domain.KeyData) bool {
+
+	if a.Type != b.Type || len(a.Entries) != len(b.Entries) {
+		return false
+	}
+
+	for i := range a.Entries {
+		if a.Entries[i].Key != b.Entries[i].Key || !bytes.Equal(a.Entries[i].Value, b.Entries[i].Value) {
+			return false
+		}
+	}
+
+	return true
+}

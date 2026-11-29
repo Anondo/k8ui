@@ -5,6 +5,8 @@ var (
 	KindNode      = Kind{Title: "Nodes", Version: "v1", Resource: "nodes", Kind: "Node"}
 	KindNamespace = Kind{Title: "Namespaces", Version: "v1", Resource: "namespaces", Kind: "Namespace"}
 	KindPod       = Kind{Title: "Pods", Version: "v1", Resource: "pods", Kind: "Pod"}
+	KindSecret    = Kind{Title: "Secrets", Version: "v1", Resource: "secrets", Kind: "Secret"}
+	KindConfigMap = Kind{Title: "ConfigMaps", Version: "v1", Resource: "configmaps", Kind: "ConfigMap"}
 )
 
 // NamespacedKinds are the resource types shown on the namespace screen, in display order.
@@ -17,8 +19,8 @@ var NamespacedKinds = []Kind{
 	{Title: "CronJobs", Group: "batch", Version: "v1", Resource: "cronjobs", Kind: "CronJob"},
 	{Title: "Services", Version: "v1", Resource: "services", Kind: "Service"},
 	{Title: "Ingresses", Group: "networking.k8s.io", Version: "v1", Resource: "ingresses", Kind: "Ingress"},
-	{Title: "ConfigMaps", Version: "v1", Resource: "configmaps", Kind: "ConfigMap"},
-	{Title: "Secrets", Version: "v1", Resource: "secrets", Kind: "Secret"},
+	KindConfigMap,
+	KindSecret,
 	{Title: "PVCs", Version: "v1", Resource: "persistentvolumeclaims", Kind: "PersistentVolumeClaim"},
 }
 

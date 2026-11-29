@@ -19,7 +19,7 @@ const namespaceKeys = "" +
 	"[yellow]Lists[-]\n" +
 	"  ↑/↓       Select & describe\n" +
 	"  Enter     Open resource list\n" +
-	"  l         Logs (pods/workloads)\n" +
+	"  l / x     Logs / Values\n" +
 	"[yellow]Description[-]\n" +
 	"  ↑/↓ PgUp/PgDn Scroll\n"
 
@@ -97,6 +97,16 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			n.Push(LogsScreen(n, d, namespace, r.Name))
 		case k.IsWorkload():
 			n.Push(WorkloadPodsScreen(n, d, k, namespace, r.Name))
+		}
+	})
+
+	// x opens a secret's values (masked until revealed) or a configmap's values.
+	items.OnKey('x', func(r domain.Row) {
+		switch domain.NamespacedKinds[current] {
+		case domain.KindSecret:
+			n.Push(SecretScreen(n, d, namespace, r.Name))
+		case domain.KindConfigMap:
+			n.Push(ConfigMapScreen(n, d, namespace, r.Name))
 		}
 	})
 

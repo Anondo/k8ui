@@ -71,6 +71,8 @@ type K8sService interface {
 	PodContainers(ctx context.Context, namespace, pod string) ([]ContainerData, error)
 	StreamLogs(ctx context.Context, namespace, pod string, opts LogOptions) (io.ReadCloser, error)
 	WorkloadSelector(ctx context.Context, group, kind, namespace, name string) (string, error)
+	Secret(ctx context.Context, namespace, name string) (*KeyData, error)
+	ConfigMap(ctx context.Context, namespace, name string) (*KeyData, error)
 }
 
 // NewK8s ...
