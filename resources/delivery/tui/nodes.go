@@ -5,14 +5,17 @@ import (
 	"fmt"
 
 	"github.com/Anondo/k8ui/domain"
-	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
+
+// nodeHeaders are the nodes table columns.
+var nodeHeaders = []string{"NAME", "READY", "ROLES", "AGE"}
 
 // Node ...
 type Node struct {
 	nodeUsecase  domain.ResourceUsecase
 	nodeDescChan chan string
+	table        *tview.Table
 }
 
 // NewNode ...
@@ -23,73 +26,60 @@ func NewNode(nu domain.ResourceUsecase, ndsc chan string) *Node {
 	}
 }
 
-// List ...
-func (n *Node) List(ctx context.Context) (*tview.Table, error) {
+// List builds the nodes table in a loading state; call Load to fill it.
+func (n *Node) List() *tview.Table {
 
-	nodes, err := n.nodeUsecase.List(ctx)
-	if err != nil {
-		return nil, err
-	}
+	n.table = newTable(" Nodes (select with ↑/↓) ", nodeHeaders)
 
-	nodesTable := tview.NewTable().
-		SetBorders(false).
-		SetSelectable(true, false)
+	n.table.SetSelectedFunc(func(row, column int) {
 
-	// Header row
-	headerStyle := tcell.StyleDefault.Bold(true)
-	setCell := func(row, col int, text string, style tcell.Style) {
-		nodesTable.SetCell(row, col,
-			tview.NewTableCell(text).
-				SetStyle(style).
-				SetExpansion(1).
-				SetAlign(tview.AlignLeft).
-				SetSelectable(row != 0),
-		)
-	}
-	setCell(0, 0, "NAME", headerStyle)
-	setCell(0, 1, "READY", headerStyle)
-	setCell(0, 2, "ROLES", headerStyle)
-	setCell(0, 3, "AGE", headerStyle)
-
-	for i, node := range nodes {
-		row := i + 1
-
-		setCell(row, 0, node.Name, tcell.StyleDefault)
-		setCell(row, 1, fmt.Sprintf("%v", node.IsReady), tcell.StyleDefault)
-		setCell(row, 2, node.Roles, tcell.StyleDefault)
-		setCell(row, 3, node.Age, tcell.StyleDefault)
-	}
-
-	nodesTable.
-		SetBorder(true).
-		SetTitle(" Nodes (select with ↑/↓) ")
-
-	nodesTable.SetSelectedFunc(func(row, column int) {
-
-		if row == 0 {
+		nodeName := selectedName(n.table, row)
+		if nodeName == "" {
 			return
 		}
 
-		cell := nodesTable.GetCell(row, 0)
-		if cell == nil {
-			return
-		}
-
-		nodeName := cell.Text
-
-		go func(nodeName string) {
-			n.nodeDescChan <- "fetching description..."
-			description, err := n.nodeUsecase.Describe(ctx, nodeName)
-			if err != nil {
-				fmt.Println("ERROR: failed to get node description: ", err.Error())
-				return
-			}
-
-			n.nodeDescChan <- *description
-
-		}(nodeName)
-
+		go n.describe(nodeName)
 	})
 
-	return nodesTable, nil
+	return n.table
+}
+
+// Load fetches nodes and fills the table via queue, or shows the error in place.
+func (n *Node) Load(queue func(func())) {
+
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+
+	nodes, err := n.nodeUsecase.List(ctx)
+
+	queue(func() {
+		if err != nil {
+			setMessage(n.table, nodeHeaders, errorText("failed to load nodes", err))
+			return
+		}
+
+		rows := make([][]string, 0, len(nodes))
+		for _, node := range nodes {
+			rows = append(rows, []string{node.Name, fmt.Sprintf("%v", node.IsReady), node.Roles, node.Age})
+		}
+
+		setRows(n.table, nodeHeaders, rows)
+	})
+}
+
+// describe sends the node description (or an error) to the description channel.
+func (n *Node) describe(nodeName string) {
+
+	n.nodeDescChan <- "fetching description..."
+
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+
+	description, err := n.nodeUsecase.Describe(ctx, nodeName)
+	if err != nil {
+		n.nodeDescChan <- errorText("failed to get node description", err)
+		return
+	}
+
+	n.nodeDescChan <- *description
 }

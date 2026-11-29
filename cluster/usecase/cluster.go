@@ -19,10 +19,10 @@ func NewCluster(ksvc service.K8sService) domain.ClusterUsecase {
 	}
 }
 
-// Info ...
-func (c *Cluster) Info(ctx context.Context) (*domain.ClusterInfo, error) {
+// Info returns cluster details from the local kubeconfig.
+func (c *Cluster) Info() (*domain.ClusterInfo, error) {
 
-	clusterInfo, err := c.k8sSvc.ClusterInfo(context.Background())
+	clusterInfo, err := c.k8sSvc.ClusterInfo()
 	if err != nil {
 		return nil, err
 	}
@@ -31,10 +31,14 @@ func (c *Cluster) Info(ctx context.Context) (*domain.ClusterInfo, error) {
 		CurrentContext:    clusterInfo.CurrentContext,
 		ClusterName:       clusterInfo.ClusterName,
 		APIServerURL:      clusterInfo.APIServerURL,
-		K8sVersion:        clusterInfo.K8sVersion,
 		User:              clusterInfo.User,
 		SelectedNamespace: clusterInfo.SelectedNamespace,
 	}
 
 	return ci, nil
+}
+
+// Version returns the API server version.
+func (c *Cluster) Version(ctx context.Context) (string, error) {
+	return c.k8sSvc.ServerVersion(ctx)
 }

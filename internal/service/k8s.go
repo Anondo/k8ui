@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/version"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
@@ -42,7 +44,6 @@ type ClusterData struct {
 	CurrentContext    string
 	ClusterName       string
 	APIServerURL      string
-	K8sVersion        string
 	User              string
 	SelectedNamespace string
 }
@@ -98,7 +99,8 @@ type NamespaceDescribe struct {
 
 // K8sService ...
 type K8sService interface {
-	ClusterInfo(context.Context) (*ClusterData, error)
+	ClusterInfo() (*ClusterData, error)
+	ServerVersion(context.Context) (string, error)
 	Nodes(context.Context) ([]NodeData, error)
 	Namespaces(context.Context) ([]NamespaceData, error)
 	DescribeNode(context.Context, string) (*NodeDescribe, error)
@@ -162,8 +164,8 @@ func NewK8s(opts Options) (K8sService, error) {
 	return ks, nil
 }
 
-// ClusterInfo ...
-func (ks *K8sSvc) ClusterInfo(ctx context.Context) (*ClusterData, error) {
+// ClusterInfo returns cluster details from the local kubeconfig (no network call).
+func (ks *K8sSvc) ClusterInfo() (*ClusterData, error) {
 
 	currentCtxName := ks.currentContext
 	ctxCfg, ok := ks.rawCfg.Contexts[currentCtxName]
@@ -176,25 +178,31 @@ func (ks *K8sSvc) ClusterInfo(ctx context.Context) (*ClusterData, error) {
 		return nil, fmt.Errorf("cluster %q not found in kubeconfig", ctxCfg.Cluster)
 	}
 
-	// ---- API server version ----
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	serverVersion, err := ks.clientSet.Discovery().ServerVersion()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get server version: %v", err)
-	}
-
 	cd := &ClusterData{
 		CurrentContext:    currentCtxName,
 		ClusterName:       ctxCfg.Cluster,
 		APIServerURL:      clusterCfg.Server,
-		K8sVersion:        serverVersion.String(),
 		User:              ctxCfg.AuthInfo,
 		SelectedNamespace: ks.namespace,
 	}
 
 	return cd, nil
+}
+
+// ServerVersion fetches the API server version, honouring ctx deadlines.
+func (ks *K8sSvc) ServerVersion(ctx context.Context) (string, error) {
+
+	body, err := ks.clientSet.Discovery().RESTClient().Get().AbsPath("/version").Do(ctx).Raw()
+	if err != nil {
+		return "", fmt.Errorf("failed to get server version: %v", err)
+	}
+
+	var info version.Info
+	if err := json.Unmarshal(body, &info); err != nil {
+		return "", fmt.Errorf("failed to decode server version: %v", err)
+	}
+
+	return info.String(), nil
 }
 
 // Nodes ...
@@ -265,7 +273,7 @@ func (ks *K8sSvc) Namespaces(ctx context.Context) ([]NamespaceData, error) {
 
 	namespaces, err := ks.clientSet.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to list nodes: %v", err)
+		return nil, fmt.Errorf("failed to list namespaces: %v", err)
 	}
 
 	for _, n := range namespaces.Items {

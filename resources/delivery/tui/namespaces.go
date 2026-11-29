@@ -2,17 +2,19 @@ package tui
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/Anondo/k8ui/domain"
-	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
+
+// namespaceHeaders are the namespaces table columns.
+var namespaceHeaders = []string{"NAME"}
 
 // Namespace ...
 type Namespace struct {
 	namespaceUsecase         domain.ResourceUsecase
 	namepsaceDescriptionChan chan string
+	table                    *tview.Table
 }
 
 // NewNamespace ...
@@ -23,68 +25,60 @@ func NewNamespace(nu domain.ResourceUsecase, ndc chan string) *Namespace {
 	}
 }
 
-// List ...
-func (n *Namespace) List(ctx context.Context) (*tview.Table, error) {
+// List builds the namespaces table in a loading state; call Load to fill it.
+func (n *Namespace) List() *tview.Table {
 
-	nss, err := n.namespaceUsecase.List(ctx)
-	if err != nil {
-		return nil, err
-	}
+	n.table = newTable(" Namespaces (select with ↑/↓) ", namespaceHeaders)
 
-	nssTable := tview.NewTable().
-		SetBorders(false).
-		SetSelectable(true, false)
+	n.table.SetSelectedFunc(func(row, column int) {
 
-	// Header row
-	headerStyle := tcell.StyleDefault.Bold(true)
-	setCell := func(row, col int, text string, style tcell.Style) {
-		nssTable.SetCell(row, col,
-			tview.NewTableCell(text).
-				SetStyle(style).
-				SetExpansion(1).
-				SetAlign(tview.AlignLeft).
-				SetSelectable(row != 0),
-		)
-	}
-	setCell(0, 0, "NAME", headerStyle)
-
-	for i, ns := range nss {
-		row := i + 1
-
-		setCell(row, 0, ns.Name, tcell.StyleDefault)
-
-	}
-
-	nssTable.
-		SetBorder(true).
-		SetTitle(" Namespaces (select with ↑/↓) ")
-
-	nssTable.SetSelectedFunc(func(row, column int) {
-
-		if row == 0 {
+		nsName := selectedName(n.table, row)
+		if nsName == "" {
 			return
 		}
 
-		cell := nssTable.GetCell(row, 0)
-		if cell == nil {
-			return
-		}
-
-		nsName := cell.Text
-
-		go func(nsName string) {
-			n.namepsaceDescriptionChan <- "fetching description..."
-			description, err := n.namespaceUsecase.Describe(ctx, nsName)
-			if err != nil {
-				fmt.Println("ERROR: failed to get namespace description: ", err.Error())
-				return
-			}
-
-			n.namepsaceDescriptionChan <- *description
-
-		}(nsName)
-
+		go n.describe(nsName)
 	})
 
-	return nssTable, nil
+	return n.table
+}
+
+// Load fetches namespaces and fills the table via queue, or shows the error in place.
+func (n *Namespace) Load(queue func(func())) {
+
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+
+	nss, err := n.namespaceUsecase.List(ctx)
+
+	queue(func() {
+		if err != nil {
+			setMessage(n.table, namespaceHeaders, errorText("failed to load namespaces", err))
+			return
+		}
+
+		rows := make([][]string, 0, len(nss))
+		for _, ns := range nss {
+			rows = append(rows, []string{ns.Name})
+		}
+
+		setRows(n.table, namespaceHeaders, rows)
+	})
+}
+
+// describe sends the namespace description (or an error) to the description channel.
+func (n *Namespace) describe(nsName string) {
+
+	n.namepsaceDescriptionChan <- "fetching description..."
+
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+
+	description, err := n.namespaceUsecase.Describe(ctx, nsName)
+	if err != nil {
+		n.namepsaceDescriptionChan <- errorText("failed to get namespace description", err)
+		return
+	}
+
+	n.namepsaceDescriptionChan <- *description
 }

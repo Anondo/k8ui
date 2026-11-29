@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"os"
 
@@ -16,8 +15,11 @@ import (
 )
 
 var rootCMD = &cobra.Command{
-	Short: "Dashboard for you k8s cluster",
-	RunE:  k8ui,
+	Use:           "k8ui",
+	Short:         "Dashboard for you k8s cluster",
+	SilenceUsage:  true, // don't dump usage on runtime errors
+	SilenceErrors: true, // Execute prints the error once
+	RunE:          k8ui,
 }
 
 // k8sOpts holds the kubeconfig flag values.
@@ -48,21 +50,23 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	rsrcNodeDelivery := rtui.NewNode(nodeUsecase, nodeDescriptionChan)
 	rsrcNamespaceDelivery := rtui.NewNamespace(nssUsecase, namespaceDescriptionChan)
 
-	clusterInfoBox, err := clusterDelivery.ClusterInfo(context.Background())
+	clusterInfoBox, err := clusterDelivery.ClusterInfo()
 	if err != nil {
 		return err
 	}
 
-	nodesTable, err := rsrcNodeDelivery.List(context.Background())
-	if err != nil {
-		return err
-	}
-	nssTable, err := rsrcNamespaceDelivery.List(context.Background())
-	if err != nil {
-		return err
-	}
+	nodesTable := rsrcNodeDelivery.List()
+	nssTable := rsrcNamespaceDelivery.List()
 
 	app := tview.NewApplication()
+
+	// queue applies UI updates from background goroutines on the app's event loop.
+	queue := func(f func()) { app.QueueUpdateDraw(f) }
+
+	// Load cluster data in the background so the UI shows up immediately.
+	go clusterDelivery.LoadVersion(queue)
+	go rsrcNodeDelivery.Load(queue)
+	go rsrcNamespaceDelivery.Load(queue)
 
 	nonInteractableRow := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(clusterInfoBox, 0, 3, false).  // 3/4 width
@@ -133,8 +137,8 @@ func k8ui(cmd *cobra.Command, args []string) error {
 // Execute ...
 func Execute() {
 	if err := rootCMD.Execute(); err != nil {
-		fmt.Println("ERROR: ", err.Error())
-		os.Exit(-1)
+		fmt.Fprintln(os.Stderr, "ERROR:", err.Error())
+		os.Exit(1)
 	}
 }
 
