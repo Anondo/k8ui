@@ -86,30 +86,11 @@ func k8ui(cmd *cobra.Command, args []string) error {
 		SetBorder(true).
 		SetTitle(" Description ")
 
-	go func() {
-		for {
-			description := <-nodeDescriptionChan
-
-			app.QueueUpdateDraw(func() {
-				descBox.SetText(description)
-			})
-
-		}
-	}()
-
-	go func() {
-		for {
-			description := <-namespaceDescriptionChan
-
-			app.QueueUpdateDraw(func() {
-				descBox.SetText(description)
-			})
-
-		}
-	}()
+	go showDescriptions(nodeDescriptionChan, descBox, queue)
+	go showDescriptions(namespaceDescriptionChan, descBox, queue)
 
 	root := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(nonInteractableRow, 9, 1, false). // ~fixed height row for top
+		AddItem(nonInteractableRow, 10, 1, false). // ~fixed height row for top
 		AddItem(nodesNSRow, 0, 3, true).
 		AddItem(descBox, 0, 2, false)
 
@@ -117,8 +98,20 @@ func k8ui(cmd *cobra.Command, args []string) error {
 		SetBorder(true).
 		SetTitle(" K8UI ")
 
-	// Global key handling (q to quit)
+	// focusOrder is the Tab cycle; the description box is included so it can be scrolled.
+	focusOrder := []tview.Primitive{nodesTable, nssTable, descBox}
+
+	// Global key handling (Tab/Shift+Tab to switch panels, q to quit)
 	root.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		switch event.Key() {
+		case tcell.KeyTab:
+			app.SetFocus(nextFocus(focusOrder, app.GetFocus(), 1))
+			return nil
+		case tcell.KeyBacktab:
+			app.SetFocus(nextFocus(focusOrder, app.GetFocus(), -1))
+			return nil
+		}
+
 		switch event.Rune() {
 		case 'q', 'Q':
 			app.Stop()
@@ -142,14 +135,38 @@ func Execute() {
 	}
 }
 
+// showDescriptions renders each description from ch into box, scrolled to the top.
+func showDescriptions(ch <-chan string, box *tview.TextView, queue func(func())) {
+	for description := range ch {
+		queue(func() {
+			box.SetText(description)
+			box.ScrollToBeginning()
+		})
+	}
+}
+
+// nextFocus returns the primitive step positions from current in order, wrapping around.
+func nextFocus(order []tview.Primitive, current tview.Primitive, step int) tview.Primitive {
+	idx := 0
+	for i, p := range order {
+		if p == current {
+			idx = i
+			break
+		}
+	}
+	return order[(idx+step+len(order))%len(order)]
+}
+
 func instructionBox() *tview.TextView {
 	keysText := "" +
 		"[yellow]Global[-]\n" +
-		"  q        Quit\n\n" +
-		"[yellow]Nodes View[-]\n" +
-		"  ↑/↓      Move selection\n" +
-		"  PgUp/PgDn Scroll\n" +
-		"  Enter    (reserved for details)\n"
+		"  Tab/⇧Tab  Switch panel\n" +
+		"  q         Quit\n" +
+		"[yellow]Tables[-]\n" +
+		"  ↑/↓       Move\n" +
+		"  Enter     Describe\n" +
+		"[yellow]Description[-]\n" +
+		"  ↑/↓ PgUp/PgDn Scroll\n"
 
 	keysBox := tview.NewTextView().
 		SetText(keysText).

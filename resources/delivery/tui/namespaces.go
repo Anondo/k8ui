@@ -80,5 +80,5 @@ func (n *Namespace) describe(nsName string) {
 		return
 	}
 
-	n.namepsaceDescriptionChan <- *description
+	n.namepsaceDescriptionChan <- tview.Escape(*description)
 }

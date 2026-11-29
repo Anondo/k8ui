@@ -51,6 +51,11 @@ func setRows(t *tview.Table, headers []string, rows [][]string) {
 		}
 	}
 
+	// Select the first data row so Enter works without moving first.
+	if len(rows) > 0 {
+		t.Select(1, 0)
+	}
+
 	t.ScrollToBeginning()
 }
 

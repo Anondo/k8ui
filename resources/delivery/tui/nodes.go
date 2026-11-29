@@ -81,5 +81,5 @@ func (n *Node) describe(nodeName string) {
 		return
 	}
 
-	n.nodeDescChan <- *description
+	n.nodeDescChan <- tview.Escape(*description)
 }
