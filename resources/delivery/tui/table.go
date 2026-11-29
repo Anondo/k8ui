@@ -117,8 +117,8 @@ func (t *ResourceTable) SetData(data *domain.Table) {
 	}
 
 	for i, row := range data.Rows {
-		for col, text := range row.Cells {
-			t.view.SetCell(i+1, col, newCell(tview.Escape(text), tcell.StyleDefault))
+		for col, text := range colorRow(data.Headers, row.Cells) {
+			t.view.SetCell(i+1, col, newCell(text, tcell.StyleDefault))
 		}
 	}
 
