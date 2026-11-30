@@ -5,7 +5,7 @@ package tui
 
 // filterHelp describes the / filter of resource tables.
 const filterHelp = "" +
-	"  /              Filter: type to narrow the list (any column, any case)\n" +
+	"  /              Filter the list: any column, any case\n" +
 	"                 Enter keeps it · Esc clears it (Esc again goes back)\n"
 
 // sortHelp describes column sorting of resource tables.

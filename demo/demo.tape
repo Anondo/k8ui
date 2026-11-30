@@ -23,20 +23,43 @@ Show
 # Overview: nodes and namespaces, with the description following the selection.
 Sleep 2.5s
 
-# Open the "shop" namespace (default, kube-node-lease, kube-public, kube-system, local-path-storage, shop).
+# Filter the namespaces to "shop" with /, keep the filter with Enter, and open it.
 Tab
 Sleep 500ms
-Down@250ms 5
+Type "/"
+Sleep 400ms
+Type "shop"
 Sleep 1s
 Enter
-Sleep 3s
+Sleep 800ms
+Enter
+Sleep 2.5s
 
-# Deployments -> the worker's pods -> its live logs.
+# Into the pods; o cycles the sort column: NAME, READY, STATUS, then RESTARTS (most first),
+# which brings the crash-looping pod to the top.
+Enter
+Sleep 1s
+Type "o"
+Sleep 700ms
+Type "o"
+Sleep 700ms
+Type "o"
+Sleep 700ms
+Type "o"
+Sleep 2.5s
+
+# Deployments, filtered to the worker -> its pods -> its live logs.
+Shift+Tab
+Sleep 300ms
 Down
 Sleep 1.5s
 Enter
-Down@400ms 2
-Sleep 1s
+Sleep 300ms
+Type "/"
+Type "worker"
+Sleep 800ms
+Enter
+Sleep 800ms
 Enter
 Sleep 2s
 Type "l"

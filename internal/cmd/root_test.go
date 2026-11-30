@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/ui/nav"
 	rtui "github.com/Anondo/k8ui/resources/delivery/tui"
 )
 
@@ -61,6 +62,12 @@ func TestRunningForwards(t *testing.T) {
 }
 
 func TestGlobalHelp(t *testing.T) {
+
+	for _, line := range strings.Split(globalHelp(), "\n") {
+		if n := len([]rune(line)); n > nav.HelpWidth {
+			t.Errorf("global help line is %d columns, over %d: %q", n, nav.HelpWidth, line)
+		}
+	}
 
 	saved := refreshInterval
 	t.Cleanup(func() { refreshInterval = saved })

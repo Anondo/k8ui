@@ -58,6 +58,9 @@ type Navigator struct {
 	modalFocus tview.Primitive // focus to restore when the dialog closes
 }
 
+// HelpWidth is how many columns of help text fit in the ? popup without wrapping.
+const HelpWidth = 70
+
 // statusLinger is how long the finished-refresh status and notices stay in the title (a var so tests can shorten it).
 var statusLinger = 3 * time.Second
 
@@ -285,7 +288,7 @@ func (n *Navigator) showHelp() {
 		h = ph - 2
 	}
 
-	n.ShowModal(Centered(view, 72, h), view)
+	n.ShowModal(Centered(view, HelpWidth+2, h), view) // +2 for the border
 }
 
 // SetBadge sets a persistent, pre-formatted title suffix; "" clears it (UI goroutine only).
