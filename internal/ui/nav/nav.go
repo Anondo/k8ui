@@ -75,6 +75,9 @@ func New(app *tview.Application, header tview.Primitive, interval time.Duration)
 		SetBorder(true).
 		SetTitle(" Keys ")
 
+	// Keys and their names can be clicked (see keyclick.go).
+	n.keys.SetMouseCapture(n.keysMouse)
+
 	top := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(header, 0, 3, false). // 3/4 width
 		AddItem(n.keys, 0, 1, false)  // 1/4 width

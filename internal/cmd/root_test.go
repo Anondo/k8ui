@@ -75,7 +75,7 @@ func TestGlobalHelp(t *testing.T) {
 		t.Errorf("help with auto-refresh off missing the manual note:\n%s", h)
 	}
 
-	for _, key := range []string{"Tab", "Esc", "F ", "c ", "? ", "q ", "Double-click"} {
+	for _, key := range []string{"Tab", "Esc", "F ", "c ", "? ", "q ", "Double-click", "Keys box"} {
 		if !strings.Contains(globalHelp(), "  "+key) {
 			t.Errorf("global help is missing key %q", key)
 		}

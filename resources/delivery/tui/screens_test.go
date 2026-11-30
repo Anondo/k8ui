@@ -122,6 +122,32 @@ func TestSortKeysOnMainAndNodeScreens(t *testing.T) {
 	h.waitUntil("pods sorted", func(s string) bool { return before(s, "api-0", "web-1") })
 }
 
+func TestClickingKeysBoxActsOnSelectedRow(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("pods", podTable("web-0", "web-1"), nil)
+	res.yaml = "kind: Pod\n"
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor(" Pods ", "web-1", "Logs / Shell")
+
+	// Select web-1 in the items, then click "YAML" in the Keys box: it acts on web-1.
+	h.key(tcell.KeyEnter)
+	h.key(tcell.KeyDown)
+	h.waitFor("Described Pod web/web-1")
+	h.clickOnce(h.locate("YAML"))
+	h.waitTop("yaml web-1")
+
+	// Clicking "Back" goes back, to the same panel and row (the click didn't move focus).
+	h.clickOnce(h.locate("Back"))
+	h.waitTop("web")
+
+	// Clicking "Logs" opens the selected pod's logs.
+	h.clickOnce(h.locate("Logs"))
+	h.waitTop("logs web-1")
+}
+
 func TestMainScreenManualRefresh(t *testing.T) {
 
 	deps, res, _, _, _ := testDeps()

@@ -218,7 +218,8 @@ func globalHelp() string {
 		"  ?              This help\n" +
 		"  q              Quit (stops port-forwards)\n" +
 		"  Click          Select a row or focus a panel\n" +
-		"  Double-click   Same as Enter on that row\n"
+		"  Double-click   Same as Enter on that row\n" +
+		"  Keys box       Click a key or its name to use it (not Quit)\n"
 }
 
 // Execute ...
