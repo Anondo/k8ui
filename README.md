@@ -8,9 +8,9 @@
 
 [![CI](https://github.com/Anondo/k8ui/actions/workflows/ci.yml/badge.svg)](https://github.com/Anondo/k8ui/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/Anondo/k8ui/graph/badge.svg)](https://codecov.io/gh/Anondo/k8ui)
-[![Go Report Card](https://goreportcard.com/badge/github.com/Anondo/k8ui)](https://goreportcard.com/report/github.com/Anondo/k8ui)
+[![Go Reference](https://pkg.go.dev/badge/github.com/Anondo/k8ui.svg)](https://pkg.go.dev/github.com/Anondo/k8ui)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/Anondo/k8ui)](go.mod)
-[![License: MIT](https://img.shields.io/github/license/Anondo/k8ui)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ![k8ui demo](docs/demo.gif)
 
