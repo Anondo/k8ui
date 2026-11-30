@@ -1,1 +1,137 @@
-# k8ui
+```
+╻┏  ┏━┓ ╻ ╻ ╻
+┣┻┓ ┣━┫ ┃ ┃ ┃
+╹ ╹ ┗━┛ ┗━┛ ╹
+```
+
+**A friendly terminal dashboard for your Kubernetes clusters.**
+
+[![CI](https://github.com/Anondo/k8ui/actions/workflows/ci.yml/badge.svg)](https://github.com/Anondo/k8ui/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/Anondo/k8ui/graph/badge.svg)](https://codecov.io/gh/Anondo/k8ui)
+[![Go Report Card](https://goreportcard.com/badge/github.com/Anondo/k8ui)](https://goreportcard.com/report/github.com/Anondo/k8ui)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/Anondo/k8ui)](go.mod)
+[![License: MIT](https://img.shields.io/github/license/Anondo/k8ui)](LICENSE)
+
+![k8ui demo](docs/demo.gif)
+
+k8ui gives you an overview of your cluster first and lets you drill down from there: nodes and namespaces, then workloads, pods, logs and shells. The keys for the current screen are always on screen, errors say what went wrong, and nothing in your cluster is changed behind your back.
+
+## Features
+
+- **Overview first:** nodes and namespaces side by side, with a live `kubectl describe` of whatever is selected.
+- **Namespace view:** every common resource type with live counts. Statuses are coloured, so crash loops and unready pods stand out.
+- **Node view:** CPU, memory, disk and pod usage bars, plus the pods running on that node.
+- **Workloads to pods:** press Enter on a Deployment, StatefulSet, DaemonSet, ReplicaSet or Job to see its pods.
+- **Logs:** follow, pause, previous container instance, timestamps, wrapping and a container picker.
+- **Shell:** open a shell in any container (bash, falling back to sh).
+- **Port-forwarding:** forward pods and services. Forwards keep running in the background while you navigate.
+- **Secrets and ConfigMaps:** view decoded values. Secrets stay masked until you reveal them, and you can copy a value without revealing it.
+- **YAML:** view any object as `kubectl get -o yaml` shows it, with Secret values masked.
+- **Context switching:** switch between kubeconfig contexts without restarting.
+- **Auto-refresh:** with a manual refresh on `r`.
+
+## How to install
+
+### With Go
+
+Requires Go 1.24 or newer:
+
+```sh
+go install github.com/Anondo/k8ui@latest
+```
+
+This puts the `k8ui` binary in `$(go env GOPATH)/bin`, so make sure that's on your `PATH`.
+
+### From source
+
+```sh
+git clone https://github.com/Anondo/k8ui.git
+cd k8ui
+go build -o k8ui .
+./k8ui
+```
+
+### Requirements
+
+- A kubeconfig with access to a cluster: the same one `kubectl` uses.
+- Optional: [metrics-server](https://github.com/kubernetes-sigs/metrics-server) in the cluster, for live CPU and memory use on the node screen. Without it, k8ui shows requests and limits only.
+- Optional: a clipboard tool for copying values: `pbcopy` (macOS), `wl-copy`, `xclip` or `xsel` (Linux), or `clip.exe` (Windows/WSL).
+
+## Getting started
+
+Run it with no arguments to use your current kubeconfig context:
+
+```sh
+k8ui
+```
+
+k8ui finds your kubeconfig the same way `kubectl` does: `--kubeconfig` first, then `$KUBECONFIG`, then `~/.kube/config`. If your clusters are spread across several files, list them all in `KUBECONFIG` and k8ui merges them:
+
+```sh
+export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
+```
+
+### Options
+
+| Flag | Default | Description |
+|---|---|---|
+| `--kubeconfig` | `$KUBECONFIG` or `~/.kube/config` | Kubeconfig file to use |
+| `--context` | current context | Kubeconfig context to use |
+| `-n`, `--namespace` | the context's namespace | Namespace to use |
+| `--refresh` | `5s` | Auto-refresh interval (`0` turns it off) |
+
+### Finding your way around
+
+1. The first screen lists **nodes** and **namespaces**. Use ↑/↓ to select and the description below follows. Press **Enter** to open one.
+2. In a namespace, pick a resource type on the left and press **Enter** to move to its items.
+3. On a pod, press **l** for logs, **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values.
+4. Press **Esc** to go back.
+
+Every screen shows its main keys in the Keys box. Press **?** to see them all.
+
+### Keys that work everywhere
+
+| Key | Action |
+|---|---|
+| `Tab` / `Shift+Tab` | Next / previous panel |
+| `Esc` | Back, or close a dialog |
+| `r` | Refresh now |
+| `F` | Port-forwards |
+| `c` | Switch kubeconfig context (stops port-forwards) |
+| `?` | All keys for this screen |
+| `q` | Quit (stops port-forwards) |
+
+## Contributing
+
+Contributions are welcome, from bug reports to new features.
+
+### Reporting bugs and asking for features
+
+- **Bugs:** open an issue with the steps to reproduce, what you expected, and what happened instead. Include the k8ui version (or commit), your Kubernetes version, your OS and your terminal. A screenshot helps for anything visual.
+- **Features and larger changes:** please open an issue to discuss them before writing code. k8ui deliberately aims to be the friendly, safe-by-default option rather than matching every feature of other tools, so it's worth agreeing on the approach first.
+
+### Development setup
+
+1. Install Go 1.24 or newer and fork and clone the repository.
+2. Build and run it with `go build -o k8ui . && ./k8ui`.
+3. Work against a local cluster, never production. For example, `kind create cluster`, or run `./demo/record.sh`, which creates a `k8ui-demo` kind cluster with sample workloads. Delete it afterwards with `kind delete cluster --name k8ui-demo`.
+
+### Before opening a pull request
+
+- Run the same checks CI runs:
+  ```sh
+  gofmt -l .
+  go vet ./...
+  go test -race ./...
+  ```
+- Add or update tests for the behaviour you change. Bug fixes should come with a test that fails without the fix.
+- Keep pull requests focused: one feature or fix per PR, in small commits. Commit messages follow the `type(scope): summary` style used in the history, for example `feat(logs): add search` or `fix: keep selection on refresh`.
+- For UI changes, keep the Keys box and the `?` help in sync with the new keys, and add a screenshot or short GIF to the PR.
+- Anything that changes cluster state (deleting, scaling, restarting and so on) must ask for confirmation first.
+- If the change affects what the demo shows, regenerate it with `./demo/record.sh` (needs Docker, `kind` and `vhs`).
+
+By contributing, you agree that your contributions are licensed under the project's [MIT License](LICENSE).
+
+## License
+
+[MIT](LICENSE) © Ahmad Ananda Anabil (Anondo)

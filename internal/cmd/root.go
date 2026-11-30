@@ -18,9 +18,15 @@ import (
 	"k8s.io/klog/v2"
 )
 
+// logo is k8ui's three-line wordmark, shown at the top of --help.
+const logo = `╻┏  ┏━┓ ╻ ╻ ╻
+┣┻┓ ┣━┫ ┃ ┃ ┃
+╹ ╹ ┗━┛ ┗━┛ ╹`
+
 var rootCMD = &cobra.Command{
 	Use:           "k8ui",
-	Short:         "Dashboard for you k8s cluster",
+	Short:         "Dashboard for your k8s cluster",
+	Long:          logo + "\n\nDashboard for your k8s cluster",
 	SilenceUsage:  true, // don't dump usage on runtime errors
 	SilenceErrors: true, // Execute prints the error once
 	RunE:          k8ui,
