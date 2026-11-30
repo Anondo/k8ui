@@ -155,7 +155,7 @@ func (l *logsView) loadContainers(content *tview.Flex, screen *nav.Screen) {
 
 			content.Clear()
 			content.
-				AddItem(l.list, 44, 0, false).
+				AddItem(l.list, l.pickerWidth(), 0, false).
 				AddItem(l.view, 0, 1, true)
 			screen.Focus = []tview.Primitive{l.view, l.list}
 		}
@@ -165,10 +165,46 @@ func (l *logsView) loadContainers(content *tview.Flex, screen *nav.Screen) {
 	})
 }
 
+// Container picker sizing: it fits its rows within these bounds, and long names never push the restarts off.
+const (
+	logPickerMinWidth = 30
+	logPickerMaxWidth = 60
+	logPickerMaxName  = 24
+)
+
+// pickerColumns returns the widths of the picker's name, state and restarts columns, capped to fit logPickerMaxWidth.
+func (l *logsView) pickerColumns() (name, state, restarts int) {
+
+	for _, c := range l.containers {
+		n := len([]rune(c.Name))
+		if c.Init {
+			n += len("init:")
+		}
+		name = max(name, n)
+		state = max(state, len([]rune(c.State)))
+		restarts = max(restarts, len([]rune(restartsText(c))))
+	}
+
+	name = min(name, logPickerMaxName)
+
+	// Borders (2) and column gaps (2) take the rest; the state column gives way first.
+	state = min(state, logPickerMaxWidth-4-name-restarts)
+
+	return name, state, restarts
+}
+
+// pickerWidth returns the picker's width: all columns plus borders and gaps, within the min/max bounds.
+func (l *logsView) pickerWidth() int {
+	name, state, restarts := l.pickerColumns()
+	return max(logPickerMinWidth, name+state+restarts+4)
+}
+
 // fillList writes the container picker rows: name, state and restarts.
 func (l *logsView) fillList() {
 
 	l.list.Clear()
+
+	nameW, stateW, _ := l.pickerColumns()
 
 	for i, c := range l.containers {
 
@@ -177,10 +213,15 @@ func (l *logsView) fillList() {
 			name = "[gray]init:[-]" + name
 		}
 
-		l.list.SetCell(i, 0, newCell(name, tcell.StyleDefault))
-		l.list.SetCell(i, 1, newCell(stateText(c.State), tcell.StyleDefault))
-		l.list.SetCell(i, 2, newCell(fmt.Sprintf("↻%d", c.Restarts), tcell.StyleDefault).SetAlign(tview.AlignRight))
+		l.list.SetCell(i, 0, newCell(name, tcell.StyleDefault).SetMaxWidth(nameW))
+		l.list.SetCell(i, 1, newCell(stateText(c.State), tcell.StyleDefault).SetMaxWidth(stateW))
+		l.list.SetCell(i, 2, newCell(restartsText(c), tcell.StyleDefault).SetAlign(tview.AlignRight).SetExpansion(0))
 	}
+}
+
+// restartsText renders a container's restart count for the picker.
+func restartsText(c domain.Container) string {
+	return fmt.Sprintf("↻%d", c.Restarts)
 }
 
 // start (re)opens the log stream for the current container and options; manual starts show in the refresh status.

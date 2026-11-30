@@ -87,9 +87,17 @@ func TestSecretScreenRefreshFailureKeepsValues(t *testing.T) {
 	data.setErr(errors.New("connection refused"))
 	h.rune('r')
 
-	// The values stay on screen and the refresh status reports the failure.
-	// (The table's own "(refresh failed)" marker is currently overwritten by render(); not asserted.)
-	h.waitFor("⚠ refresh failed", "password", "user")
+	// The values stay on screen, marked stale.
+	h.waitFor("Secret: db (Opaque) (refresh failed)", "password", "user")
+
+	// The marker survives re-renders (revealing a value) until a refresh succeeds.
+	h.key(tcell.KeyEnter)
+	h.waitFor("Secret: db (Opaque) · 1 revealed (refresh failed)", "hunter2")
+
+	data.setErr(nil)
+	h.rune('r')
+	h.waitFor("Secret: db (Opaque) · 1 revealed ")
+	h.waitGone("(refresh failed)")
 }
 
 func TestSecretScreenCopyWithoutClipboardTool(t *testing.T) {

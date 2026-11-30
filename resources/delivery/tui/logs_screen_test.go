@@ -119,9 +119,9 @@ func TestLogsScreenContainerPicker(t *testing.T) {
 	h := newHarness(t, deps)
 	h.push(logsScreen)
 
-	// The picker lists every container and the default one streams first.
-	// (The ↻ restarts column doesn't fit the 44-column picker today, so it isn't asserted.)
-	h.waitFor(" Containers ", "init:migrate", "Waiting: CrashLoopBackOff", "Logs: web-0 › app", "output of app")
+	// The picker lists every container with its full state and restarts, and the default one streams first.
+	h.waitFor(" Containers ", "init:migrate", "Terminated: Completed (exit 0)", "Waiting: CrashLoopBackOff", "↻3", "↻0",
+		"Logs: web-0 › app", "output of app")
 
 	// Moving in the picker switches the stream.
 	h.key(tcell.KeyTab)
@@ -136,6 +136,58 @@ func TestLogsScreenContainerPicker(t *testing.T) {
 	// Enter returns to the logs.
 	h.key(tcell.KeyEnter)
 	h.eventually("focus on the logs", func() bool { return h.focus() != nil && strings.Contains(h.text(), "sidecar") })
+}
+
+func TestLogsScreenPickerLongNames(t *testing.T) {
+
+	deps, _, logs, _, _ := testDeps()
+	logs.containers = []domain.Container{
+		{Name: "a-very-long-container-name-that-goes-on-and-on", State: "Waiting: CreateContainerConfigError", Restarts: 12, Default: true},
+		{Name: "app", State: "Running", Restarts: 7},
+	}
+	logs.stream = func(domain.LogOptions) (io.ReadCloser, error) { return readCloser("x\n"), nil }
+
+	h := newHarness(t, deps)
+	h.push(logsScreen)
+
+	// Names and states are cut to fit, but the restart counts always show.
+	s := h.waitFor(" Containers ", "↻12", "↻7", "a-very-long-container")
+	if l := lineWith(s, "↻12"); !strings.Contains(l, "a-very-long") {
+		t.Errorf("restarts should be on the container's own row: %q", l)
+	}
+}
+
+func TestPickerWidth(t *testing.T) {
+
+	tests := []struct {
+		name       string
+		containers []domain.Container
+		want       int
+	}{
+		{"small rows use the minimum", []domain.Container{{Name: "a", State: "Running"}}, logPickerMinWidth},
+		{
+			"fits its rows",
+			[]domain.Container{{Name: "migrate", Init: true, State: "Terminated: Completed (exit 0)", Restarts: 3}},
+			len("init:migrate") + len("Terminated: Completed (exit 0)") + len([]rune("↻3")) + 4,
+		},
+		{
+			"capped",
+			[]domain.Container{{Name: strings.Repeat("n", 50), State: strings.Repeat("s", 50), Restarts: 100}},
+			logPickerMaxWidth,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &logsView{containers: tt.containers}
+			if got := l.pickerWidth(); got != tt.want {
+				t.Errorf("pickerWidth() = %d, want %d", got, tt.want)
+			}
+			if name, _, _ := l.pickerColumns(); name > logPickerMaxName {
+				t.Errorf("name column = %d, want at most %d", name, logPickerMaxName)
+			}
+		})
+	}
 }
 
 func TestLogsScreenMessages(t *testing.T) {
