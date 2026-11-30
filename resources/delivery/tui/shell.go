@@ -87,7 +87,7 @@ func runShell(n *nav.Navigator, d Deps, namespace, pod, container string) {
 	)
 
 	suspended := n.Suspend(func() {
-		code, err = shellSession(d, namespace, pod, container)
+		code, err = startShellSession(d, namespace, pod, container)
 	})
 
 	target := tview.Escape(pod + "/" + container)
@@ -124,6 +124,9 @@ func shorten(s string, max int) string {
 	}
 	return string(r[:max-1]) + "…"
 }
+
+// startShellSession runs a shell session; tests replace it so no real terminal is taken over.
+var startShellSession = shellSession
 
 // shellSession runs one interactive session on the raw terminal while k8ui is suspended.
 func shellSession(d Deps, namespace, pod, container string) (int, error) {

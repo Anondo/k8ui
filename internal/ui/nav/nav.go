@@ -56,8 +56,8 @@ type Navigator struct {
 	modalFocus tview.Primitive // focus to restore when the dialog closes
 }
 
-// statusLinger is how long the finished-refresh status stays in the title.
-const statusLinger = 3 * time.Second
+// statusLinger is how long the finished-refresh status and notices stay in the title (a var so tests can shorten it).
+var statusLinger = 3 * time.Second
 
 // New builds the frame with header (e.g. cluster info) above the screen stack; interval > 0 auto-refreshes the top screen.
 func New(app *tview.Application, header tview.Primitive, interval time.Duration) *Navigator {

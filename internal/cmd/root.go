@@ -38,6 +38,9 @@ var k8sOpts service.Options
 // refreshInterval is how often the visible screen auto-refreshes (0 disables).
 var refreshInterval time.Duration
 
+// newApp creates the application for each run; tests replace it to run on a simulated screen.
+var newApp = tview.NewApplication
+
 func init() {
 	f := rootCMD.PersistentFlags()
 	f.DurationVar(&refreshInterval, "refresh", 5*time.Second, "auto-refresh interval, e.g. 2s or 1m (0 disables)")
@@ -104,7 +107,7 @@ func runApp(opts service.Options, notice string) (string, error) {
 		return "", err
 	}
 
-	app := tview.NewApplication()
+	app := newApp()
 	navigator := nav.New(app, clusterInfoBox, refreshInterval)
 	defer navigator.Close()
 
