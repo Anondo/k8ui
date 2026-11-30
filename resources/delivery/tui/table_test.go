@@ -254,3 +254,33 @@ func TestErrorText(t *testing.T) {
 		t.Errorf("errorText() = %q, want %q", got, want)
 	}
 }
+
+// The selected row must use explicit colours: tview's default inverts cells, and inverting the terminal's
+// default colour yields its default background, which shows iTerm background images through the highlight.
+func TestSelectableTableHighlightsWithExplicitColours(t *testing.T) {
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	screen.SetSize(20, 3)
+
+	table := newSelectableTable()
+	table.SetCell(0, 0, newCell("api", tcell.StyleDefault))
+	table.SetCell(1, 0, newCell("web", tcell.StyleDefault))
+	table.Select(0, 0)
+	table.SetRect(0, 0, 20, 3)
+	table.Draw(screen)
+
+	_, _, selected, _ := screen.GetContent(0, 0)
+	fg, bg, _ := selected.Decompose()
+	if bg != tview.Styles.PrimaryTextColor || fg != tview.Styles.PrimitiveBackgroundColor {
+		t.Fatalf("selected row fg/bg = %v/%v, want %v/%v", fg, bg, tview.Styles.PrimitiveBackgroundColor, tview.Styles.PrimaryTextColor)
+	}
+
+	_, _, other, _ := screen.GetContent(0, 1)
+	if _, bg, _ := other.Decompose(); bg == tview.Styles.PrimaryTextColor {
+		t.Fatalf("unselected row is highlighted too (bg %v)", bg)
+	}
+}

@@ -28,9 +28,7 @@ type ResourceTable struct {
 func NewResourceTable(title string) *ResourceTable {
 
 	t := &ResourceTable{
-		view: tview.NewTable().
-			SetBorders(false).
-			SetSelectable(true, false),
+		view: newSelectableTable(),
 	}
 
 	t.view.SetBorder(true)
@@ -235,6 +233,21 @@ func loadErr(ctx context.Context, err error) error {
 // errorText formats an error as escaped red text for tview.
 func errorText(prefix string, err error) string {
 	return "[red]" + tview.Escape(prefix+": "+err.Error()) + "[-]"
+}
+
+// selectedRowStyle highlights the selected row with explicit colours, matching tview's lists. tview's default
+// inverts each cell, and cells using the terminal's default colour then get the terminal's default background,
+// which lets iTerm background images show through the highlighted row.
+var selectedRowStyle = tcell.StyleDefault.
+	Background(tview.Styles.PrimaryTextColor).
+	Foreground(tview.Styles.PrimitiveBackgroundColor)
+
+// newSelectableTable returns a borderless, row-selectable table using selectedRowStyle.
+func newSelectableTable() *tview.Table {
+	return tview.NewTable().
+		SetBorders(false).
+		SetSelectable(true, false).
+		SetSelectedStyle(selectedRowStyle)
 }
 
 // newCell returns a left-aligned, expanding table cell.

@@ -27,9 +27,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 	desc := NewDescribePane(uc, n)
 	items := NewResourceTable("")
 
-	kinds := tview.NewTable().
-		SetBorders(false).
-		SetSelectable(true, false)
+	kinds := newSelectableTable()
 	kinds.
 		SetBorder(true).
 		SetTitle(" Resources ")

@@ -78,9 +78,7 @@ func LogsScreen(n *nav.Navigator, d Deps, namespace, pod string) *nav.Screen {
 		return action, event
 	})
 
-	l.list = tview.NewTable().
-		SetBorders(false).
-		SetSelectable(true, false)
+	l.list = newSelectableTable()
 	l.list.
 		SetBorder(true).
 		SetTitle(" Containers ")

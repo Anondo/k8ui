@@ -16,9 +16,7 @@ const ForwardsScreenName = "port-forwards"
 // ForwardsScreen lists all port-forwards with their state; d stops the selected one.
 func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 
-	table := tview.NewTable().
-		SetBorders(false).
-		SetSelectable(true, false)
+	table := newSelectableTable()
 	table.
 		SetBorder(true).
 		SetTitle(" Port-forwards ")

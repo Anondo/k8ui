@@ -60,9 +60,7 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 		src:      src,
 		name:     name,
 		revealed: map[string]bool{},
-		table: tview.NewTable().
-			SetBorders(false).
-			SetSelectable(true, false),
+		table:    newSelectableTable(),
 		value: tview.NewTextView().
 			SetDynamicColors(true).
 			SetWrap(true).
