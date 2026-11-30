@@ -29,6 +29,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 - **YAML:** view any object as `kubectl get -o yaml` shows it, with Secret values masked.
 - **Context switching:** switch between kubeconfig contexts without restarting.
 - **Auto-refresh:** with a manual refresh on `r`.
+- **Mouse support:** click to select a row, and double-click to open it as Enter would.
 
 ## How to install
 

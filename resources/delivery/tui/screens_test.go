@@ -96,6 +96,44 @@ func TestMainScreenManualRefresh(t *testing.T) {
 	}
 }
 
+func TestDoubleClickActsLikeEnter(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("pods", podTable("web-0"), nil)
+	res.set("deployments", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
+		{Namespace: "web", Name: "api", Cells: []string{"api", "2/2"}},
+	}}, nil)
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor(" Pods ", "web-0")
+
+	// A single click on a kind selects it and shows its items.
+	h.clickOnce(h.locate("Deployments"))
+	h.waitFor(" Deployments ", "2/2")
+
+	// A single click on a row only selects (and describes) it.
+	x, y := h.locate("2/2")
+	h.clickOnce(x, y)
+	h.waitFor("Described Deployment web/api")
+	h.settle()
+	if top := h.topName(); top != "web" {
+		t.Fatalf("single click opened %q", top)
+	}
+
+	// Double-clicking the header row opens nothing.
+	h.doubleClick(h.locate("READY"))
+	h.settle()
+	if top := h.topName(); top != "web" {
+		t.Fatalf("double-click on the header opened %q", top)
+	}
+
+	// Double-clicking a row does what Enter does: open the workload's pods.
+	h.doubleClick(x, y)
+	h.waitTop("deployment/api")
+	h.waitFor("Pods of deployment/api")
+}
+
 func TestMainScreenListError(t *testing.T) {
 
 	deps, res, _, _, _ := testDeps()

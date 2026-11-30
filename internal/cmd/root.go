@@ -207,7 +207,9 @@ func globalHelp() string {
 		"  F              Port-forwards\n" +
 		"  c              Switch kubeconfig context (stops port-forwards)\n" +
 		"  ?              This help\n" +
-		"  q              Quit (stops port-forwards)\n"
+		"  q              Quit (stops port-forwards)\n" +
+		"  Click          Select a row or focus a panel\n" +
+		"  Double-click   Same as Enter on that row\n"
 }
 
 // Execute ...

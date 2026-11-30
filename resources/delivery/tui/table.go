@@ -242,12 +242,30 @@ var selectedRowStyle = tcell.StyleDefault.
 	Background(tview.Styles.PrimaryTextColor).
 	Foreground(tview.Styles.PrimitiveBackgroundColor)
 
-// newSelectableTable returns a borderless, row-selectable table using selectedRowStyle.
+// newSelectableTable returns a borderless, row-selectable table using selectedRowStyle, where double-clicking
+// a row acts like pressing Enter on it.
 func newSelectableTable() *tview.Table {
-	return tview.NewTable().
+
+	table := tview.NewTable().
 		SetBorders(false).
 		SetSelectable(true, false).
 		SetSelectedStyle(selectedRowStyle)
+
+	table.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		if action != tview.MouseLeftDoubleClick || !table.InRect(event.Position()) {
+			return action, event
+		}
+		row, column := table.CellAt(event.Position())
+		if row < 0 || row >= table.GetRowCount() || table.GetCell(row, column).NotSelectable {
+			return tview.MouseConsumed, nil // headers, messages and empty space: nothing to open
+		}
+		// tview reports a double-click for any two quick clicks, so select the row under the pointer first.
+		table.Select(row, column)
+		table.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+		return tview.MouseConsumed, nil
+	})
+
+	return table
 }
 
 // newCell returns a left-aligned, expanding table cell.

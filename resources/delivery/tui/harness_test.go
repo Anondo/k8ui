@@ -45,7 +45,7 @@ func newHarness(t *testing.T, deps Deps) *harness {
 
 	n := nav.New(app, tview.NewTextView().SetText("header"), 0)
 	n.SetGlobalHelp("[yellow]Global[-]\n  q  Quit\n")
-	app.SetRoot(n.Root(), true)
+	app.SetRoot(n.Root(), true).EnableMouse(true) // as in internal/cmd
 
 	done := make(chan struct{})
 	go func() {
@@ -190,6 +190,41 @@ func (h *harness) typing(s string) {
 	for _, r := range s {
 		h.rune(r)
 	}
+}
+
+// click presses and releases the left button at (x, y); two quick clicks make a double-click.
+func (h *harness) click(x, y int) {
+	h.screen.InjectMouse(x, y, tcell.ButtonPrimary, tcell.ModNone)
+	h.screen.InjectMouse(x, y, tcell.ButtonNone, tcell.ModNone)
+}
+
+func (h *harness) doubleClick(x, y int) {
+	h.pastDoubleClick()
+	h.click(x, y)
+	h.click(x, y)
+}
+
+// pastDoubleClick waits long enough that the next click can't pair with an earlier one.
+func (h *harness) pastDoubleClick() {
+	time.Sleep(tview.DoubleClickInterval + 50*time.Millisecond)
+}
+
+// clickOnce is a single click that can't be read as the second half of a double-click.
+func (h *harness) clickOnce(x, y int) {
+	h.pastDoubleClick()
+	h.click(x, y)
+}
+
+// locate returns the screen position of the first occurrence of s.
+func (h *harness) locate(s string) (x, y int) {
+	h.t.Helper()
+	for y, line := range strings.Split(h.text(), "\n") {
+		if i := strings.Index(line, s); i >= 0 {
+			return len([]rune(line[:i])), y
+		}
+	}
+	h.t.Fatalf("%q not on screen", s)
+	return 0, 0
 }
 
 // settle lets pending events and loads run, for asserting that something did not happen.
