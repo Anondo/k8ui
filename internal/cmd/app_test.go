@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -181,6 +182,35 @@ func TestRunQuit(t *testing.T) {
 
 	a := next(t, apps)
 	a.waitFor("Context   : dev", "Version   : v1.31.2", "Namespace : default", "Nodes (Enter to open)")
+
+	a.rune('q')
+	wantExit(t, done, "")
+}
+
+// The API server is unreachable at startup (e.g. a bastion tunnel is down), then comes back:
+// a refresh must bring the version back, not just the tables.
+func TestRunVersionRecoversOnRefresh(t *testing.T) {
+
+	var down atomic.Bool
+	down.Store(true)
+	healthy := fakeCluster(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			http.Error(w, "tunnel down", http.StatusServiceUnavailable)
+			return
+		}
+		healthy.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+
+	a := next(t, apps)
+	a.waitFor("Version   : unreachable")
+
+	down.Store(false)
+	a.rune('r')
+	a.waitFor("Version   : v1.31.2")
 
 	a.rune('q')
 	wantExit(t, done, "")

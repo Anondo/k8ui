@@ -118,7 +118,16 @@ func runApp(opts service.Options, notice string) (string, error) {
 	app.SetRoot(navigator.Root(), true).EnableMouse(true)
 
 	// Load cluster data in the background so the UI shows up immediately.
-	go clusterDelivery.LoadVersion(navigator.Queue)
+	go clusterDelivery.LoadVersion(navigator.Queue, nil)
+
+	// Refreshes reload the version too: r always, auto-refresh while it's unreachable.
+	navigator.OnRefresh(func(manual bool) {
+		var track func() func(error)
+		if manual {
+			track = navigator.Track
+		}
+		clusterDelivery.Refresh(manual, navigator.Queue, track)
+	})
 
 	deps := rtui.Deps{
 		Resources: resourceUsecase,

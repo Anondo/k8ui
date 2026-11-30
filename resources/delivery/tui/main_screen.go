@@ -17,8 +17,8 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 	ctx := context.Background()
 
 	desc := NewDescribePane(uc, n)
-	nodes := NewResourceTable(" Nodes (Enter to open) ")
-	nss := NewResourceTable(" Namespaces (Enter to open) ")
+	nodes := NewResourceTable(" Nodes (Enter to open) ", n.SetFocus)
+	nss := NewResourceTable(" Namespaces (Enter to open) ", n.SetFocus)
 
 	nodes.OnChange(func(r domain.Row) { desc.Show(domain.KindNode, "", r.Name) })
 	nodes.OnEnter(func(r domain.Row) { n.Push(NodeScreen(n, d, r.Name)) })
@@ -40,8 +40,8 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 	refresh(false)
 
 	tables := tview.NewFlex().SetDirection(tview.FlexColumn).
-		AddItem(nodes.View(), 0, 3, true).
-		AddItem(nss.View(), 0, 2, false)
+		AddItem(nodes.Layout(), 0, 3, true).
+		AddItem(nss.Layout(), 0, 2, false)
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(tables, 0, 3, true).
@@ -53,6 +53,7 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 		Keys:    mainKeys,
 		Help:    mainHelp,
 		Refresh: refresh,
+		OnEsc:   func() bool { return clearFocusedFilter(nodes, nss) },
 	}
 }
 

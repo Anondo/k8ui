@@ -19,6 +19,10 @@ type Cluster struct {
 	info           *domain.ClusterInfo
 	version        string // pre-formatted version line
 	namespace      string // namespace being viewed; "" shows the kubeconfig one
+
+	// Version fetch state (UI goroutine only).
+	loading bool // a fetch is running
+	failed  bool // the last fetch failed, so automatic refreshes retry it
 }
 
 // NewCluster ...
@@ -38,6 +42,7 @@ func (c *Cluster) ClusterInfo() (*tview.TextView, error) {
 
 	c.info = clusterInfo
 	c.version = "[yellow]loading...[-]"
+	c.loading = true // the caller starts LoadVersion
 
 	c.box = tview.NewTextView().
 		SetDynamicColors(true).
@@ -51,8 +56,9 @@ func (c *Cluster) ClusterInfo() (*tview.TextView, error) {
 	return c.box, nil
 }
 
-// LoadVersion fetches the server version and redraws the box via queue.
-func (c *Cluster) LoadVersion(queue func(func())) {
+// LoadVersion fetches the server version (blocking; run it in a goroutine) and redraws the box via queue.
+// done, if not nil, gets the result on the UI goroutine.
+func (c *Cluster) LoadVersion(queue func(func()), done func(error)) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 	defer cancel()
@@ -65,9 +71,33 @@ func (c *Cluster) LoadVersion(queue func(func())) {
 	}
 
 	queue(func() {
+		c.loading = false
+		c.failed = err != nil
 		c.version = text
 		c.render()
+		if done != nil {
+			done(err)
+		}
 	})
+}
+
+// Refresh re-fetches the version: always on a manual refresh, and on automatic ones only while the last
+// fetch failed (the version rarely changes, but an unreachable server may come back). It never starts a
+// second fetch while one is running. track, if not nil, is called to record a fetch it starts (UI goroutine only).
+func (c *Cluster) Refresh(manual bool, queue func(func()), track func() func(error)) {
+
+	if c.loading || (!manual && !c.failed) {
+		return
+	}
+
+	c.loading = true
+
+	var done func(error)
+	if track != nil {
+		done = track()
+	}
+
+	go c.LoadVersion(queue, done)
 }
 
 // SetNamespace shows namespace as the one being viewed; "" restores the kubeconfig namespace (UI goroutine only).

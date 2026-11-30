@@ -21,6 +21,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 - **Overview first:** nodes and namespaces side by side, with a live `kubectl describe` of whatever is selected.
 - **Namespace view:** every common resource type with live counts. Statuses are coloured, so crash loops and unready pods stand out.
 - **Node view:** CPU, memory, disk and pod usage bars, plus the pods running on that node.
+- **Filter:** press `/` on any list and type to narrow it, matching any column and ignoring case, so `crash` finds crash-looping pods. Enter keeps the filter and Esc clears it.
 - **Workloads to pods:** press Enter on a Deployment, StatefulSet, DaemonSet, ReplicaSet or Job to see its pods.
 - **Logs:** follow, pause, previous container instance, timestamps, wrapping and a container picker.
 - **Shell:** open a shell in any container (bash, falling back to sh).

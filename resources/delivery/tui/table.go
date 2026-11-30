@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
@@ -13,23 +15,53 @@ import (
 // requestTimeout caps each API call made from the TUI.
 const requestTimeout = 10 * time.Second
 
-// ResourceTable is a kubectl-get style table; all methods must run on the UI goroutine.
+// ResourceTable is a kubectl-get style table with a / filter; all methods must run on the UI goroutine.
 type ResourceTable struct {
 	view     *tview.Table
 	title    string
-	rows     []domain.Row
-	quiet    bool // suppresses onChange while a refresh re-selects the same row
+	headers  []string
+	all      []domain.Row // everything loaded
+	rows     []domain.Row // the rows shown: all, narrowed by the filter
+	quiet    bool         // suppresses onChange while a refresh re-selects the same row
 	onChange func(domain.Row)
 	onEnter  func(domain.Row)
 	keys     map[rune]func(domain.Row)
+
+	filter string                // case-insensitive substring a row must contain in one of its cells
+	input  *tview.InputField     // filter box under the table, shown while editing
+	layout *tview.Flex           // the table, plus the filter box while editing
+	focus  func(tview.Primitive) // moves focus between table and filter box; nil disables /
 }
 
-// NewResourceTable returns a bordered, row-selectable table showing a loading row.
-func NewResourceTable(title string) *ResourceTable {
+// NewResourceTable returns a bordered, row-selectable table showing a loading row. focus (usually
+// Navigator.SetFocus) enables the / filter; nil leaves the table unfilterable.
+func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable {
 
 	t := &ResourceTable{
-		view: newSelectableTable(),
+		view:  newSelectableTable(),
+		focus: focus,
 	}
+
+	t.layout = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(t.view, 0, 1, true)
+
+	t.input = tview.NewInputField().
+		SetLabel("Filter: ").
+		SetLabelColor(tcell.ColorYellow).
+		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor).
+		SetPlaceholder("type to narrow the list · Enter keep · Esc clear").
+		SetPlaceholderTextColor(tcell.ColorGray).
+		SetChangedFunc(t.setFilter)
+
+	// Enter (or Tab) keeps the filter and returns to the table; Esc clears it first.
+	t.input.SetDoneFunc(func(key tcell.Key) {
+		if key == tcell.KeyEscape {
+			t.input.SetText("")
+		}
+		t.focus(t.view)
+	})
+
+	// Leaving the box by any route (keys or a click elsewhere) hides it; the filter stays, shown in the title.
+	t.input.SetBlurFunc(func() { t.layout.RemoveItem(t.input) })
 
 	t.view.SetBorder(true)
 	t.SetTitle(title)
@@ -55,6 +87,10 @@ func NewResourceTable(title string) *ResourceTable {
 		if event.Key() != tcell.KeyRune {
 			return event
 		}
+		if event.Rune() == '/' && t.focus != nil {
+			t.openFilter()
+			return nil
+		}
 		f, ok := t.keys[event.Rune()]
 		if !ok {
 			return event
@@ -70,15 +106,84 @@ func NewResourceTable(title string) *ResourceTable {
 	return t
 }
 
-// View returns the underlying tview table.
+// View returns the underlying tview table: the primitive to focus.
 func (t *ResourceTable) View() *tview.Table {
 	return t.view
+}
+
+// Layout returns what to place on screen: the table, with the filter box under it while editing.
+func (t *ResourceTable) Layout() tview.Primitive {
+	return t.layout
 }
 
 // SetTitle changes the table's border title (and clears any stale marker).
 func (t *ResourceTable) SetTitle(title string) {
 	t.title = title
-	t.view.SetTitle(title)
+	t.view.SetTitle(t.titleText())
+}
+
+// titleText is the title plus, while filtering, the match count and the filter.
+func (t *ResourceTable) titleText() string {
+	if t.filter == "" {
+		return t.title
+	}
+	return fmt.Sprintf("%s (%d of %d) [yellow]/%s[-] ",
+		strings.TrimRight(t.title, " "), len(t.rows), len(t.all), tview.Escape(t.filter))
+}
+
+// openFilter shows the filter box under the table and focuses it.
+func (t *ResourceTable) openFilter() {
+	if t.layout.GetItemCount() == 1 {
+		t.layout.AddItem(t.input, 1, 0, false)
+	}
+	t.focus(t.input)
+}
+
+// ClearFilter removes an active filter, reporting whether there was one.
+func (t *ResourceTable) ClearFilter() bool {
+	if t.filter == "" {
+		return false
+	}
+	t.input.SetText("") // calls setFilter("")
+	return true
+}
+
+// clearFocusedFilter clears the filter of whichever table has focus, for a screen's OnEsc: Esc on a
+// filtered table clears the filter first, and only a second Esc goes back.
+func clearFocusedFilter(tables ...*ResourceTable) bool {
+	for _, t := range tables {
+		if t.view.HasFocus() {
+			return t.ClearFilter()
+		}
+	}
+	return false
+}
+
+// setFilter narrows the rows to those matching text, keeping the selected object if it still matches.
+func (t *ResourceTable) setFilter(text string) {
+	if text == t.filter {
+		return
+	}
+	t.filter = text
+	if t.headers == nil {
+		t.view.SetTitle(t.titleText()) // nothing loaded yet: just show the filter
+		return
+	}
+	t.render(1)
+}
+
+// matches reports whether any cell contains the filter, ignoring case.
+func (t *ResourceTable) matches(r domain.Row) bool {
+	if t.filter == "" {
+		return true
+	}
+	want := strings.ToLower(t.filter)
+	for _, c := range r.Cells {
+		if strings.Contains(strings.ToLower(c), want) {
+			return true
+		}
+	}
+	return false
 }
 
 // OnChange sets the callback for selection changes while focused (and on focus).
@@ -99,35 +204,56 @@ func (t *ResourceTable) OnEnter(f func(domain.Row)) {
 	t.onEnter = f
 }
 
-// SetData replaces the contents, keeping the selected object and scroll position across refreshes.
+// SetData replaces the contents, keeping the filter, the selected object and the scroll position across refreshes.
 func (t *ResourceTable) SetData(data *domain.Table) {
 
-	prev, hadPrev := t.Selected()
 	prevRow, _ := t.view.GetSelection()
+
+	t.headers = data.Headers
+	t.all = data.Rows
+
+	t.render(prevRow)
+}
+
+// render redraws the rows that match the filter. The selected object stays selected if still shown;
+// otherwise the row at position fallback is selected (and reported).
+func (t *ResourceTable) render(fallback int) {
+
+	prev, hadPrev := t.Selected()
 	offsetRow, _ := t.view.GetOffset()
 
-	t.view.Clear()
-	t.view.SetTitle(t.title)
-	t.rows = data.Rows
+	t.rows = nil
+	for _, r := range t.all {
+		if t.matches(r) {
+			t.rows = append(t.rows, r)
+		}
+	}
 
-	for col, h := range data.Headers {
+	t.view.Clear()
+	t.view.SetTitle(t.titleText())
+
+	for col, h := range t.headers {
 		t.view.SetCell(0, col, newCell(tview.Escape(h), tcell.StyleDefault.Bold(true)).SetSelectable(false))
 	}
 
-	for i, row := range data.Rows {
-		for col, text := range colorRow(data.Headers, row.Cells) {
+	for i, row := range t.rows {
+		for col, text := range colorRow(t.headers, row.Cells) {
 			t.view.SetCell(i+1, col, newCell(text, tcell.StyleDefault))
 		}
 	}
 
-	if len(data.Rows) == 0 {
-		t.view.SetCell(1, 0, newCell("[gray]no resources found[-]", tcell.StyleDefault).SetSelectable(false))
+	if len(t.rows) == 0 {
+		msg := "[gray]no resources found[-]"
+		if len(t.all) > 0 {
+			msg = "[gray]nothing matches /" + tview.Escape(t.filter) + " · Esc clears the filter[-]"
+		}
+		t.view.SetCell(1, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 		t.view.ScrollToBeginning()
 		return
 	}
 
 	if !hadPrev {
-		// First load: select the first row so Enter works without moving first.
+		// First load (or the filter had hidden everything): select the first row so Enter works without moving first.
 		t.view.ScrollToBeginning()
 		t.view.Select(1, 0)
 		return
@@ -136,7 +262,7 @@ func (t *ResourceTable) SetData(data *domain.Table) {
 	t.view.SetOffset(offsetRow, 0)
 
 	// Same object still listed: re-select it silently so the description isn't refetched.
-	for i, row := range data.Rows {
+	for i, row := range t.rows {
 		if row.Namespace == prev.Namespace && row.Name == prev.Name {
 			t.quiet = true
 			t.view.Select(i+1, 0)
@@ -145,27 +271,27 @@ func (t *ResourceTable) SetData(data *domain.Table) {
 		}
 	}
 
-	// It's gone: select the row now at its position, which reports the change.
-	t.view.Select(min(prevRow, len(data.Rows)), 0)
+	// It's gone: select the row now at the fallback position, which reports the change.
+	t.view.Select(max(1, min(fallback, len(t.rows))), 0)
 }
 
 // SetError shows a load failure; existing data stays visible with a stale marker in the title.
 func (t *ResourceTable) SetError(msg string) {
 
-	if len(t.rows) == 0 {
+	if len(t.all) == 0 {
 		t.SetMessage(msg)
 		return
 	}
 
-	t.view.SetTitle(t.title + "[red](refresh failed)[-] ")
+	t.view.SetTitle(t.titleText() + "[red](refresh failed)[-] ")
 }
 
 // SetMessage replaces the table contents with a single message row.
 func (t *ResourceTable) SetMessage(msg string) {
 
 	t.view.Clear()
-	t.view.SetTitle(t.title)
-	t.rows = nil
+	t.headers, t.all, t.rows = nil, nil, nil
+	t.view.SetTitle(t.titleText())
 	t.view.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 }
 

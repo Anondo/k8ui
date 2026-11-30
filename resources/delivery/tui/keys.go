@@ -3,11 +3,17 @@ package tui
 // Each screen has a short Keys box (the essentials) and a full help text shown by ?.
 // The help texts list only screen-specific keys; the global keys are appended by the navigator.
 
+// filterHelp describes the / filter of resource tables.
+const filterHelp = "" +
+	"  /              Filter: type to narrow the list (any column, any case)\n" +
+	"                 Enter keeps it · Esc clears it (Esc again goes back)\n"
+
 const (
 	mainKeys = "" +
 		"  ↑/↓       Select & describe\n" +
 		"  Enter     Open node/namespace\n" +
 		"  y         YAML\n" +
+		"  /         Filter\n" +
 		"  Tab       Next panel\n" +
 		"  F / c     Forwards / Context\n" +
 		"  r / q     Refresh / Quit\n" +
@@ -18,6 +24,7 @@ const (
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  Enter          Open the node or namespace\n" +
 		"  y              YAML of the selected item\n" +
+		filterHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
@@ -29,6 +36,7 @@ const (
 		"  l / s     Logs / Shell\n" +
 		"  f / x     Port-forward / Values\n" +
 		"  y         YAML\n" +
+		"  /         Filter\n" +
 		"  Tab       Next panel\n" +
 		"  Esc / r   Back / Refresh\n" +
 		"  [yellow]?         All keys[-]\n"
@@ -47,6 +55,7 @@ const (
 		"  f              Port-forward a pod or service\n" +
 		"  x              Values of a Secret (masked) or ConfigMap\n" +
 		"  y              YAML of the selected item\n" +
+		filterHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
@@ -57,6 +66,7 @@ const (
 		"  ↑/↓       Select & describe\n" +
 		"  l / s     Logs / Shell\n" +
 		"  f / y     Port-forward / YAML\n" +
+		"  /         Filter\n" +
 		"  Tab       Next panel\n" +
 		"  Esc / r   Back / Refresh\n" +
 		"  [yellow]?         All keys[-]\n"
@@ -76,6 +86,7 @@ const (
 		"  s              Shell\n" +
 		"  f              Port-forward\n" +
 		"  y              YAML\n" +
+		filterHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"

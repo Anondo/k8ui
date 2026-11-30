@@ -20,6 +20,7 @@ type Screen struct {
 	Help      string            // full key reference for the ? popup (global keys are appended)
 	OnClose   func()            // optional cleanup when popped
 	Refresh   func(manual bool) // optional reload; manual is true for the r key
+	OnEsc     func() bool       // optional; returns true when it handled Esc (e.g. cleared a filter), so the screen stays
 
 	lastFocus tview.Primitive // restored when returning to this screen
 	page      string
@@ -33,7 +34,8 @@ type Navigator struct {
 	keys  *tview.TextView
 	stack []*Screen
 
-	onNamespace func(string) // called with the viewed namespace when screens change
+	onNamespace func(string)      // called with the viewed namespace when screens change
+	onRefresh   func(manual bool) // called on every refresh, before the top screen's
 
 	closed    chan struct{} // closed by Close; stops the refresh timer and unblocks Queue
 	closeOnce sync.Once
@@ -103,8 +105,17 @@ func New(app *tview.Application, header tview.Primitive, interval time.Duration)
 	return n
 }
 
-// refreshTop reloads the visible screen, if it supports refreshing (UI goroutine only).
+// OnRefresh sets f to run on every refresh, automatic or manual, whatever screen is shown (e.g. to reload
+// the header); it runs on the UI goroutine.
+func (n *Navigator) OnRefresh(f func(manual bool)) {
+	n.onRefresh = f
+}
+
+// refreshTop runs the OnRefresh hook and reloads the visible screen, if it supports refreshing (UI goroutine only).
 func (n *Navigator) refreshTop(manual bool) {
+	if n.onRefresh != nil {
+		n.onRefresh(manual)
+	}
 	if top := n.top(); top != nil && top.Refresh != nil {
 		top.Refresh(manual)
 	}
@@ -445,7 +456,7 @@ func (n *Navigator) renderTitle() {
 	n.frame.SetTitle(title + " ")
 }
 
-// handleKey implements the global keys: Tab/Shift+Tab, Esc, r and q.
+// handleKey implements the global keys: Tab/Shift+Tab, Esc, r and q, plus keys added with BindKey.
 func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 
 	top := n.top()
@@ -462,6 +473,11 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		return event
 	}
 
+	// A focused text field (e.g. a table filter) gets every key, so typing "q" or "c" doesn't quit or switch context.
+	if _, typing := n.app.GetFocus().(*tview.InputField); typing {
+		return event
+	}
+
 	switch event.Key() {
 	case tcell.KeyTab, tcell.KeyBacktab:
 		if len(top.Focus) == 0 {
@@ -474,7 +490,9 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		n.app.SetFocus(nextFocus(top.Focus, n.app.GetFocus(), step))
 		return nil
 	case tcell.KeyEsc:
-		n.Pop()
+		if top.OnEsc == nil || !top.OnEsc() {
+			n.Pop()
+		}
 		return nil
 	}
 

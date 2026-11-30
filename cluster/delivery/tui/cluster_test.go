@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/nav"
@@ -19,11 +20,13 @@ type fakeCluster struct {
 	contexts []domain.ContextInfo
 	version  string
 	verErr   error
+	calls    int // Version calls
 }
 
 func (f *fakeCluster) Info() (*domain.ClusterInfo, error) { return f.info, f.infoErr }
 func (f *fakeCluster) Contexts() []domain.ContextInfo     { return f.contexts }
 func (f *fakeCluster) Version(ctx context.Context) (string, error) {
+	f.calls++
 	if _, ok := ctx.Deadline(); !ok {
 		return "", errors.New("Version called without a deadline")
 	}
@@ -102,16 +105,76 @@ func TestLoadVersion(t *testing.T) {
 
 	c := NewCluster(&fakeCluster{info: testInfo(), version: "v1.31.2"})
 	box, _ := c.ClusterInfo()
-	c.LoadVersion(runNow)
+	c.LoadVersion(runNow, nil)
 	if !strings.Contains(box.GetText(true), "Version   : v1.31.2") {
 		t.Errorf("want the server version:\n%s", box.GetText(true))
 	}
 
 	c = NewCluster(&fakeCluster{info: testInfo(), verErr: errors.New("dial tcp: i/o timeout")})
 	box, _ = c.ClusterInfo()
-	c.LoadVersion(runNow)
+	c.LoadVersion(runNow, nil)
 	if !strings.Contains(box.GetText(true), "Version   : unreachable: dial tcp: i/o timeout") {
 		t.Errorf("want the unreachable error:\n%s", box.GetText(true))
+	}
+}
+
+func TestRefreshRetriesUnreachableVersion(t *testing.T) {
+
+	// queue hands each finished fetch to the test, which runs it as the UI goroutine would.
+	results := make(chan func(), 4)
+	queue := func(f func()) { results <- f }
+	finish := func() {
+		t.Helper()
+		select {
+		case f := <-results:
+			f()
+		case <-time.After(5 * time.Second):
+			t.Fatal("version fetch did not finish")
+		}
+	}
+	noFetch := func(why string) {
+		t.Helper()
+		select {
+		case <-results:
+			t.Fatalf("a version fetch ran: %s", why)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+
+	fake := &fakeCluster{info: testInfo(), verErr: errors.New("context deadline exceeded")}
+	c := NewCluster(fake)
+	box, _ := c.ClusterInfo()
+
+	// Startup: the server is unreachable.
+	go c.LoadVersion(queue, nil)
+	finish()
+	if !strings.Contains(box.GetText(true), "unreachable") {
+		t.Fatalf("want the unreachable error:\n%s", box.GetText(true))
+	}
+
+	// The connection comes back: the next automatic refresh retries, and only once while it runs.
+	fake.verErr, fake.version = nil, "v1.32.13"
+	c.Refresh(false, queue, nil)
+	c.Refresh(false, queue, nil)
+	finish()
+	noFetch("a second fetch started while one was running")
+	if !strings.Contains(box.GetText(true), "Version   : v1.32.13") {
+		t.Fatalf("want the version after recovery:\n%s", box.GetText(true))
+	}
+	if fake.calls != 2 {
+		t.Errorf("Version called %d times, want 2", fake.calls)
+	}
+
+	// Reachable again: automatic refreshes leave the version alone.
+	c.Refresh(false, queue, nil)
+	noFetch("automatic refresh re-fetched a good version")
+
+	// r always re-fetches, and is tracked in the refresh status.
+	var tracked []error
+	c.Refresh(true, queue, func() func(error) { return func(err error) { tracked = append(tracked, err) } })
+	finish()
+	if fake.calls != 3 || len(tracked) != 1 || tracked[0] != nil {
+		t.Errorf("manual refresh: %d calls, tracked %v; want 3 calls and one nil result", fake.calls, tracked)
 	}
 }
 

@@ -25,7 +25,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	desc := NewDescribePane(uc, n)
-	items := NewResourceTable("")
+	items := NewResourceTable("", n.SetFocus)
 
 	kinds := newSelectableTable()
 	kinds.
@@ -40,9 +40,10 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 	// showKind fills the items table from the cached result for kind i.
 	showKind := func(i int) {
 
-		// A different kind starts fresh, so no selection carries over by name.
+		// A different kind starts fresh: no selection carries over by name, and the filter is cleared.
 		if i != current {
 			items.SetMessage("")
+			items.ClearFilter()
 		}
 
 		current = i
@@ -171,7 +172,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 
 	content := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(kinds, 22, 0, true).
-		AddItem(items.View(), 0, 1, false)
+		AddItem(items.Layout(), 0, 1, false)
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(content, 0, 3, true).
@@ -185,6 +186,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		Keys:      namespaceKeys,
 		Help:      namespaceHelp,
 		Refresh:   refresh,
+		OnEsc:     func() bool { return clearFocusedFilter(items) },
 		OnClose: func() {
 			cancel()
 			desc.Stop()

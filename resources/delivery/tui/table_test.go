@@ -23,7 +23,7 @@ func podTable(names ...string) *domain.Table {
 func focusedTable(t *testing.T) (*ResourceTable, *[]string) {
 	t.Helper()
 
-	tbl := NewResourceTable(" Pods ")
+	tbl := NewResourceTable(" Pods ", nil)
 	changes := &[]string{}
 	tbl.OnChange(func(r domain.Row) { *changes = append(*changes, r.Name) })
 
@@ -42,7 +42,7 @@ func selectedName(t *testing.T, tbl *ResourceTable) string {
 
 func TestResourceTableLoading(t *testing.T) {
 
-	tbl := NewResourceTable(" Pods ")
+	tbl := NewResourceTable(" Pods ", nil)
 
 	if _, ok := tbl.Selected(); ok {
 		t.Error("nothing should be selected while loading")
@@ -54,7 +54,7 @@ func TestResourceTableLoading(t *testing.T) {
 
 func TestResourceTableFirstLoadSelectsFirstRow(t *testing.T) {
 
-	tbl := NewResourceTable(" Pods ")
+	tbl := NewResourceTable(" Pods ", nil)
 	tbl.SetData(podTable("a", "b", "c"))
 
 	if got := selectedName(t, tbl); got != "a" {
@@ -107,7 +107,7 @@ func TestResourceTableSelectionGone(t *testing.T) {
 
 func TestResourceTableSameNameOtherNamespace(t *testing.T) {
 
-	tbl := NewResourceTable(" Pods ")
+	tbl := NewResourceTable(" Pods ", nil)
 	tbl.SetData(&domain.Table{Headers: []string{"NAME"}, Rows: []domain.Row{
 		{Namespace: "a", Name: "web", Cells: []string{"web"}},
 		{Namespace: "b", Name: "web", Cells: []string{"web"}},
@@ -126,7 +126,7 @@ func TestResourceTableSameNameOtherNamespace(t *testing.T) {
 
 func TestResourceTableEmpty(t *testing.T) {
 
-	tbl := NewResourceTable(" Pods ")
+	tbl := NewResourceTable(" Pods ", nil)
 	tbl.SetData(podTable("a"))
 	tbl.SetData(podTable())
 
@@ -140,7 +140,7 @@ func TestResourceTableEmpty(t *testing.T) {
 
 func TestResourceTableError(t *testing.T) {
 
-	tbl := NewResourceTable(" Pods ")
+	tbl := NewResourceTable(" Pods ", nil)
 	tbl.SetError("[red]boom[-]")
 	if got := tbl.View().GetCell(0, 0).Text; got != "[red]boom[-]" {
 		t.Errorf("with no data the error replaces the table, got %q", got)
@@ -164,7 +164,7 @@ func TestResourceTableError(t *testing.T) {
 
 func TestResourceTableKeysAndEnter(t *testing.T) {
 
-	tbl := NewResourceTable(" Pods ")
+	tbl := NewResourceTable(" Pods ", nil)
 
 	var logs, entered []string
 	tbl.OnKey('l', func(r domain.Row) { logs = append(logs, r.Name) })
@@ -282,5 +282,153 @@ func TestSelectableTableHighlightsWithExplicitColours(t *testing.T) {
 	_, _, other, _ := screen.GetContent(0, 1)
 	if _, bg, _ := other.Decompose(); bg == tview.Styles.PrimaryTextColor {
 		t.Fatalf("unselected row is highlighted too (bg %v)", bg)
+	}
+}
+
+// filterTable returns a filterable table, focused in an app that is never run.
+func filterTable(t *testing.T) (*ResourceTable, *tview.Application) {
+	t.Helper()
+	app := tview.NewApplication()
+	tbl := NewResourceTable(" Pods ", func(p tview.Primitive) { app.SetFocus(p) })
+	app.SetFocus(tbl.View())
+	return tbl, app
+}
+
+func shownNames(tbl *ResourceTable) string {
+	var names []string
+	for _, r := range tbl.rows {
+		names = append(names, r.Name)
+	}
+	return strings.Join(names, ",")
+}
+
+func TestResourceTableFilter(t *testing.T) {
+
+	tbl, app := filterTable(t)
+	data := podTable("api-1", "api-2", "web-1")
+	data.Rows[2].Cells[1] = "CrashLoopBackOff"
+	tbl.SetData(data)
+	tbl.View().Select(2, 0) // api-2
+
+	// / opens the box under the table and focuses it.
+	tbl.View().GetInputCapture()(tcell.NewEventKey(tcell.KeyRune, '/', tcell.ModNone))
+	if app.GetFocus() != tbl.input {
+		t.Fatal("/ should focus the filter box")
+	}
+	if n := tbl.layout.GetItemCount(); n != 2 {
+		t.Fatalf("layout has %d items while editing, want the table and the box", n)
+	}
+
+	// Typing narrows the rows (any case); the selected object stays selected while it matches.
+	tbl.input.SetText("API")
+	if got := shownNames(tbl); got != "api-1,api-2" {
+		t.Errorf("shown = %q, want the api pods", got)
+	}
+	if got := selectedName(t, tbl); got != "api-2" {
+		t.Errorf("selected = %q, want api-2 kept", got)
+	}
+	if got := tbl.View().GetTitle(); !strings.Contains(got, "(2 of 3)") || !strings.Contains(got, "/API") {
+		t.Errorf("title = %q, want the match count and the filter", got)
+	}
+
+	// Any column matches; a hidden selection moves to the first match.
+	tbl.input.SetText("crash")
+	if got := shownNames(tbl); got != "web-1" {
+		t.Errorf("shown = %q, want the crash-looping pod (matched on STATUS)", got)
+	}
+	if got := selectedName(t, tbl); got != "web-1" {
+		t.Errorf("selected = %q, want web-1", got)
+	}
+
+	// No match: a hint instead of an empty table.
+	tbl.input.SetText("nope")
+	if got := tbl.View().GetCell(1, 0).Text; !strings.Contains(got, "nothing matches /nope") {
+		t.Errorf("no-match row = %q", got)
+	}
+	if _, ok := tbl.Selected(); ok {
+		t.Error("nothing should be selected when nothing matches")
+	}
+
+	// A refresh keeps the filter; a failed one keeps the data even though nothing is shown.
+	tbl.input.SetText("web")
+	tbl.SetData(podTable("api-1", "web-1", "web-2"))
+	if got := shownNames(tbl); got != "web-1,web-2" {
+		t.Errorf("after refresh shown = %q, want the filter applied to new data", got)
+	}
+	tbl.input.SetText("nope")
+	tbl.SetError("[red]boom[-]")
+	if len(tbl.all) != 3 || !strings.Contains(tbl.View().GetTitle(), "refresh failed") {
+		t.Errorf("failed refresh while filtered: %d rows kept, title %q", len(tbl.all), tbl.View().GetTitle())
+	}
+
+	// Enter keeps the filter and returns to the table, hiding the box.
+	tbl.input.SetText("web-2")
+	tbl.input.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+	if app.GetFocus() != tbl.View() || tbl.layout.GetItemCount() != 1 {
+		t.Error("Enter should hide the box and focus the table")
+	}
+	if tbl.filter != "web-2" {
+		t.Errorf("filter = %q after Enter, want it kept", tbl.filter)
+	}
+
+	// Esc in the box clears the filter.
+	tbl.openFilter()
+	tbl.input.InputHandler()(tcell.NewEventKey(tcell.KeyEscape, 0, tcell.ModNone), func(tview.Primitive) {})
+	if tbl.filter != "" || shownNames(tbl) != "api-1,web-1,web-2" {
+		t.Errorf("Esc left filter %q showing %q", tbl.filter, shownNames(tbl))
+	}
+	if got := tbl.View().GetTitle(); got != " Pods " {
+		t.Errorf("title = %q after clearing, want the plain title", got)
+	}
+}
+
+func TestResourceTableClearFilter(t *testing.T) {
+
+	tbl, app := filterTable(t)
+	tbl.SetData(podTable("a", "b"))
+
+	if tbl.ClearFilter() {
+		t.Error("ClearFilter reported a filter that wasn't there")
+	}
+	if clearFocusedFilter(tbl) {
+		t.Error("clearFocusedFilter reported a filter that wasn't there")
+	}
+
+	tbl.input.SetText("b")
+	app.SetFocus(tview.NewBox())
+	if clearFocusedFilter(tbl) {
+		t.Error("clearFocusedFilter cleared an unfocused table")
+	}
+
+	app.SetFocus(tbl.View())
+	if !clearFocusedFilter(tbl) || tbl.filter != "" {
+		t.Error("clearFocusedFilter should clear the focused table's filter")
+	}
+}
+
+func TestResourceTableFilterBeforeLoad(t *testing.T) {
+
+	tbl, _ := filterTable(t)
+	tbl.input.SetText("api")
+
+	if got := tbl.View().GetTitle(); !strings.Contains(got, "/api") {
+		t.Errorf("title = %q, want the filter shown while loading", got)
+	}
+	if got := tbl.View().GetCell(0, 0).Text; !strings.Contains(got, "loading") {
+		t.Errorf("first cell = %q, want the loading message kept", got)
+	}
+
+	tbl.SetData(podTable("api-1", "web-1"))
+	if got := shownNames(tbl); got != "api-1" {
+		t.Errorf("shown = %q, want the filter applied on first load", got)
+	}
+}
+
+func TestResourceTableWithoutFocusIgnoresSlash(t *testing.T) {
+
+	tbl := NewResourceTable(" Pods ", nil)
+	slash := tcell.NewEventKey(tcell.KeyRune, '/', tcell.ModNone)
+	if ev := tbl.View().GetInputCapture()(slash); ev != slash {
+		t.Error("/ should pass through when the table can't move focus")
 	}
 }

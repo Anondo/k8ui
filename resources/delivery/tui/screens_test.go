@@ -7,6 +7,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 )
 
 func testUsage() *domain.NodeUsage {
@@ -132,6 +133,63 @@ func TestDoubleClickActsLikeEnter(t *testing.T) {
 	h.doubleClick(x, y)
 	h.waitTop("deployment/api")
 	h.waitFor("Pods of deployment/api")
+}
+
+func TestNamespaceScreenFilter(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("pods", podTable("web-0", "web-1", "api-0"), nil)
+	res.set("deployments", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
+		{Namespace: "web", Name: "api", Cells: []string{"api", "2/2"}},
+	}}, nil)
+
+	h := newHarness(t, deps)
+	h.push(func(*navT, Deps) *screenT { return &screenT{Name: "root", View: tview.NewBox()} })
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor(" Pods ", "web-0", "web-1", "api-0")
+
+	// Enter focuses the items; / opens the filter box under them.
+	h.key(tcell.KeyEnter)
+	h.waitFor("Described Pod web/web-0")
+	h.rune('/')
+	h.waitFor("Filter:")
+
+	// Typed keys go to the filter: q doesn't quit.
+	h.typing("q")
+	h.waitFor("(0 of 3) /q", "nothing matches /q")
+	h.key(tcell.KeyBackspace2)
+	h.typing("api")
+	h.waitFor("(1 of 3) /api", "api-0")
+	h.waitGone("web-1")
+
+	// Enter keeps the filter and returns to the (narrowed) table, which describes its selection.
+	h.key(tcell.KeyEnter)
+	h.waitGone("Filter:")
+	h.waitFor("(1 of 3) /api", "Described Pod web/api-0")
+
+	// Esc clears the filter first and stays on the screen.
+	h.key(tcell.KeyEsc)
+	h.waitFor("web-1")
+	h.waitGone("of 3)")
+	if top := h.topName(); top != "web" {
+		t.Fatalf("Esc on a filtered table went back to %q", top)
+	}
+
+	// Switching resource type clears the filter.
+	h.rune('/')
+	h.typing("api")
+	h.key(tcell.KeyEnter)
+	h.waitFor("(1 of 3) /api")
+	h.key(tcell.KeyBacktab) // to the Resources list
+	h.key(tcell.KeyDown)
+	h.waitFor(" Deployments ", "2/2")
+	h.key(tcell.KeyUp)
+	h.waitFor(" Pods ", "web-1")
+	h.waitGone("of 3)")
+
+	// With no filter, Esc goes back.
+	h.key(tcell.KeyEsc)
+	h.waitTop("root")
 }
 
 func TestMainScreenListError(t *testing.T) {

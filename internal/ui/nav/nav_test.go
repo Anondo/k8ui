@@ -2,6 +2,7 @@ package nav
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -192,6 +193,72 @@ func TestHandleKeyGlobalKeys(t *testing.T) {
 
 	if ev := n.handleKey(runeKey('q')); ev != nil {
 		t.Error("q was not consumed")
+	}
+}
+
+func TestOnEscHandlesEscBeforePop(t *testing.T) {
+
+	n, _ := newTestNav(t)
+
+	filtered := true
+	n.Push(&Screen{Name: "root", View: tview.NewBox()})
+	n.Push(&Screen{Name: "child", View: tview.NewBox(), OnEsc: func() bool {
+		was := filtered
+		filtered = false
+		return was
+	}})
+
+	// The first Esc is handled by the screen (e.g. clearing a filter), so it stays.
+	if ev := n.handleKey(key(tcell.KeyEsc)); ev != nil {
+		t.Error("Esc was not consumed")
+	}
+	if got := n.TopName(); got != "child" {
+		t.Fatalf("Esc handled by OnEsc should not pop: top is %q", got)
+	}
+
+	// Nothing left to handle: Esc goes back.
+	n.handleKey(key(tcell.KeyEsc))
+	if got := n.TopName(); got != "root" {
+		t.Errorf("second Esc should pop: top is %q", got)
+	}
+}
+
+func TestFocusedTextFieldGetsEveryKey(t *testing.T) {
+
+	n, app := newTestNav(t)
+
+	input := tview.NewInputField()
+	n.Push(&Screen{Name: "root", View: tview.NewBox()})
+	n.Push(&Screen{Name: "child", View: input, Refresh: func(bool) { t.Error("r refreshed while typing") }})
+	n.BindKey('c', func() { t.Error("bound key c ran while typing") })
+	app.SetFocus(input)
+
+	for _, ev := range []*tcell.EventKey{runeKey('q'), runeKey('r'), runeKey('c'), runeKey('?'), key(tcell.KeyEsc), key(tcell.KeyTab)} {
+		if got := n.handleKey(ev); got != ev {
+			t.Errorf("key %v was taken from the text field", ev.Name())
+		}
+	}
+	if got := n.TopName(); got != "child" {
+		t.Errorf("Esc in a text field popped the screen: top is %q", got)
+	}
+}
+
+func TestOnRefreshRunsOnEveryRefresh(t *testing.T) {
+
+	n, _ := newTestNav(t)
+
+	var got []bool
+	n.OnRefresh(func(manual bool) { got = append(got, manual) })
+
+	n.Push(&Screen{Name: "root", View: tview.NewBox()}) // no Refresh of its own: the hook still runs
+	n.Push(&Screen{Name: "child", View: tview.NewBox()})
+
+	n.handleKey(runeKey('r')) // manual
+	n.refreshTop(false)       // the auto-refresh timer
+	n.Pop()                   // revealing a screen refreshes it
+
+	if want := []bool{true, false, false}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("OnRefresh calls = %v, want %v", got, want)
 	}
 }
 

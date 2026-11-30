@@ -24,7 +24,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 	desc := NewDescribePane(uc, n)
 
 	title := " Pods on " + tview.Escape(node) + " "
-	pods := NewResourceTable(title)
+	pods := NewResourceTable(title, n.SetFocus)
 	pods.OnChange(func(r domain.Row) { desc.Show(domain.KindPod, r.Namespace, r.Name) })
 	pods.OnKey('l', func(r domain.Row) { n.Push(LogsScreen(n, d, r.Namespace, r.Name)) })
 	pods.OnKey('f', func(r domain.Row) { openForwardDialog(n, d, r.Namespace, r.Name, false) })
@@ -87,7 +87,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(usage, 7, 0, false).
-		AddItem(pods.View(), 0, 3, true).
+		AddItem(pods.Layout(), 0, 3, true).
 		AddItem(desc.View(), 0, 2, false)
 
 	return &nav.Screen{
@@ -97,6 +97,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 		Keys:    podListKeys,
 		Help:    nodeHelp,
 		Refresh: refresh,
+		OnEsc:   func() bool { return clearFocusedFilter(pods) },
 		OnClose: func() {
 			cancel()
 			desc.Stop()

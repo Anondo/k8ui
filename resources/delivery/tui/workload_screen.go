@@ -20,7 +20,7 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 	desc := NewDescribePane(d.Resources, n)
 
 	title := " Pods of " + tview.Escape(ref) + " "
-	pods := NewResourceTable(title)
+	pods := NewResourceTable(title, n.SetFocus)
 	pods.OnChange(func(r domain.Row) { desc.Show(domain.KindPod, r.Namespace, r.Name) })
 	pods.OnKey('l', func(r domain.Row) { n.Push(LogsScreen(n, d, r.Namespace, r.Name)) })
 	pods.OnKey('f', func(r domain.Row) { openForwardDialog(n, d, r.Namespace, r.Name, false) })
@@ -75,7 +75,7 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 	refresh(false)
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(pods.View(), 0, 3, true).
+		AddItem(pods.Layout(), 0, 3, true).
 		AddItem(desc.View(), 0, 2, false)
 
 	return &nav.Screen{
@@ -86,6 +86,7 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 		Keys:      podListKeys,
 		Help:      podListHelp,
 		Refresh:   refresh,
+		OnEsc:     func() bool { return clearFocusedFilter(pods) },
 		OnClose: func() {
 			cancel()
 			desc.Stop()
