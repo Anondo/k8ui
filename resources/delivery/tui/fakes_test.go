@@ -1,0 +1,240 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+
+	"github.com/Anondo/k8ui/domain"
+)
+
+// fakeResources serves fixed tables, descriptions and YAML, recording queries; safe for concurrent use.
+type fakeResources struct {
+	mu        sync.Mutex
+	tables    map[string]*domain.Table // by kind.Resource
+	listErr   map[string]error         // by kind.Resource
+	queries   map[string][]domain.Query
+	yaml      string
+	yamlErr   error
+	yamlCalls []bool // redact flag per YAML call
+}
+
+func newFakeResources() *fakeResources {
+	return &fakeResources{tables: map[string]*domain.Table{}, listErr: map[string]error{}, queries: map[string][]domain.Query{}}
+}
+
+func (f *fakeResources) set(resource string, t *domain.Table, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tables[resource], f.listErr[resource] = t, err
+}
+
+func (f *fakeResources) List(_ context.Context, kind domain.Kind, q domain.Query) (*domain.Table, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queries[kind.Resource] = append(f.queries[kind.Resource], q)
+	if err := f.listErr[kind.Resource]; err != nil {
+		return nil, err
+	}
+	if t, ok := f.tables[kind.Resource]; ok {
+		return t, nil
+	}
+	return &domain.Table{Headers: []string{"NAME"}}, nil
+}
+
+func (f *fakeResources) lastQuery(resource string) (domain.Query, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	qs := f.queries[resource]
+	if len(qs) == 0 {
+		return domain.Query{}, 0
+	}
+	return qs[len(qs)-1], len(qs)
+}
+
+func (f *fakeResources) Describe(_ context.Context, kind domain.Kind, namespace, name string) (string, error) {
+	return "Described " + kind.Kind + " " + namespace + "/" + name, nil
+}
+
+func (f *fakeResources) YAML(_ context.Context, _ domain.Kind, _, _ string, redact bool) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.yamlCalls = append(f.yamlCalls, redact)
+	return f.yaml, f.yamlErr
+}
+
+func (f *fakeResources) yamlRedacts() []bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]bool(nil), f.yamlCalls...)
+}
+
+// fakeNodes returns fixed usage.
+type fakeNodes struct {
+	usage *domain.NodeUsage
+	err   error
+}
+
+func (f *fakeNodes) Usage(context.Context, string) (*domain.NodeUsage, error) { return f.usage, f.err }
+
+// fakeLogs serves fixed containers and per-test streams, recording stream options.
+type fakeLogs struct {
+	mu         sync.Mutex
+	containers []domain.Container
+	err        error
+	stream     func(opts domain.LogOptions) (io.ReadCloser, error)
+	opts       []domain.LogOptions
+	selector   string
+	selErr     error
+}
+
+func (f *fakeLogs) Containers(context.Context, string, string) ([]domain.Container, error) {
+	return f.containers, f.err
+}
+
+func (f *fakeLogs) Stream(_ context.Context, _, _ string, opts domain.LogOptions) (io.ReadCloser, error) {
+	f.mu.Lock()
+	f.opts = append(f.opts, opts)
+	stream := f.stream
+	f.mu.Unlock()
+	if stream == nil {
+		return nil, errors.New("no stream")
+	}
+	return stream(opts)
+}
+
+func (f *fakeLogs) streams() []domain.LogOptions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]domain.LogOptions(nil), f.opts...)
+}
+
+func (f *fakeLogs) PodSelector(context.Context, domain.Kind, string, string) (string, error) {
+	return f.selector, f.selErr
+}
+
+// fakeData serves a fixed secret and configmap.
+type fakeData struct {
+	mu        sync.Mutex
+	secret    *domain.KeyData
+	configMap *domain.KeyData
+	err       error
+}
+
+func (f *fakeData) Secret(context.Context, string, string) (*domain.KeyData, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.secret, f.err
+}
+
+func (f *fakeData) ConfigMap(context.Context, string, string) (*domain.KeyData, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.configMap, f.err
+}
+
+func (f *fakeData) setErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
+}
+
+// fakeForwards is an in-memory ForwardUsecase recording starts and stops.
+type fakeForwards struct {
+	mu       sync.Mutex
+	list     []domain.Forward
+	ports    []domain.Port
+	portsErr error
+	startErr error
+	started  []domain.ForwardRequest
+	stopped  []int
+	subs     map[int]func(domain.Forward)
+	nextSub  int
+}
+
+func (f *fakeForwards) PodPorts(context.Context, string, string) ([]domain.Port, error) {
+	return f.ports, f.portsErr
+}
+
+func (f *fakeForwards) ServicePorts(context.Context, string, string) ([]domain.Port, error) {
+	return f.ports, f.portsErr
+}
+
+func (f *fakeForwards) Start(req domain.ForwardRequest) (domain.Forward, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.startErr != nil {
+		return domain.Forward{}, f.startErr
+	}
+	f.started = append(f.started, req)
+	return domain.Forward{ID: len(f.started), ForwardRequest: req, Status: domain.ForwardStarting}, nil
+}
+
+func (f *fakeForwards) Stop(id int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = append(f.stopped, id)
+}
+
+func (f *fakeForwards) StopAll() {}
+
+func (f *fakeForwards) List() []domain.Forward {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]domain.Forward(nil), f.list...)
+}
+
+func (f *fakeForwards) Subscribe(fn func(domain.Forward)) func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.subs == nil {
+		f.subs = map[int]func(domain.Forward){}
+	}
+	f.nextSub++
+	id := f.nextSub
+	f.subs[id] = fn
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		delete(f.subs, id)
+	}
+}
+
+// update replaces the list and notifies subscribers, as the real manager does on a change.
+func (f *fakeForwards) update(list []domain.Forward) {
+	f.mu.Lock()
+	f.list = list
+	subs := make([]func(domain.Forward), 0, len(f.subs))
+	for _, s := range f.subs {
+		subs = append(subs, s)
+	}
+	f.mu.Unlock()
+	for _, s := range subs {
+		go s(domain.Forward{})
+	}
+}
+
+func (f *fakeForwards) subscribers() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.subs)
+}
+
+func (f *fakeForwards) startedReqs() []domain.ForwardRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]domain.ForwardRequest(nil), f.started...)
+}
+
+func (f *fakeForwards) stoppedIDs() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]int(nil), f.stopped...)
+}
+
+// testDeps returns use cases with empty fakes.
+func testDeps() (Deps, *fakeResources, *fakeLogs, *fakeData, *fakeForwards) {
+	res, logs, data, fwd := newFakeResources(), &fakeLogs{}, &fakeData{}, &fakeForwards{}
+	return Deps{Resources: res, Nodes: &fakeNodes{}, Logs: logs, Data: data, Forwards: fwd}, res, logs, data, fwd
+}

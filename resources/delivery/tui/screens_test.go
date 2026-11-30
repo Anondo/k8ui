@@ -1,0 +1,274 @@
+package tui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Anondo/k8ui/domain"
+	"github.com/gdamore/tcell/v2"
+)
+
+func testUsage() *domain.NodeUsage {
+	return &domain.NodeUsage{
+		Ready: true, Schedulable: true, KubeletVersion: "v1.31.2",
+		CPU:    domain.ResourceUsage{Total: 4000, Requests: 1000, Limits: 2000, Used: -1},
+		Memory: domain.ResourceUsage{Total: 8 << 30, Requests: 1 << 30, Limits: 2 << 30, Used: -1},
+		Pods:   domain.ResourceUsage{Total: 110, Used: 2},
+		Disk:   domain.ResourceUsage{Total: 1024, Used: 512},
+	}
+}
+
+func nodesTable() *domain.Table {
+	return &domain.Table{Headers: []string{"NAME", "STATUS"}, Rows: []domain.Row{
+		{Name: "node-1", Cells: []string{"node-1", "Ready"}},
+	}}
+}
+
+func namespacesTable() *domain.Table {
+	return &domain.Table{Headers: []string{"NAME", "STATUS"}, Rows: []domain.Row{
+		{Name: "web", Cells: []string{"web", "Active"}},
+		{Name: "kube-system", Cells: []string{"kube-system", "Active"}},
+	}}
+}
+
+// lineWith returns the first drawn line containing s that isn't a border (title) line, or "".
+func lineWith(screen, s string) string {
+	for _, l := range strings.Split(screen, "\n") {
+		if strings.Contains(l, s) && !strings.ContainsAny(l, "─═") {
+			return l
+		}
+	}
+	return ""
+}
+
+func TestMainScreen(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	deps.Nodes = &fakeNodes{usage: testUsage()}
+	res.set("nodes", nodesTable(), nil)
+	res.set("namespaces", namespacesTable(), nil)
+	res.yaml = "kind: Node\n"
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+
+	// The focused Nodes table selects its first row, and the description follows it.
+	h.waitFor("Nodes (Enter to open)", "node-1", "kube-system", "Described Node /node-1")
+
+	// Enter opens the node; Esc comes back.
+	h.key(tcell.KeyEnter)
+	h.waitTop("node-1")
+	h.waitFor("K8UI › node-1", "Pods on node-1")
+	h.key(tcell.KeyEsc)
+	h.waitTop("")
+
+	// y shows the YAML of the selected node.
+	h.rune('y')
+	h.waitTop("yaml node-1")
+	h.waitFor("YAML: node/node-1", "kind: Node")
+	h.key(tcell.KeyEsc)
+	h.waitTop("")
+
+	// Tab moves to Namespaces; the description follows the focused table.
+	h.key(tcell.KeyTab)
+	h.waitFor("Described Namespace /web")
+	h.key(tcell.KeyEnter)
+	h.waitTop("web")
+	h.waitFor("K8UI › web", " Resources ")
+}
+
+func TestMainScreenManualRefresh(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("nodes", nodesTable(), nil)
+	res.set("namespaces", namespacesTable(), nil)
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+	h.waitFor("node-1")
+
+	h.rune('r')
+	h.waitFor("✓ refreshed")
+
+	if _, n := res.lastQuery("nodes"); n != 2 {
+		t.Errorf("nodes listed %d times, want 2 (initial + r)", n)
+	}
+}
+
+func TestMainScreenListError(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("nodes", nil, errors.New("nodes is forbidden"))
+	res.set("namespaces", namespacesTable(), nil)
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+
+	h.waitFor("failed to load nodes: nodes is forbidden", "kube-system")
+}
+
+func TestNamespaceScreen(t *testing.T) {
+
+	deps, res, logs, data, _ := testDeps()
+	res.set("pods", podTable("web-0", "web-1"), nil)
+	res.set("deployments", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
+		{Namespace: "web", Name: "api", Cells: []string{"api", "2/2"}},
+	}}, nil)
+	res.set("secrets", &domain.Table{Headers: []string{"NAME"}, Rows: []domain.Row{{Namespace: "web", Name: "db", Cells: []string{"db"}}}}, nil)
+	res.set("ingresses", nil, errors.New("ingresses is forbidden"))
+	logs.selector = "app=api"
+	data.secret = &domain.KeyData{Type: "Opaque", Entries: []domain.DataEntry{{Key: "password", Value: []byte("hunter2")}}}
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+
+	s := h.waitFor(" Pods ", "web-0", "web-1")
+
+	// Counts per kind: items, an error marker, or zero.
+	s = h.waitUntil("counts", func(s string) bool {
+		return strings.Contains(lineWith(s, "Ingresses"), "!") && strings.Contains(lineWith(s, "Secrets"), "1")
+	})
+	if l := lineWith(s, "Pods"); !strings.Contains(l, "2") {
+		t.Errorf("Pods count line = %q, want 2", l)
+	}
+	if l := lineWith(s, "ConfigMaps"); !strings.Contains(l, "0") {
+		t.Errorf("ConfigMaps count line = %q, want 0", l)
+	}
+	for _, q := range res.queries["pods"] {
+		if q.Namespace != "web" {
+			t.Errorf("pods listed in namespace %q, want web", q.Namespace)
+		}
+	}
+
+	// Moving down the Resources list shows that kind's items.
+	h.key(tcell.KeyDown)
+	h.waitFor(" Deployments ", "api", "2/2")
+
+	// Enter focuses the items; Enter on a workload opens its pods.
+	h.key(tcell.KeyEnter)
+	h.waitFor("Described Deployment web/api")
+	h.key(tcell.KeyEnter)
+	h.waitTop("deployment/api")
+	h.waitFor("Pods of deployment/api (2)", "web-0")
+
+	q, _ := res.lastQuery("pods")
+	if q.LabelSelector != "app=api" || q.Namespace != "web" {
+		t.Errorf("workload pods listed with %+v, want namespace web and selector app=api", q)
+	}
+
+	h.key(tcell.KeyEsc)
+	h.waitTop("web")
+
+	// Back on the Resources list: go to Secrets and open its values with x.
+	h.key(tcell.KeyBacktab)
+	for i := 0; i < 8; i++ { // Deployments -> Secrets
+		h.key(tcell.KeyDown)
+	}
+	h.waitFor(" Secrets ", "db")
+	h.key(tcell.KeyEnter)
+	h.rune('x')
+	h.waitTop("secret db")
+	h.waitFor("Secret: db (Opaque)", "password")
+}
+
+func TestNamespaceScreenKindError(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("pods", nil, errors.New("pods is forbidden"))
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+
+	h.waitFor("failed to load pods: pods is forbidden")
+}
+
+func TestNamespaceScreenKeysByKind(t *testing.T) {
+
+	deps, res, logs, _, fwd := testDeps()
+	res.set("pods", podTable("web-0"), nil)
+	logs.containers = []domain.Container{{Name: "app", State: "Running", Default: true}}
+	logs.stream = func(domain.LogOptions) (ioReadCloser, error) { return readCloser("started\n"), nil }
+	fwd.ports = []domain.Port{{Name: "http", Port: 8080, Container: "app"}}
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor("web-0")
+
+	h.key(tcell.KeyEnter) // focus the items
+
+	// f on a pod opens the port-forward dialog.
+	h.waitFor("Described Pod web/web-0")
+	h.rune('f')
+	h.waitFor("Port-forward pod/web-0", "8080 · http (app)")
+	h.key(tcell.KeyEsc)
+	h.waitGone("Port-forward pod/web-0")
+
+	// l on a pod opens its logs.
+	h.rune('l')
+	h.waitTop("logs web-0")
+	h.waitFor("started")
+}
+
+func TestWorkloadPodsScreenErrors(t *testing.T) {
+
+	deployment := domain.NamespacedKinds[1]
+
+	tests := []struct {
+		name     string
+		selector string
+		err      error
+		want     string
+	}{
+		{"selector lookup fails", "", errors.New("deployments.apps \"api\" not found"), `failed to find pods: deployments.apps "api" not found`},
+		{"empty selector", "", nil, "failed to find pods: deployment/api has an empty selector"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+
+			deps, _, logs, _, _ := testDeps()
+			logs.selector, logs.selErr = tt.selector, tt.err
+
+			h := newHarness(t, deps)
+			h.push(func(n *navT, d Deps) *screenT { return WorkloadPodsScreen(n, d, deployment, "web", "api") })
+
+			h.waitFor(tt.want)
+		})
+	}
+}
+
+func TestNodeScreen(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	deps.Nodes = &fakeNodes{usage: testUsage()}
+	res.set("pods", podTable("web-0", "web-1"), nil)
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NodeScreen(n, d, "node-1") })
+
+	h.waitFor(
+		"Pods on node-1 (2)",
+		"web-0",
+		"requests 1 (25%)",
+		"used 512B of 1.0Ki (50%)",
+		"2 of 110",
+		"Ready · Schedulable · kubelet v1.31.2",
+		"Described Pod web/web-0",
+	)
+
+	if q, _ := res.lastQuery("pods"); q.FieldSelector != "spec.nodeName=node-1" || q.Namespace != "" {
+		t.Errorf("pods listed with %+v, want all namespaces on node-1", q)
+	}
+}
+
+func TestNodeScreenUsageError(t *testing.T) {
+
+	deps, _, _, _, _ := testDeps()
+	deps.Nodes = &fakeNodes{err: errors.New("nodes \"node-1\" not found")}
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NodeScreen(n, d, "node-1") })
+
+	h.waitFor(`failed to load node usage: nodes "node-1" not found`)
+}

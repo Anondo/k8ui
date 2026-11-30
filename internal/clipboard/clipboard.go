@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// copyTimeout bounds a clipboard tool run.
-const copyTimeout = 3 * time.Second
+// copyTimeout bounds a clipboard tool run (a var so tests can relax it on loaded machines).
+var copyTimeout = 3 * time.Second
 
 // Copy writes data to the system clipboard; the data is passed on stdin, never as an argument.
 func Copy(data []byte) error {

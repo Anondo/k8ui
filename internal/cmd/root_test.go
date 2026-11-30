@@ -1,0 +1,109 @@
+package cmd
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Anondo/k8ui/domain"
+	rtui "github.com/Anondo/k8ui/resources/delivery/tui"
+)
+
+func TestShorten(t *testing.T) {
+
+	tests := []struct {
+		in   string
+		max  int
+		want string
+	}{
+		{"short", 10, "short"},
+		{"exactly10!", 10, "exactly10!"},
+		{"this is too long", 8, "this is…"},
+		{"héllo wörld", 6, "héllo…"}, // counts runes, not bytes
+	}
+
+	for _, tt := range tests {
+		got := shorten(tt.in, tt.max)
+		if got != tt.want {
+			t.Errorf("shorten(%q, %d) = %q, want %q", tt.in, tt.max, got, tt.want)
+		}
+		if n := len([]rune(got)); n > tt.max {
+			t.Errorf("shorten(%q, %d) has %d runes", tt.in, tt.max, n)
+		}
+	}
+}
+
+// fakeForwards lists fixed forwards; other methods panic.
+type fakeForwards struct {
+	domain.ForwardUsecase
+	list []domain.Forward
+}
+
+func (f fakeForwards) List() []domain.Forward { return f.list }
+
+func TestRunningForwards(t *testing.T) {
+
+	deps := rtui.Deps{Forwards: fakeForwards{list: []domain.Forward{
+		{Status: domain.ForwardActive},
+		{Status: domain.ForwardStarting},
+		{Status: domain.ForwardFailed},
+		{Status: domain.ForwardClosed},
+		{Status: domain.ForwardActive},
+	}}}
+
+	if got := runningForwards(deps); got != 3 {
+		t.Errorf("runningForwards() = %d, want 3 (active and starting only)", got)
+	}
+
+	if got := runningForwards(rtui.Deps{Forwards: fakeForwards{}}); got != 0 {
+		t.Errorf("runningForwards() with none = %d, want 0", got)
+	}
+}
+
+func TestGlobalHelp(t *testing.T) {
+
+	saved := refreshInterval
+	t.Cleanup(func() { refreshInterval = saved })
+
+	refreshInterval = 5 * time.Second
+	if h := globalHelp(); !strings.Contains(h, "every 5s automatically too") {
+		t.Errorf("help with auto-refresh missing the interval:\n%s", h)
+	}
+
+	refreshInterval = 0
+	if h := globalHelp(); !strings.Contains(h, "manual only (--refresh 0)") {
+		t.Errorf("help with auto-refresh off missing the manual note:\n%s", h)
+	}
+
+	for _, key := range []string{"Tab", "Esc", "F ", "c ", "? ", "q "} {
+		if !strings.Contains(globalHelp(), "  "+key) {
+			t.Errorf("global help is missing key %q", key)
+		}
+	}
+}
+
+func TestFlags(t *testing.T) {
+
+	f := rootCMD.PersistentFlags()
+
+	tests := map[string]string{
+		"refresh":    "5s",
+		"kubeconfig": "",
+		"context":    "",
+		"namespace":  "",
+	}
+	for name, def := range tests {
+		flag := f.Lookup(name)
+		if flag == nil {
+			t.Errorf("flag --%s is missing", name)
+			continue
+		}
+		if flag.DefValue != def {
+			t.Errorf("--%s default = %q, want %q", name, flag.DefValue, def)
+		}
+	}
+
+	if f.ShorthandLookup("n") == nil {
+		t.Error("-n should be shorthand for --namespace")
+	}
+}

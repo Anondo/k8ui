@@ -1,0 +1,84 @@
+package usecase
+
+import (
+	"context"
+	"io"
+
+	"github.com/Anondo/k8ui/internal/service"
+)
+
+// fakeK8s is a service.K8sService whose methods are set per test; an unset method panics (via the nil embedded interface).
+type fakeK8s struct {
+	service.K8sService
+
+	table              func(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*service.TableData, error)
+	describe           func(ctx context.Context, group, kind, namespace, name string) (string, error)
+	get                func(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
+	nodeStats          func(ctx context.Context, name string) (*service.NodeStats, error)
+	podContainers      func(ctx context.Context, namespace, pod string) ([]service.ContainerData, error)
+	streamLogs         func(ctx context.Context, namespace, pod string, opts service.LogOptions) (io.ReadCloser, error)
+	workloadSelector   func(ctx context.Context, group, kind, namespace, name string) (string, error)
+	secret             func(ctx context.Context, namespace, name string) (*service.KeyData, error)
+	configMap          func(ctx context.Context, namespace, name string) (*service.KeyData, error)
+	podPorts           func(ctx context.Context, namespace, pod string) ([]service.PortData, error)
+	servicePorts       func(ctx context.Context, namespace, svc string) ([]service.PortData, error)
+	resolveServicePort func(ctx context.Context, namespace, svc string, port int32) (string, int, error)
+	portForward        func(ctx context.Context, namespace, pod string, local, remote int, ready func()) error
+	exec               func(ctx context.Context, namespace, pod, container string, cmd []string, stdin io.Reader, stdout io.Writer, sizes <-chan service.TerminalSize) error
+}
+
+func (f *fakeK8s) Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*service.TableData, error) {
+	return f.table(ctx, group, version, resource, namespace, fieldSelector, labelSelector)
+}
+
+func (f *fakeK8s) Describe(ctx context.Context, group, kind, namespace, name string) (string, error) {
+	return f.describe(ctx, group, kind, namespace, name)
+}
+
+func (f *fakeK8s) Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error) {
+	return f.get(ctx, group, version, resource, namespace, name)
+}
+
+func (f *fakeK8s) NodeStats(ctx context.Context, name string) (*service.NodeStats, error) {
+	return f.nodeStats(ctx, name)
+}
+
+func (f *fakeK8s) PodContainers(ctx context.Context, namespace, pod string) ([]service.ContainerData, error) {
+	return f.podContainers(ctx, namespace, pod)
+}
+
+func (f *fakeK8s) StreamLogs(ctx context.Context, namespace, pod string, opts service.LogOptions) (io.ReadCloser, error) {
+	return f.streamLogs(ctx, namespace, pod, opts)
+}
+
+func (f *fakeK8s) WorkloadSelector(ctx context.Context, group, kind, namespace, name string) (string, error) {
+	return f.workloadSelector(ctx, group, kind, namespace, name)
+}
+
+func (f *fakeK8s) Secret(ctx context.Context, namespace, name string) (*service.KeyData, error) {
+	return f.secret(ctx, namespace, name)
+}
+
+func (f *fakeK8s) ConfigMap(ctx context.Context, namespace, name string) (*service.KeyData, error) {
+	return f.configMap(ctx, namespace, name)
+}
+
+func (f *fakeK8s) PodPorts(ctx context.Context, namespace, pod string) ([]service.PortData, error) {
+	return f.podPorts(ctx, namespace, pod)
+}
+
+func (f *fakeK8s) ServicePorts(ctx context.Context, namespace, svc string) ([]service.PortData, error) {
+	return f.servicePorts(ctx, namespace, svc)
+}
+
+func (f *fakeK8s) ResolveServicePort(ctx context.Context, namespace, svc string, port int32) (string, int, error) {
+	return f.resolveServicePort(ctx, namespace, svc, port)
+}
+
+func (f *fakeK8s) PortForward(ctx context.Context, namespace, pod string, local, remote int, ready func()) error {
+	return f.portForward(ctx, namespace, pod, local, remote, ready)
+}
+
+func (f *fakeK8s) Exec(ctx context.Context, namespace, pod, container string, cmd []string, stdin io.Reader, stdout io.Writer, sizes <-chan service.TerminalSize) error {
+	return f.exec(ctx, namespace, pod, container, cmd, stdin, stdout, sizes)
+}

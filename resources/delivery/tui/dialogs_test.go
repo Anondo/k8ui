@@ -1,0 +1,259 @@
+package tui
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/Anondo/k8ui/domain"
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+)
+
+// baseScreen is an empty first screen for dialogs to open over.
+func baseScreen(*navT, Deps) *screenT {
+	return &screenT{Name: "base", View: tview.NewBox()}
+}
+
+func TestForwardsScreen(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+	started := time.Now().Add(-90 * time.Second)
+	fwd.list = []domain.Forward{
+		{
+			ID:             1,
+			ForwardRequest: domain.ForwardRequest{Namespace: "web", Name: "web-0", LocalPort: 8080, RemotePort: 80},
+			Pod:            "web-0", PodPort: 80, Status: domain.ForwardActive, Started: started,
+		},
+		{
+			ID:             2,
+			ForwardRequest: domain.ForwardRequest{Namespace: "web", Service: true, Name: "api", LocalPort: 9000, RemotePort: 80},
+			Status:         domain.ForwardFailed, Err: "service api has no ready pods", Started: started,
+		},
+	}
+
+	h := newHarness(t, deps)
+	h.push(baseScreen)
+	h.push(ForwardsScreen)
+
+	h.waitFor("Port-forwards", "localhost:8080", "web/pod/web-0:80", "web-0:80", "active", "1m",
+		"Local:    localhost:8080", "Pod:      web-0:80")
+
+	h.key(tcell.KeyDown)
+	h.waitFor("web/svc/api:80", "resolving...", "Error:    service api has no ready pods")
+
+	// d stops the selected forward.
+	h.rune('d')
+	h.eventually("Stop(2)", func() bool { return reflect.DeepEqual(fwd.stoppedIDs(), []int{2}) })
+
+	// Changes from the manager re-render the list.
+	fwd.update(fwd.list[:1])
+	h.waitGone("web/svc/api:80")
+
+	// Closing the screen unsubscribes.
+	if n := fwd.subscribers(); n != 1 {
+		t.Errorf("subscribers = %d while open, want 1", n)
+	}
+	h.key(tcell.KeyEsc)
+	h.waitTop("base")
+	if n := fwd.subscribers(); n != 0 {
+		t.Errorf("subscribers = %d after closing, want 0", n)
+	}
+}
+
+func TestForwardsScreenEmpty(t *testing.T) {
+	deps, _, _, _, _ := testDeps()
+	h := newHarness(t, deps)
+	h.push(ForwardsScreen)
+	h.waitFor("no port-forwards: press f on a pod or service")
+}
+
+// openDialog opens the port-forward dialog for web/<name> over a base screen.
+func openDialog(t *testing.T, deps Deps, name string, service bool) *harness {
+	t.Helper()
+	h := newHarness(t, deps)
+	h.push(baseScreen)
+	h.ui(func() { openForwardDialog(h.nav, h.deps, "web", name, service) })
+	return h
+}
+
+func TestForwardDialogPickPort(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+	fwd.ports = []domain.Port{
+		{Name: "http", Port: 80, Container: "app"},
+		{Name: "metrics", Port: 9090, Container: "app"},
+	}
+
+	h := openDialog(t, deps, "web-0", false)
+
+	// The first port is preselected with a suggested unprivileged local port.
+	h.waitFor("Port-forward pod/web-0", "80 · http (app)", "8080")
+
+	// Picking another port updates the suggestion.
+	h.key(tcell.KeyEnter) // open the drop-down
+	h.key(tcell.KeyDown)
+	h.key(tcell.KeyEnter)
+	h.waitFor("9090 · metrics (app)")
+
+	h.key(tcell.KeyTab) // Local port
+	h.key(tcell.KeyTab) // Forward
+	h.key(tcell.KeyEnter)
+
+	h.waitFor("⇄ starting localhost:9090 → pod/web-0:9090")
+	h.waitGone("Port-forward pod/web-0")
+
+	want := []domain.ForwardRequest{{Namespace: "web", Name: "web-0", LocalPort: 9090, RemotePort: 9090}}
+	if got := fwd.startedReqs(); !reflect.DeepEqual(got, want) {
+		t.Errorf("started %+v, want %+v", got, want)
+	}
+}
+
+func TestForwardDialogTypedPorts(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+
+	// A pod that declares no ports asks for the remote port.
+	h := openDialog(t, deps, "db-0", false)
+	h.waitFor("Port-forward pod/db-0", "Remote port")
+
+	h.typing("5432")
+	h.key(tcell.KeyTab)
+	h.typing("15432")
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyEnter)
+
+	h.waitFor("⇄ starting localhost:15432 → pod/db-0:5432")
+
+	want := []domain.ForwardRequest{{Namespace: "web", Name: "db-0", LocalPort: 15432, RemotePort: 5432}}
+	if got := fwd.startedReqs(); !reflect.DeepEqual(got, want) {
+		t.Errorf("started %+v, want %+v", got, want)
+	}
+}
+
+func TestForwardDialogInvalidPort(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+
+	h := openDialog(t, deps, "db-0", false)
+	h.waitFor("Remote port")
+
+	h.key(tcell.KeyTab) // leave both empty
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyEnter)
+
+	h.waitFor("⚠ ports must be between 1 and 65535", "Port-forward pod/db-0") // the dialog stays open
+	if got := fwd.startedReqs(); len(got) != 0 {
+		t.Errorf("started %+v with invalid ports", got)
+	}
+
+	// Esc closes it.
+	h.key(tcell.KeyEsc)
+	h.waitGone("Port-forward pod/db-0")
+	if h.topName() != "base" {
+		t.Error("Esc should close the dialog, not the screen")
+	}
+}
+
+func TestForwardDialogStartError(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+	fwd.ports = []domain.Port{{Name: "http", Port: 8080}}
+	fwd.startErr = errors.New("localhost:8080 is already forwarded to pod/other:8080")
+
+	h := openDialog(t, deps, "web-0", false)
+	h.waitFor("Port-forward pod/web-0")
+
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyEnter)
+
+	h.waitFor("⚠ localhost:8080 is already forwarded to pod/other:8080", "Port-forward pod/web-0")
+}
+
+func TestForwardDialogNotices(t *testing.T) {
+
+	tests := []struct {
+		name    string
+		ports   []domain.Port
+		err     error
+		service bool
+		want    string
+	}{
+		{"service without TCP ports", nil, nil, true, "⚠ svc/api has no TCP ports to forward"},
+		{"ports lookup fails", nil, errors.New("services \"api\" not found"), true, `⚠ services "api" not found`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			deps, _, _, _, fwd := testDeps()
+			fwd.ports, fwd.portsErr = tt.ports, tt.err
+
+			h := openDialog(t, deps, "api", tt.service)
+			s := h.waitFor(tt.want)
+			if containsAny(s, []string{"Port-forward svc/api"}) {
+				t.Errorf("no dialog expected:\n%s", s)
+			}
+		})
+	}
+}
+
+func TestShellNotices(t *testing.T) {
+
+	tests := []struct {
+		name       string
+		containers []domain.Container
+		err        error
+		want       string
+	}{
+		{"containers fail", nil, errors.New("pods \"web-0\" not found"), `⚠ pods "web-0" not found`},
+		{"only init containers", []domain.Container{{Name: "migrate", Init: true}}, nil, "⚠ web-0 has no containers to shell into"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			deps, _, logs, _, _ := testDeps()
+			logs.containers, logs.err = tt.containers, tt.err
+
+			h := newHarness(t, deps)
+			h.push(baseScreen)
+			h.ui(func() { openShell(h.nav, h.deps, "web", "web-0") })
+			h.waitFor(tt.want)
+		})
+	}
+}
+
+func TestShellContainerPicker(t *testing.T) {
+
+	deps, _, logs, _, _ := testDeps()
+	logs.containers = []domain.Container{
+		{Name: "migrate", Init: true, State: "Terminated: Completed (exit 0)"},
+		{Name: "app", State: "Running"},
+		{Name: "sidecar", State: "Running", Default: true},
+	}
+
+	h := newHarness(t, deps)
+	h.push(baseScreen)
+	h.ui(func() { openShell(h.nav, h.deps, "web", "web-0") })
+
+	// Init containers can't be exec'd into, so only the regular ones are offered, default preselected.
+	s := h.waitFor("Shell: pick a container", "app  Running", "sidecar  Running")
+	if containsAny(s, []string{"migrate"}) {
+		t.Errorf("init containers should not be offered:\n%s", s)
+	}
+
+	list, ok := h.focus().(*tview.List)
+	if !ok {
+		t.Fatal("the picker should be focused")
+	}
+	var current int
+	h.ui(func() { current = list.GetCurrentItem() })
+	if current != 1 {
+		t.Errorf("preselected item %d, want the default container (1)", current)
+	}
+
+	// Esc cancels without starting a shell (which would take over the terminal).
+	h.key(tcell.KeyEsc)
+	h.waitGone("Shell: pick a container")
+}

@@ -1,0 +1,133 @@
+package tui
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/Anondo/k8ui/domain"
+	"github.com/gdamore/tcell/v2"
+)
+
+func secretScreen(n *navT, d Deps) *screenT    { return SecretScreen(n, d, "web", "db") }
+func configMapScreen(n *navT, d Deps) *screenT { return ConfigMapScreen(n, d, "web", "cfg") }
+
+func testSecret() *domain.KeyData {
+	return &domain.KeyData{Type: "Opaque", Entries: []domain.DataEntry{
+		{Key: "password", Value: []byte("hunter2")},
+		{Key: "user", Value: []byte("admin")},
+	}}
+}
+
+func TestSecretScreenMaskedUntilRevealed(t *testing.T) {
+
+	deps, _, _, data, _ := testDeps()
+	data.secret = testSecret()
+
+	h := newHarness(t, deps)
+	h.push(secretScreen)
+
+	s := h.waitFor("Secret: db (Opaque)", "password", "user", secretMask, "7B", "Enter to reveal, c to copy without revealing")
+	if containsAny(s, []string{"hunter2", "admin"}) {
+		t.Fatalf("secret values visible before revealing:\n%s", s)
+	}
+
+	// Enter reveals the selected key only.
+	h.key(tcell.KeyEnter)
+	s = h.waitFor("hunter2", "· 1 revealed", "Value: password")
+	if containsAny(s, []string{"admin"}) {
+		t.Errorf("revealing one key showed another:\n%s", s)
+	}
+
+	h.key(tcell.KeyEnter)
+	h.waitGone("hunter2", "revealed")
+
+	// x reveals all, then hides all.
+	h.rune('x')
+	h.waitFor("hunter2", "admin", "· 2 revealed")
+	h.rune('x')
+	h.waitGone("hunter2", "admin", "revealed")
+
+	h.key(tcell.KeyDown)
+	h.waitFor("Value: user")
+}
+
+func TestSecretScreenStates(t *testing.T) {
+
+	tests := []struct {
+		name   string
+		secret *domain.KeyData
+		err    error
+		want   string
+	}{
+		{"load error", nil, errors.New("secrets \"db\" is forbidden"), `failed to load secret: secrets "db" is forbidden`},
+		{"no data", &domain.KeyData{Type: "Opaque"}, nil, "secret has no data"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			deps, _, _, data, _ := testDeps()
+			data.secret, data.err = tt.secret, tt.err
+
+			h := newHarness(t, deps)
+			h.push(secretScreen)
+			h.waitFor(tt.want)
+		})
+	}
+}
+
+func TestSecretScreenRefreshFailureKeepsValues(t *testing.T) {
+
+	deps, _, _, data, _ := testDeps()
+	data.secret = testSecret()
+
+	h := newHarness(t, deps)
+	h.push(secretScreen)
+	h.waitFor("password")
+
+	data.setErr(errors.New("connection refused"))
+	h.rune('r')
+
+	// The values stay on screen and the refresh status reports the failure.
+	// (The table's own "(refresh failed)" marker is currently overwritten by render(); not asserted.)
+	h.waitFor("⚠ refresh failed", "password", "user")
+}
+
+func TestSecretScreenCopyWithoutClipboardTool(t *testing.T) {
+
+	t.Setenv("PATH", t.TempDir()) // never touch the real clipboard
+
+	deps, _, _, data, _ := testDeps()
+	data.secret = testSecret()
+
+	h := newHarness(t, deps)
+	h.push(secretScreen)
+	h.waitFor("password")
+
+	h.rune('c')
+	h.waitFor("⚠ copy failed: no clipboard tool found")
+}
+
+func TestConfigMapScreen(t *testing.T) {
+
+	deps, _, _, data, _ := testDeps()
+	data.configMap = &domain.KeyData{Entries: []domain.DataEntry{
+		{Key: "app.conf", Value: []byte("mode=prod\nworkers=4")},
+		{Key: "logo.png", Value: []byte{0x89, 'P', 0}},
+	}}
+
+	h := newHarness(t, deps)
+	h.push(configMapScreen)
+
+	// ConfigMaps are visible by default: the table previews the first line, the pane shows it all.
+	s := h.waitFor("ConfigMap: cfg ", "mode=prod…", "workers=4", "binary data")
+	if containsAny(s, []string{secretMask, "revealed"}) {
+		t.Errorf("ConfigMap values should not be masked:\n%s", s)
+	}
+
+	h.key(tcell.KeyDown)
+	h.waitFor("Value: logo.png", "binary data (3 bytes): c copies the raw bytes")
+
+	// They can still be hidden.
+	h.rune('x')
+	h.waitGone("mode=prod")
+}

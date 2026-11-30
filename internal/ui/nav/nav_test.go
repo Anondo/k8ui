@@ -1,0 +1,378 @@
+package nav
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+)
+
+// newTestNav returns a navigator on an app that is never run (no terminal needed).
+func newTestNav(t *testing.T) (*Navigator, *tview.Application) {
+	t.Helper()
+	app := tview.NewApplication()
+	n := New(app, tview.NewBox(), 0)
+	t.Cleanup(n.Close)
+	return n, app
+}
+
+func key(k tcell.Key) *tcell.EventKey { return tcell.NewEventKey(k, 0, tcell.ModNone) }
+func runeKey(r rune) *tcell.EventKey  { return tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone) }
+
+func title(n *Navigator) string { return n.frame.GetTitle() }
+
+func TestPushPopBreadcrumbAndKeys(t *testing.T) {
+
+	n, _ := newTestNav(t)
+
+	n.Push(&Screen{Name: "", Keys: "main keys", View: tview.NewBox()})
+	if got := title(n); got != " K8UI " {
+		t.Errorf("title = %q, want %q (unnamed screens add no crumb)", got, " K8UI ")
+	}
+
+	n.Push(&Screen{Name: "ns/web", Keys: "ns keys", View: tview.NewBox()})
+	n.Push(&Screen{Name: "[red]pod", Keys: "pod keys", View: tview.NewBox()})
+
+	if got, want := title(n), " K8UI › ns/web › [red[]pod "; got != want {
+		t.Errorf("title = %q, want %q (names escaped)", got, want)
+	}
+	if got := n.keys.GetText(false); got != "pod keys" {
+		t.Errorf("Keys box = %q, want the top screen's keys", got)
+	}
+	if got := n.TopName(); got != "[red]pod" {
+		t.Errorf("TopName() = %q", got)
+	}
+
+	n.Pop()
+	if got := n.keys.GetText(false); got != "ns keys" {
+		t.Errorf("Keys box after Pop = %q, want ns keys", got)
+	}
+	if got := title(n); got != " K8UI › ns/web " {
+		t.Errorf("title after Pop = %q", got)
+	}
+}
+
+func TestPopKeepsRootAndCleansUp(t *testing.T) {
+
+	n, _ := newTestNav(t)
+
+	rootRefreshes := 0
+	n.Push(&Screen{Name: "root", View: tview.NewBox(), Refresh: func(manual bool) {
+		if manual {
+			t.Error("revealing a screen should refresh it automatically, not manually")
+		}
+		rootRefreshes++
+	}})
+
+	closed := 0
+	n.Push(&Screen{Name: "child", View: tview.NewBox(), OnClose: func() { closed++ }})
+
+	n.Pop()
+	if closed != 1 {
+		t.Errorf("OnClose called %d times, want 1", closed)
+	}
+	if rootRefreshes != 1 {
+		t.Errorf("revealed screen refreshed %d times, want 1 (it missed refreshes while hidden)", rootRefreshes)
+	}
+
+	n.Pop() // the first screen is never popped
+	n.Pop()
+	if got := n.TopName(); got != "root" {
+		t.Errorf("TopName() = %q after popping the root, want root", got)
+	}
+	if len(n.stack) != 1 {
+		t.Errorf("stack has %d screens, want 1", len(n.stack))
+	}
+}
+
+func TestPopRestoresFocus(t *testing.T) {
+
+	n, app := newTestNav(t)
+
+	a, b := tview.NewBox(), tview.NewBox()
+	n.Push(&Screen{Name: "root", View: tview.NewBox(), Focus: []tview.Primitive{a, b}})
+	app.SetFocus(b)
+
+	other := tview.NewBox()
+	n.Push(&Screen{Name: "child", View: tview.NewBox(), Focus: []tview.Primitive{other}})
+	if app.GetFocus() != other {
+		t.Error("Push should focus the new screen's first panel")
+	}
+
+	n.Pop()
+	if app.GetFocus() != b {
+		t.Error("Pop should restore the panel that was focused before")
+	}
+}
+
+func TestNamespaceChange(t *testing.T) {
+
+	n, _ := newTestNav(t)
+
+	var got []string
+	n.OnNamespaceChange(func(ns string) { got = append(got, ns) })
+
+	n.Push(&Screen{Name: "main", View: tview.NewBox()})
+	n.Push(&Screen{Name: "ns", Namespace: "web", View: tview.NewBox()})
+	n.Push(&Screen{Name: "logs", View: tview.NewBox()}) // no namespace of its own: keeps the outer one
+	n.Push(&Screen{Name: "ns2", Namespace: "api", View: tview.NewBox()})
+	n.Pop()
+	n.Pop()
+	n.Pop()
+
+	want := []string{"", "web", "web", "api", "web", "web", ""}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("namespaces = %q, want %q", got, want)
+	}
+}
+
+func TestHandleKeyTabCyclesFocus(t *testing.T) {
+
+	n, app := newTestNav(t)
+
+	a, b, c := tview.NewBox(), tview.NewBox(), tview.NewBox()
+	n.Push(&Screen{View: tview.NewBox(), Focus: []tview.Primitive{a, b, c}})
+
+	steps := []struct {
+		key  tcell.Key
+		want tview.Primitive
+	}{
+		{tcell.KeyTab, b},
+		{tcell.KeyTab, c},
+		{tcell.KeyTab, a}, // wraps
+		{tcell.KeyBacktab, c},
+		{tcell.KeyBacktab, b},
+	}
+
+	for i, s := range steps {
+		if ev := n.handleKey(key(s.key)); ev != nil {
+			t.Errorf("step %d: Tab was not consumed", i)
+		}
+		if app.GetFocus() != s.want {
+			t.Errorf("step %d: focus moved to the wrong panel", i)
+		}
+	}
+}
+
+func TestHandleKeyGlobalKeys(t *testing.T) {
+
+	n, _ := newTestNav(t)
+
+	manual := []bool{}
+	n.Push(&Screen{Name: "root", View: tview.NewBox()})
+	n.Push(&Screen{Name: "child", View: tview.NewBox(), Refresh: func(m bool) { manual = append(manual, m) }})
+
+	if ev := n.handleKey(runeKey('r')); ev != nil {
+		t.Error("r was not consumed")
+	}
+	if len(manual) != 1 || !manual[0] {
+		t.Errorf("r refreshed with %v, want one manual refresh", manual)
+	}
+
+	pressed := 0
+	n.BindKey('F', func() { pressed++ })
+	if ev := n.handleKey(runeKey('F')); ev != nil || pressed != 1 {
+		t.Errorf("bound key: consumed=%v, calls=%d; want consumed, 1 call", ev == nil, pressed)
+	}
+
+	// Unbound keys pass through to the focused panel.
+	if ev := n.handleKey(runeKey('j')); ev == nil {
+		t.Error("unbound key j was swallowed")
+	}
+
+	if ev := n.handleKey(key(tcell.KeyEsc)); ev != nil {
+		t.Error("Esc was not consumed")
+	}
+	if got := n.TopName(); got != "root" {
+		t.Errorf("Esc should pop: top is %q", got)
+	}
+
+	if ev := n.handleKey(runeKey('q')); ev != nil {
+		t.Error("q was not consumed")
+	}
+}
+
+func TestHandleKeyWithoutScreens(t *testing.T) {
+	n, _ := newTestNav(t)
+	if ev := n.handleKey(runeKey('q')); ev == nil {
+		t.Error("keys should pass through before any screen is pushed")
+	}
+}
+
+func TestModalGetsKeys(t *testing.T) {
+
+	n, app := newTestNav(t)
+
+	panel := tview.NewBox()
+	refreshed := 0
+	n.Push(&Screen{View: tview.NewBox(), Focus: []tview.Primitive{panel}, Refresh: func(bool) { refreshed++ }})
+
+	pressed := 0
+	n.BindKey('c', func() { pressed++ })
+
+	input := tview.NewInputField()
+	n.ShowModal(Centered(input, 20, 3), input)
+	if app.GetFocus() != input {
+		t.Fatal("ShowModal should focus the dialog")
+	}
+
+	// While a dialog is open, typing goes to it: r, q, c and Tab are not global keys.
+	for _, ev := range []*tcell.EventKey{runeKey('r'), runeKey('q'), runeKey('c'), key(tcell.KeyTab)} {
+		if got := n.handleKey(ev); got != ev {
+			t.Errorf("key %v was intercepted while a dialog is open", ev.Name())
+		}
+	}
+	if refreshed != 0 || pressed != 0 {
+		t.Errorf("global keys ran while a dialog was open: refresh=%d bound=%d", refreshed, pressed)
+	}
+
+	// Esc closes the dialog (not the screen) and restores focus.
+	if ev := n.handleKey(key(tcell.KeyEsc)); ev != nil {
+		t.Error("Esc was not consumed")
+	}
+	if n.modal != nil {
+		t.Error("Esc should close the dialog")
+	}
+	if app.GetFocus() != panel {
+		t.Error("closing the dialog should restore focus")
+	}
+
+	n.CloseModal() // no dialog: no-op
+}
+
+func TestHelpPopup(t *testing.T) {
+
+	n, app := newTestNav(t)
+	n.SetGlobalHelp("[yellow]Global[-]\n  q  Quit\n")
+	n.Push(&Screen{Name: "Logs", View: tview.NewBox(), Help: "  f  Follow\n"})
+
+	n.handleKey(runeKey('?'))
+
+	view, ok := app.GetFocus().(*tview.TextView)
+	if !ok || n.modal == nil {
+		t.Fatal("? should open a focused help popup")
+	}
+
+	text := view.GetText(true)
+	if !strings.Contains(text, "f  Follow") || !strings.Contains(text, "q  Quit") {
+		t.Errorf("help = %q, want the screen's keys followed by the global keys", text)
+	}
+	if !strings.Contains(view.GetTitle(), "Keys: Logs") {
+		t.Errorf("help title = %q, want the screen name", view.GetTitle())
+	}
+
+	// ? inside the popup closes it.
+	view.InputHandler()(runeKey('?'), func(tview.Primitive) {})
+	if n.modal != nil {
+		t.Error("? in the popup should close it")
+	}
+}
+
+func TestHelpPopupEmpty(t *testing.T) {
+	n, _ := newTestNav(t)
+	n.Push(&Screen{View: tview.NewBox()})
+	n.handleKey(runeKey('?'))
+	if n.modal != nil {
+		t.Error("? with no help text should not open an empty popup")
+	}
+}
+
+func TestTrackRefreshStatus(t *testing.T) {
+
+	n, _ := newTestNav(t)
+	n.Push(&Screen{Name: "main", View: tview.NewBox()})
+
+	done1 := n.Track()
+	done2 := n.Track()
+	if !strings.Contains(title(n), "refreshing") {
+		t.Errorf("title = %q while loading, want refreshing", title(n))
+	}
+
+	done1(nil)
+	if !strings.Contains(title(n), "refreshing") {
+		t.Errorf("title = %q with one load left, want still refreshing", title(n))
+	}
+
+	done2(errors.New("timeout"))
+	if !strings.Contains(title(n), "refresh failed") {
+		t.Errorf("title = %q, want refresh failed when any load failed", title(n))
+	}
+
+	// Calling a tracker twice must not unbalance the count.
+	done2(nil)
+	if n.inflight != 0 {
+		t.Errorf("inflight = %d, want 0", n.inflight)
+	}
+
+	// A new round starts clean.
+	done3 := n.Track()
+	done3(nil)
+	if got := title(n); !strings.Contains(got, "✓ refreshed") || strings.Contains(got, "failed") {
+		t.Errorf("title = %q, want a clean refreshed status", got)
+	}
+}
+
+func TestNotifyAndBadge(t *testing.T) {
+
+	n, _ := newTestNav(t)
+	n.Push(&Screen{Name: "main", View: tview.NewBox()})
+
+	n.SetBadge("[green]⇄ 1 forward[-]")
+	n.Notify("[green]✓ switched[-]")
+
+	got := title(n)
+	if !strings.Contains(got, "⇄ 1 forward") || !strings.Contains(got, "✓ switched") {
+		t.Errorf("title = %q, want both badge and notice", got)
+	}
+	if strings.Index(got, "forward") > strings.Index(got, "switched") {
+		t.Errorf("title = %q, want the badge before the notice", got)
+	}
+
+	// A running refresh takes priority over the notice.
+	n.Track()
+	if got := title(n); strings.Contains(got, "switched") || !strings.Contains(got, "refreshing") {
+		t.Errorf("title = %q, want refreshing instead of the notice", got)
+	}
+
+	n.SetBadge("")
+	if strings.Contains(title(n), "forward") {
+		t.Errorf("title = %q after clearing the badge", title(n))
+	}
+}
+
+func TestQueueAfterClose(t *testing.T) {
+
+	n, _ := newTestNav(t)
+	n.Close()
+	n.Close() // idempotent
+
+	done := make(chan struct{})
+	go func() {
+		n.Queue(func() { t.Error("queued func ran after Close") })
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Queue blocked after Close")
+	}
+}
+
+func TestNextFocus(t *testing.T) {
+
+	a, b, c := tview.NewBox(), tview.NewBox(), tview.NewBox()
+	order := []tview.Primitive{a, b, c}
+
+	if nextFocus(order, b, 1) != c || nextFocus(order, c, 1) != a || nextFocus(order, a, -1) != c {
+		t.Error("nextFocus should step and wrap in both directions")
+	}
+
+	// Focus outside the list (e.g. a dialog just closed) starts from the first panel.
+	if nextFocus(order, tview.NewBox(), 1) != b {
+		t.Error("nextFocus from an unknown primitive should step from the first")
+	}
+}
