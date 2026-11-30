@@ -79,6 +79,49 @@ func TestMainScreen(t *testing.T) {
 	h.waitFor("K8UI › web", " Resources ")
 }
 
+func TestSortKeysOnMainAndNodeScreens(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	deps.Nodes = &fakeNodes{usage: testUsage()}
+	res.set("nodes", nodesTable(), nil)
+	res.set("namespaces", namespacesTable(), nil) // web, kube-system
+	res.set("pods", podTable("web-1", "api-0"), nil)
+
+	before := func(s, a, b string) bool { return strings.Index(s, a) < strings.Index(s, b) }
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+	s := h.waitFor("node-1", "kube-system")
+	if !before(s, "web", "kube-system") {
+		t.Fatal("namespaces should start in server order")
+	}
+
+	// Nodes panel (focused first).
+	h.rune('o')
+	h.waitFor("NAME ▲")
+
+	// Namespaces panel: o sorts it, O reverses.
+	h.key(tcell.KeyTab)
+	h.rune('o')
+	s = h.waitUntil("namespaces sorted", func(s string) bool { return before(s, "kube-system", "web") })
+	h.rune('O')
+	s = h.waitFor("NAME ▼")
+	if !before(s, "web", "kube-system") {
+		t.Errorf("O should reverse the namespaces:\n%s", s)
+	}
+
+	// A node's pod list.
+	h.key(tcell.KeyBacktab)
+	h.key(tcell.KeyEnter)
+	h.waitTop("node-1")
+	s = h.waitFor("Pods on node-1", "web-1", "api-0")
+	if !before(s, "web-1", "api-0") {
+		t.Fatal("pods should start in server order")
+	}
+	h.rune('o')
+	h.waitUntil("pods sorted", func(s string) bool { return before(s, "api-0", "web-1") })
+}
+
 func TestMainScreenManualRefresh(t *testing.T) {
 
 	deps, res, _, _, _ := testDeps()
@@ -190,6 +233,48 @@ func TestNamespaceScreenFilter(t *testing.T) {
 	// With no filter, Esc goes back.
 	h.key(tcell.KeyEsc)
 	h.waitTop("root")
+}
+
+func TestNamespaceScreenSortPerKind(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("pods", podTable("web-0", "web-1", "api-0"), nil)
+	res.set("deployments", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
+		{Namespace: "web", Name: "zeta", Cells: []string{"zeta", "1/1"}},
+		{Namespace: "web", Name: "alpha", Cells: []string{"alpha", "0/1"}},
+	}}, nil)
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	s := h.waitFor(" Pods ", "web-0", "api-0", "All keys") // the Keys box still fits everything
+
+	before := func(s, a, b string) bool { return strings.Index(s, a) < strings.Index(s, b) }
+	if !before(s, "web-0", "api-0") {
+		t.Fatal("pods should start in server order")
+	}
+
+	// o on the items sorts Pods by NAME.
+	h.key(tcell.KeyEnter)
+	h.rune('o')
+	s = h.waitFor("NAME ▲")
+	if !before(s, "api-0", "web-0") {
+		t.Errorf("o should sort pods by name:\n%s", s)
+	}
+
+	// Deployments have their own (server) order.
+	h.key(tcell.KeyBacktab)
+	h.key(tcell.KeyDown)
+	s = h.waitFor(" Deployments ", "zeta", "alpha")
+	if strings.Contains(s, "NAME ▲") || !before(s, "zeta", "alpha") {
+		t.Errorf("deployments should keep server order:\n%s", s)
+	}
+
+	// Back on Pods, their sort is restored.
+	h.key(tcell.KeyUp)
+	s = h.waitFor(" Pods ", "NAME ▲", "api-0")
+	if !before(s, "api-0", "web-0") {
+		t.Errorf("pods sort not restored:\n%s", s)
+	}
 }
 
 func TestMainScreenListError(t *testing.T) {

@@ -8,12 +8,22 @@ const filterHelp = "" +
 	"  /              Filter: type to narrow the list (any column, any case)\n" +
 	"                 Enter keeps it · Esc clears it (Esc again goes back)\n"
 
+// sortHelp describes column sorting of resource tables.
+const sortHelp = "" +
+	"  o              Sort by the next column (letter o, for order;\n" +
+	"                 after the last column: server order)\n" +
+	"  O              Reverse the sort\n" +
+	"  click header   Sort by that column; click again to reverse\n" +
+	"                 AGE sorts newest first, READY not-ready first,\n" +
+	"                 RESTARTS most first\n"
+
 const (
 	mainKeys = "" +
 		"  ↑/↓       Select & describe\n" +
 		"  Enter     Open node/namespace\n" +
 		"  y         YAML\n" +
 		"  /         Filter\n" +
+		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
 		"  F / c     Forwards / Context\n" +
 		"  r / q     Refresh / Quit\n" +
@@ -25,6 +35,7 @@ const (
 		"  Enter          Open the node or namespace\n" +
 		"  y              YAML of the selected item\n" +
 		filterHelp +
+		sortHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
@@ -37,6 +48,7 @@ const (
 		"  f / x     Port-forward / Values\n" +
 		"  y         YAML\n" +
 		"  /         Filter\n" +
+		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
 		"  Esc / r   Back / Refresh\n" +
 		"  [yellow]?         All keys[-]\n"
@@ -56,6 +68,7 @@ const (
 		"  x              Values of a Secret (masked) or ConfigMap\n" +
 		"  y              YAML of the selected item\n" +
 		filterHelp +
+		sortHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
@@ -67,6 +80,7 @@ const (
 		"  l / s     Logs / Shell\n" +
 		"  f / y     Port-forward / YAML\n" +
 		"  /         Filter\n" +
+		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
 		"  Esc / r   Back / Refresh\n" +
 		"  [yellow]?         All keys[-]\n"
@@ -87,6 +101,7 @@ const (
 		"  f              Port-forward\n" +
 		"  y              YAML\n" +
 		filterHelp +
+		sortHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"

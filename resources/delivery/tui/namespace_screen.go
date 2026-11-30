@@ -32,18 +32,25 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		SetBorder(true).
 		SetTitle(" Resources ")
 
-	// results, guards and current are only touched on the UI goroutine.
+	// results, guards, sorts and current are only touched on the UI goroutine.
 	results := make([]*kindResult, len(domain.NamespacedKinds))
 	guards := make([]guard, len(domain.NamespacedKinds))
+	sorts := make([]tableSort, len(domain.NamespacedKinds)) // each kind keeps its own sort for the screen's life
+	for i := range sorts {
+		sorts[i] = serverOrder
+	}
 	current := 0
 
 	// showKind fills the items table from the cached result for kind i.
 	showKind := func(i int) {
 
 		// A different kind starts fresh: no selection carries over by name, and the filter is cleared.
+		// Its own sort comes back.
 		if i != current {
+			sorts[current] = items.Sort()
 			items.SetMessage("")
 			items.ClearFilter()
+			items.SetSort(sorts[i])
 		}
 
 		current = i

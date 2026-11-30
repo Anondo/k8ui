@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -430,5 +431,218 @@ func TestResourceTableWithoutFocusIgnoresSlash(t *testing.T) {
 	slash := tcell.NewEventKey(tcell.KeyRune, '/', tcell.ModNone)
 	if ev := tbl.View().GetInputCapture()(slash); ev != slash {
 		t.Error("/ should pass through when the table can't move focus")
+	}
+}
+
+func sortTable() *domain.Table {
+	return &domain.Table{Headers: []string{"NAME", "RESTARTS"}, Rows: rowsOf(
+		[]string{"pod-b", "0"},
+		[]string{"pod-a", "7 (1m ago)"},
+		[]string{"pod-c", "2"},
+	)}
+}
+
+func press(tbl *ResourceTable, r rune) {
+	tbl.View().GetInputCapture()(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
+}
+
+func TestResourceTableSortKeys(t *testing.T) {
+
+	tbl, _ := filterTable(t)
+	tbl.SetData(sortTable())
+	tbl.View().Select(3, 0) // pod-c
+
+	// O does nothing in server order.
+	press(tbl, 'O')
+	if got := shownNames(tbl); got != "pod-b,pod-a,pod-c" {
+		t.Fatalf("O in server order changed it: %s", got)
+	}
+
+	// o: by NAME, ascending, with an arrow; the selection goes to the top.
+	press(tbl, 'o')
+	if got := shownNames(tbl); got != "pod-a,pod-b,pod-c" {
+		t.Errorf("by name: %s", got)
+	}
+	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [yellow]▲[-]" {
+		t.Errorf("sorted header = %q", got)
+	}
+	if got := selectedName(t, tbl); got != "pod-a" {
+		t.Errorf("selected = %q after sorting, want the first row (pod-a)", got)
+	}
+
+	// O reverses.
+	press(tbl, 'O')
+	if got := shownNames(tbl); got != "pod-c,pod-b,pod-a" {
+		t.Errorf("by name reversed: %s", got)
+	}
+	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [yellow]▼[-]" {
+		t.Errorf("reversed header = %q", got)
+	}
+
+	// o: RESTARTS starts with the most; the NAME arrow goes.
+	press(tbl, 'o')
+	if got := shownNames(tbl); got != "pod-a,pod-c,pod-b" {
+		t.Errorf("by restarts: %s", got)
+	}
+	if got := tbl.View().GetCell(0, 0).Text; got != "NAME" {
+		t.Errorf("NAME header = %q, want no arrow", got)
+	}
+	if got := tbl.View().GetCell(0, 1).Text; got != "RESTARTS [yellow]▼[-]" {
+		t.Errorf("RESTARTS header = %q", got)
+	}
+
+	// A refresh keeps the sort, and new rows land in order.
+	data := sortTable()
+	data.Rows = append(data.Rows, rowsOf([]string{"pod-d", "4"})...)
+	tbl.SetData(data)
+	if got := shownNames(tbl); got != "pod-a,pod-d,pod-c,pod-b" {
+		t.Errorf("after refresh: %s", got)
+	}
+
+	// Filter and sort together: the matches stay in sort order.
+	tbl.input.SetText("pod-")
+	if got := shownNames(tbl); got != "pod-a,pod-d,pod-c,pod-b" {
+		t.Errorf("filtered and sorted: %s", got)
+	}
+	tbl.input.SetText("pod-[ad]") // a literal substring, not a pattern
+	if got := shownNames(tbl); got != "" {
+		t.Errorf("pattern-like filter matched %s", got)
+	}
+	tbl.input.SetText("")
+
+	// o after the last column: back to the server's order.
+	press(tbl, 'o')
+	if got := shownNames(tbl); got != "pod-b,pod-a,pod-c,pod-d" {
+		t.Errorf("server order again: %s", got)
+	}
+	if got := tbl.Sort(); got != serverOrder {
+		t.Errorf("Sort() = %+v, want server order", got)
+	}
+}
+
+func TestResourceTableSetSortBeforeLoad(t *testing.T) {
+
+	tbl := NewResourceTable(" Pods ", nil)
+	tbl.SetSort(tableSort{col: 1, desc: true})
+	if got := tbl.View().GetCell(0, 0).Text; !strings.Contains(got, "loading") {
+		t.Errorf("SetSort before load replaced the loading message: %q", got)
+	}
+
+	tbl.SetData(sortTable())
+	if got := shownNames(tbl); got != "pod-a,pod-c,pod-b" {
+		t.Errorf("restored sort not applied on load: %s", got)
+	}
+}
+
+func TestResourceTableHeaderClickSorts(t *testing.T) {
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	screen.SetSize(40, 8)
+
+	tbl := NewResourceTable(" Pods ", nil)
+	tbl.SetData(sortTable())
+	tbl.View().SetRect(0, 0, 40, 8)
+	tbl.View().Draw(screen)
+
+	mouse := tbl.View().MouseHandler()
+	click := func(action tview.MouseAction, x, y int) {
+		mouse(action, tcell.NewEventMouse(x, y, tcell.ButtonPrimary, tcell.ModNone), func(tview.Primitive) {})
+		tbl.View().Draw(screen)
+	}
+
+	// Inside the border, screen line 1 is the header row; find where the RESTARTS column starts.
+	restartsX := -1
+	for x := 1; x < 39 && restartsX < 0; x++ {
+		if row, col := tbl.View().CellAt(x, 1); row == 0 && col == 1 {
+			restartsX = x
+		}
+	}
+	if restartsX < 0 {
+		t.Fatal("RESTARTS header not found on screen")
+	}
+
+	click(tview.MouseLeftClick, restartsX, 1)
+	if got := shownNames(tbl); got != "pod-a,pod-c,pod-b" {
+		t.Errorf("header click: %s, want most restarts first", got)
+	}
+
+	// Clicking it again (even quickly, as a double-click) reverses.
+	click(tview.MouseLeftDoubleClick, restartsX, 1)
+	if got := shownNames(tbl); got != "pod-b,pod-c,pod-a" {
+		t.Errorf("second header click: %s, want reversed", got)
+	}
+
+	// Row clicks still work as before: a double-click on a row opens it.
+	opened := ""
+	tbl.OnEnter(func(r domain.Row) { opened = r.Name })
+	click(tview.MouseLeftDoubleClick, 1, 3) // second row: pod-c
+	if opened != "pod-c" {
+		t.Errorf("double-click on a row opened %q, want pod-c", opened)
+	}
+}
+
+// A long list in a short window, as with many namespaces: the header must stay on screen while scrolled,
+// still sort when clicked, and sorting must go to the top rather than follow the selection down.
+func TestResourceTableSortOnLongList(t *testing.T) {
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	screen.SetSize(40, 8) // border + header + 5 rows
+
+	// ns-00 is the oldest (server order is by name, as for namespaces).
+	data := &domain.Table{Headers: []string{"NAME", "AGE"}}
+	for i := 0; i < 30; i++ {
+		name := fmt.Sprintf("ns-%02d", i)
+		data.Rows = append(data.Rows, domain.Row{Name: name, Cells: []string{name, fmt.Sprintf("%dd", 300-i)}})
+	}
+
+	tbl := NewResourceTable(" Namespaces ", nil)
+	tbl.SetData(data)
+	tbl.View().SetRect(0, 0, 40, 8)
+
+	line := func(y int) string {
+		tbl.View().Draw(screen)
+		screen.Show()
+		cells, w, _ := screen.GetContents()
+		var b strings.Builder
+		for _, c := range cells[y*w : (y+1)*w] {
+			b.WriteString(string(c.Runes))
+		}
+		return b.String()
+	}
+
+	// Scrolled to the end, the header is still the first line.
+	tbl.View().Select(30, 0)
+	if got := line(1); !strings.Contains(got, "NAME") {
+		t.Fatalf("header scrolled away: first line is %q", got)
+	}
+
+	// Clicking it while scrolled sorts by that column.
+	tbl.View().MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(2, 1, tcell.ButtonPrimary, tcell.ModNone), func(tview.Primitive) {})
+	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [yellow]▲[-]" {
+		t.Errorf("header click while scrolled: NAME header = %q", got)
+	}
+
+	// The oldest (ns-00) is selected; sorting AGE newest-first goes to the top instead of following it down.
+	tbl.View().Select(1, 0)
+	if got := selectedName(t, tbl); got != "ns-00" {
+		t.Fatalf("selected %q, want ns-00", got)
+	}
+	press(tbl, 'o') // AGE
+	if got := selectedName(t, tbl); got != "ns-29" {
+		t.Errorf("after sorting by AGE selected %q, want the newest at the top (ns-29)", got)
+	}
+	if got := line(2); !strings.Contains(got, "ns-29") {
+		t.Errorf("first row on screen = %q, want the top of the list", got)
+	}
+	if got := line(1); !strings.Contains(got, "AGE ▲") {
+		t.Errorf("header = %q, want AGE ▲", got)
 	}
 }

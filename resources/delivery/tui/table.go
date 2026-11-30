@@ -15,14 +15,15 @@ import (
 // requestTimeout caps each API call made from the TUI.
 const requestTimeout = 10 * time.Second
 
-// ResourceTable is a kubectl-get style table with a / filter; all methods must run on the UI goroutine.
+// ResourceTable is a kubectl-get style table with a / filter and column sorting; all methods must run on the UI goroutine.
 type ResourceTable struct {
 	view     *tview.Table
 	title    string
 	headers  []string
-	all      []domain.Row // everything loaded
-	rows     []domain.Row // the rows shown: all, narrowed by the filter
-	quiet    bool         // suppresses onChange while a refresh re-selects the same row
+	all      []domain.Row // everything loaded, in server order
+	rows     []domain.Row // the rows shown: all, narrowed by the filter and sorted
+	sort     tableSort
+	quiet    bool // suppresses onChange while a refresh re-selects the same row
 	onChange func(domain.Row)
 	onEnter  func(domain.Row)
 	keys     map[rune]func(domain.Row)
@@ -40,7 +41,21 @@ func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable 
 	t := &ResourceTable{
 		view:  newSelectableTable(),
 		focus: focus,
+		sort:  serverOrder,
 	}
+
+	// Clicking a column header sorts by it; clicking it again reverses. Other clicks keep their usual
+	// handling (including double-click to open a row).
+	rowClicks := t.view.GetMouseCapture()
+	t.view.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		if (action == tview.MouseLeftClick || action == tview.MouseLeftDoubleClick) && t.view.InRect(event.Position()) {
+			if row, col := t.view.CellAt(event.Position()); row == 0 && col >= 0 && col < len(t.headers) {
+				t.sortBy(col)
+				return tview.MouseConsumed, nil
+			}
+		}
+		return rowClicks(action, event)
+	})
 
 	t.layout = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(t.view, 0, 1, true)
 
@@ -62,6 +77,9 @@ func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable 
 
 	// Leaving the box by any route (keys or a click elsewhere) hides it; the filter stays, shown in the title.
 	t.input.SetBlurFunc(func() { t.layout.RemoveItem(t.input) })
+
+	// Pin the header row so it stays visible (and clickable for sorting) however far the list scrolls.
+	t.view.SetFixed(1, 0)
 
 	t.view.SetBorder(true)
 	t.SetTitle(title)
@@ -87,8 +105,17 @@ func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable 
 		if event.Key() != tcell.KeyRune {
 			return event
 		}
-		if event.Rune() == '/' && t.focus != nil {
-			t.openFilter()
+		switch event.Rune() {
+		case '/':
+			if t.focus != nil {
+				t.openFilter()
+				return nil
+			}
+		case 'o':
+			t.cycleSort()
+			return nil
+		case 'O':
+			t.reverseSort()
 			return nil
 		}
 		f, ok := t.keys[event.Rune()]
@@ -186,6 +213,57 @@ func (t *ResourceTable) matches(r domain.Row) bool {
 	return false
 }
 
+// cycleSort sorts by the next column, then back to the server's order after the last one.
+func (t *ResourceTable) cycleSort() {
+	next := t.sort.col + 1
+	if next >= len(t.headers) {
+		t.setSort(serverOrder)
+		return
+	}
+	t.setSort(tableSort{col: next, desc: defaultDescending[t.headers[next]]})
+}
+
+// reverseSort flips the direction of the current sort (no-op in server order).
+func (t *ResourceTable) reverseSort() {
+	if t.sort.col < 0 {
+		return
+	}
+	t.setSort(tableSort{col: t.sort.col, desc: !t.sort.desc})
+}
+
+// sortBy sorts by col, or reverses if already sorted by it.
+func (t *ResourceTable) sortBy(col int) {
+	if col == t.sort.col {
+		t.reverseSort()
+		return
+	}
+	t.setSort(tableSort{col: col, desc: defaultDescending[t.headers[col]]})
+}
+
+// setSort re-sorts the rows and goes to the top: you sort to see what comes first, so following the
+// selected object (possibly to the bottom) would hide exactly that. Refreshes keep the selection instead.
+func (t *ResourceTable) setSort(s tableSort) {
+	t.sort = s
+	if t.headers == nil {
+		return
+	}
+	t.render(1)
+	if len(t.rows) > 0 {
+		t.view.ScrollToBeginning()
+		t.view.Select(1, 0)
+	}
+}
+
+// Sort returns the current sort order, to restore later with SetSort.
+func (t *ResourceTable) Sort() tableSort {
+	return t.sort
+}
+
+// SetSort restores a sort order from Sort (going to the top); it applies from the next SetData if nothing is loaded.
+func (t *ResourceTable) SetSort(s tableSort) {
+	t.setSort(s)
+}
+
 // OnChange sets the callback for selection changes while focused (and on focus).
 func (t *ResourceTable) OnChange(f func(domain.Row)) {
 	t.onChange = f
@@ -215,8 +293,8 @@ func (t *ResourceTable) SetData(data *domain.Table) {
 	t.render(prevRow)
 }
 
-// render redraws the rows that match the filter. The selected object stays selected if still shown;
-// otherwise the row at position fallback is selected (and reported).
+// render redraws the rows that match the filter, in sort order. The selected object stays selected if
+// still shown; otherwise the row at position fallback is selected (and reported).
 func (t *ResourceTable) render(fallback int) {
 
 	prev, hadPrev := t.Selected()
@@ -228,12 +306,21 @@ func (t *ResourceTable) render(fallback int) {
 			t.rows = append(t.rows, r)
 		}
 	}
+	sortRows(t.rows, t.all, t.sort)
 
 	t.view.Clear()
 	t.view.SetTitle(t.titleText())
 
 	for col, h := range t.headers {
-		t.view.SetCell(0, col, newCell(tview.Escape(h), tcell.StyleDefault.Bold(true)).SetSelectable(false))
+		text := tview.Escape(h)
+		if col == t.sort.col {
+			arrow := "▲"
+			if t.sort.desc {
+				arrow = "▼"
+			}
+			text += " [yellow]" + arrow + "[-]"
+		}
+		t.view.SetCell(0, col, newCell(text, tcell.StyleDefault.Bold(true)).SetSelectable(false))
 	}
 
 	for i, row := range t.rows {
