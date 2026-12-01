@@ -143,6 +143,13 @@ func TestClickingKeysBoxActsOnSelectedRow(t *testing.T) {
 	h.clickOnce(h.locate("Back"))
 	h.waitTop("web")
 
+	// Clicking "Filter" opens the / filter on the items.
+	h.clickOnce(h.locate("Filter"))
+	h.waitFor("type to narrow the list")
+	h.rune('1')
+	h.waitFor("(1 of 2)")
+	h.key(tcell.KeyEnter)
+
 	// Clicking "Logs" opens the selected pod's logs.
 	h.clickOnce(h.locate("Logs"))
 	h.waitTop("logs web-1")

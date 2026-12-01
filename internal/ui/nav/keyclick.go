@@ -32,10 +32,11 @@ func keySpans(line string) []span {
 		return nil
 	}
 
-	// Keys: the key column's words, without the "/" separators.
+	// Keys: the key column's words, without the "/" separators ("l / s"). A lone "/" is the key itself.
 	var keys []span
-	for _, w := range words(runes[:nameColumn], keyColumn, " ") {
-		if w.key != "/" {
+	column := words(runes[:nameColumn], keyColumn, " ")
+	for _, w := range column {
+		if w.key != "/" || len(column) == 1 {
 			keys = append(keys, w)
 		}
 	}

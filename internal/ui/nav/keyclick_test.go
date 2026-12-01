@@ -34,6 +34,9 @@ func TestKeySpans(t *testing.T) {
 		// One name.
 		{"  y         YAML", "y@2-3 y@12-16"},
 		{"  ?         All keys", "?@2-3 ?@12-20"},
+		// "/" alone is the key, not a separator.
+		{"  /         Filter", "/@2-3 /@12-18"},
+		{"  o / O     Sort / Reverse", "o@2-3 o@12-16 O@6-7 O@19-26"},
 		// More keys than names: only the keys.
 		{"  ↑/↓ PgUp  Scroll", "↑/↓@2-5 PgUp@6-10"},
 		// Not key lines: notes, blank lines, help text.
