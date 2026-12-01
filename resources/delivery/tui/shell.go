@@ -133,7 +133,7 @@ func shellSession(d Deps, namespace, pod, container string) (int, error) {
 
 	fd := terminalFD()
 
-	fmt.Fprintf(os.Stdout, "\r\n\x1b[1mk8ui\x1b[0m: shell in %s/%s (container %s). Type exit to return to k8ui.\r\n\r\n", namespace, pod, container)
+	_, _ = fmt.Fprintf(os.Stdout, "\r\n\x1b[1mk8ui\x1b[0m: shell in %s/%s (container %s). Type exit to return to k8ui.\r\n\r\n", namespace, pod, container)
 
 	oldState, err := term.MakeRaw(fd)
 	if err != nil {
@@ -142,7 +142,7 @@ func shellSession(d Deps, namespace, pod, container string) (int, error) {
 	defer func() { _ = term.Restore(fd, oldState) }()
 
 	stdin := newShellStdin(fd)
-	defer stdin.Close()
+	defer func() { _ = stdin.Close() }()
 
 	sizes := make(chan domain.TerminalSize, 1)
 	stopSizes := watchTerminalSize(fd, sizes)

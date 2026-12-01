@@ -31,7 +31,7 @@ func TestActionMenuFitsTheKind(t *testing.T) {
 	h.showKind(deploymentsRow, "api")
 	h.rune('a')
 	s = h.waitFor("Actions: deployment/api", "(R) Rollout restart", "(S) Scale…", "(d) Delete…")
-	if r, sc, d := strings.Index(s, "(R)"), strings.Index(s, "(S)"), strings.Index(s, "(d)"); !(r < sc && sc < d) {
+	if r, sc, d := strings.Index(s, "(R)"), strings.Index(s, "(S)"), strings.Index(s, "(d)"); r >= sc || sc >= d {
 		t.Errorf("menu order is wrong:\n%s", s)
 	}
 	h.key(tcell.KeyEsc)

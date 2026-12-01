@@ -6,11 +6,13 @@
 
 **A friendly terminal dashboard for your Kubernetes clusters.**
 
+[![Release](https://img.shields.io/github/v/release/Anondo/k8ui?display_name=tag&sort=semver)](https://github.com/Anondo/k8ui/releases/latest)
 [![CI](https://github.com/Anondo/k8ui/actions/workflows/ci.yml/badge.svg)](https://github.com/Anondo/k8ui/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/Anondo/k8ui/graph/badge.svg)](https://codecov.io/gh/Anondo/k8ui)
-[![Go Reference](https://pkg.go.dev/badge/github.com/Anondo/k8ui.svg)](https://pkg.go.dev/github.com/Anondo/k8ui)
-[![Go Version](https://img.shields.io/github/go-mod/go-version/Anondo/k8ui)](go.mod)
+[![golangci-lint](https://github.com/Anondo/k8ui/actions/workflows/lint.yml/badge.svg)](https://github.com/Anondo/k8ui/actions/workflows/lint.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/Anondo/k8ui?label=Go)](go.mod)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-blue)](#how-to-install)
 
 ![k8ui demo](docs/demo.gif)
 
@@ -58,6 +60,7 @@ go build -o k8ui .
 
 ### Requirements
 
+- macOS, Linux or Windows, in a terminal with mouse support for clicking (most have it).
 - A kubeconfig with access to a cluster: the same one `kubectl` uses.
 - Optional: [metrics-server](https://github.com/kubernetes-sigs/metrics-server) in the cluster, for live CPU and memory use on the node screen. Without it, k8ui shows requests and limits only.
 - Optional: a clipboard tool for copying values: `pbcopy` (macOS), `wl-copy`, `xclip` or `xsel` (Linux), or `clip.exe` (Windows/WSL).
@@ -124,11 +127,12 @@ Contributions are welcome, from bug reports to new features.
 
 ### Before opening a pull request
 
-- Run the same checks CI runs:
+- Run the same checks CI runs (CI also runs the tests on macOS and Windows):
   ```sh
   gofmt -l .
   go vet ./...
   go test -race ./...
+  golangci-lint run   # v2, configured in .golangci.yml
   ```
 - Add or update tests for the behaviour you change. Bug fixes should come with a test that fails without the fix.
 - Keep pull requests focused: one feature or fix per PR, in small commits. Commit messages follow the `type(scope): summary` style used in the history, for example `feat(logs): add search` or `fix: keep selection on refresh`.

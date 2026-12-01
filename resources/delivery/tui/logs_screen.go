@@ -262,7 +262,7 @@ func (l *logsView) stream(ctx context.Context, cancel context.CancelFunc, gen in
 	timer := time.AfterFunc(requestTimeout, cancel)
 	rc, err := l.uc.Stream(ctx, l.namespace, l.pod, opts)
 	if !timer.Stop() && err == nil {
-		rc.Close()
+		_ = rc.Close()
 		err = fmt.Errorf("timed out after %s", requestTimeout)
 	}
 
@@ -292,7 +292,7 @@ func (l *logsView) stream(ctx context.Context, cancel context.CancelFunc, gen in
 		return
 	}
 
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	l.pump(ctx, rc, gen)
 }
 

@@ -105,6 +105,9 @@ func TestEditAndSave(t *testing.T) {
 	if got := seen(); len(got) != 1 || got[0] != deployYAML {
 		t.Errorf("the editor was shown %q, want the fresh YAML", got)
 	}
+	if s := h.text(); strings.Contains(s, "checking the edit") {
+		t.Errorf("the check passed, but the title still says it's checking:\n%s", s)
+	}
 
 	// y saves it, after the dry run, and the YAML screen reloads.
 	h.rune('y')
@@ -391,14 +394,17 @@ func TestEditorCommand(t *testing.T) {
 
 func TestEditFile(t *testing.T) {
 
-	// A real run of a real command: "true" leaves the file as it is.
 	path := t.TempDir() + "/x.yaml"
 	if err := os.WriteFile(path, []byte("a: 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KUBE_EDITOR", "true")
-	if err := editFile(path); err != nil {
-		t.Errorf("editFile() error = %v", err)
+
+	// A real run of a real command: "true" leaves the file as it is (there's no "true" on Windows).
+	if runtime.GOOS != "windows" {
+		t.Setenv("KUBE_EDITOR", "true")
+		if err := editFile(path); err != nil {
+			t.Errorf("editFile() error = %v", err)
+		}
 	}
 
 	t.Setenv("KUBE_EDITOR", "k8ui-no-such-editor")

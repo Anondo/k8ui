@@ -93,7 +93,8 @@ func TestContexts(t *testing.T) {
 func TestVersion(t *testing.T) {
 
 	svc := &fakeK8s{version: "v1.31.2"}
-	ctx := context.WithValue(context.Background(), struct{}{}, "marker")
+	type markerKey struct{}
+	ctx := context.WithValue(context.Background(), markerKey{}, "marker")
 
 	got, err := NewCluster(svc).Version(ctx)
 	if err != nil || got != "v1.31.2" {

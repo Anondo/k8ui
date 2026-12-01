@@ -138,7 +138,7 @@ func (e *editSession) edit(content string) (string, error) {
 		return "", err
 	}
 	path := f.Name()
-	defer os.Remove(path)
+	defer func() { _ = os.Remove(path) }()
 
 	_, err = f.WriteString(content)
 	if cerr := f.Close(); err == nil {
@@ -166,6 +166,7 @@ func (e *editSession) check(edited string) {
 	e.n.Notify("[yellow]⟳ checking the edit of " + tview.Escape(e.ref) + "…[-]")
 
 	e.apply(edited, true, func() {
+		e.n.Notify("") // checked: the dialog takes over
 		showConfirm(e.n, e.d, confirmation{
 			title:     "Save " + e.ref,
 			namespace: e.namespace,

@@ -103,7 +103,7 @@ func TestStreamLogs(t *testing.T) {
 				t.Fatalf("StreamLogs() error = %v", err)
 			}
 			body, _ := io.ReadAll(rc)
-			rc.Close()
+			_ = rc.Close()
 
 			if string(body) != "line 1\nline 2\n" {
 				t.Errorf("body = %q", body)
@@ -233,7 +233,7 @@ func freePort(t *testing.T) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	return l.Addr().(*net.TCPAddr).Port
 }
 

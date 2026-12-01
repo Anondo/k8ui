@@ -15,7 +15,7 @@ Set TypingSpeed 60ms
 
 # Start k8ui off-camera against the demo cluster's own kubeconfig.
 Hide
-Type "clear && ./k8ui --kubeconfig demo/kubeconfig --refresh 2s"
+Type "clear && TMPDIR=/tmp KUBE_EDITOR='vim -u demo/demo.vimrc -i NONE' ./k8ui --kubeconfig demo/kubeconfig --refresh 2s"
 Enter
 Sleep 3s
 Show
@@ -69,9 +69,41 @@ Sleep 500ms
 Escape
 Sleep 1s
 
+# Actions: a lists what can be done to the worker; S scales it, and typing the count confirms it.
+Type "a"
+Sleep 2.5s
+Type "S"
+Sleep 1.2s
+Backspace
+Sleep 300ms
+Type "3"
+Sleep 1.5s
+Enter
+Sleep 3.5s
+
+# Edit YAML in your own editor, like kubectl edit: change LOG_LEVEL, save and quit, check the diff, y saves.
+Shift+Tab
+Sleep 300ms
+Down@150ms 7
+Sleep 1s
+Enter
+Sleep 1s
+Type "e"
+Sleep 2.5s
+Type ":%s/LOG_LEVEL: info/LOG_LEVEL: debug/"
+Sleep 700ms
+Enter
+Sleep 1.5s
+Type ":wq"
+Sleep 500ms
+Enter
+Sleep 3s
+Type "y"
+Sleep 2.5s
+
 # Secrets: values stay masked until revealed.
 Shift+Tab
-Down@150ms 8
+Down
 Sleep 1s
 Enter
 Sleep 500ms

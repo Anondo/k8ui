@@ -1,0 +1,5 @@
+# golangci-lint configuration, used by CI (.github/workflows/lint.yml) and local runs alike.
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused

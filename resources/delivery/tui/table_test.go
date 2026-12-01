@@ -274,13 +274,13 @@ func TestSelectableTableHighlightsWithExplicitColours(t *testing.T) {
 	table.SetRect(0, 0, 20, 3)
 	table.Draw(screen)
 
-	_, _, selected, _ := screen.GetContent(0, 0)
+	_, selected, _ := screen.Get(0, 0)
 	fg, bg, _ := selected.Decompose()
 	if bg != tview.Styles.PrimaryTextColor || fg != tview.Styles.PrimitiveBackgroundColor {
 		t.Fatalf("selected row fg/bg = %v/%v, want %v/%v", fg, bg, tview.Styles.PrimitiveBackgroundColor, tview.Styles.PrimaryTextColor)
 	}
 
-	_, _, other, _ := screen.GetContent(0, 1)
+	_, other, _ := screen.Get(0, 1)
 	if _, bg, _ := other.Decompose(); bg == tview.Styles.PrimaryTextColor {
 		t.Fatalf("unselected row is highlighted too (bg %v)", bg)
 	}

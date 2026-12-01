@@ -19,7 +19,7 @@ func pipe(t *testing.T) (*os.File, *os.File) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { r.Close(); w.Close() })
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
 	return r, w
 }
 
@@ -27,7 +27,7 @@ func TestShellStdinReads(t *testing.T) {
 
 	r, w := pipe(t)
 	in := newShellStdin(int(r.Fd()))
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 
 	if _, err := w.Write([]byte("ls\n")); err != nil {
 		t.Fatal(err)
@@ -73,9 +73,9 @@ func TestShellStdinReadError(t *testing.T) {
 	r, _ := pipe(t)
 	fd := int(r.Fd())
 	in := newShellStdin(fd)
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 
-	r.Close() // the descriptor is now invalid
+	_ = r.Close() // the descriptor is now invalid
 
 	if _, err := in.Read(make([]byte, 1)); err == nil {
 		t.Error("Read() on a closed descriptor should fail")

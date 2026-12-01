@@ -103,7 +103,7 @@ func TestSortKeysOnMainAndNodeScreens(t *testing.T) {
 	// Namespaces panel: o sorts it, O reverses.
 	h.key(tcell.KeyTab)
 	h.rune('o')
-	s = h.waitUntil("namespaces sorted", func(s string) bool { return before(s, "kube-system", "web") })
+	h.waitUntil("namespaces sorted", func(s string) bool { return before(s, "kube-system", "web") })
 	h.rune('O')
 	s = h.waitFor("NAME ▼")
 	if !before(s, "web", "kube-system") {
@@ -337,10 +337,10 @@ func TestNamespaceScreen(t *testing.T) {
 	h := newHarness(t, deps)
 	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
 
-	s := h.waitFor(" Pods ", "web-0", "web-1")
+	h.waitFor(" Pods ", "web-0", "web-1")
 
 	// Counts per kind: items, an error marker, or zero.
-	s = h.waitUntil("counts", func(s string) bool {
+	s := h.waitUntil("counts", func(s string) bool {
 		return strings.Contains(lineWith(s, "Ingresses"), "!") && strings.Contains(lineWith(s, "Secrets"), "1")
 	})
 	if l := lineWith(s, "Pods"); !strings.Contains(l, "2") {

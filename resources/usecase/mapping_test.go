@@ -129,7 +129,7 @@ func TestLogsStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stream() error = %v", err)
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 
 	want := service.LogOptions{Container: "app", Previous: true, Timestamps: true, TailLines: 500}
 	if gotOpts != want {

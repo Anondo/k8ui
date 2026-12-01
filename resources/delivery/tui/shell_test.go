@@ -121,7 +121,7 @@ func TestShellSessionWithoutTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdout = devNull // keep the session banner out of the test output
-	defer func() { os.Stdout = stdout; devNull.Close() }()
+	defer func() { os.Stdout = stdout; _ = devNull.Close() }()
 
 	_, err = shellSession(Deps{}, "web", "web-0", "app")
 	if err == nil || !strings.Contains(err.Error(), "failed to set up the terminal") {
