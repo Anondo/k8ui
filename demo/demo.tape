@@ -70,6 +70,7 @@ Escape
 Sleep 1s
 
 # Actions: a lists what can be done to the worker; S scales it, and typing the count confirms it.
+# The list is live: READY climbs to 3/3 without a refresh.
 Type "a"
 Sleep 2.5s
 Type "S"
@@ -79,7 +80,7 @@ Sleep 300ms
 Type "3"
 Sleep 1.5s
 Enter
-Sleep 3.5s
+Sleep 5s
 
 # Edit YAML in your own editor, like kubectl edit: change LOG_LEVEL, save and quit, check the diff, y saves.
 Shift+Tab
