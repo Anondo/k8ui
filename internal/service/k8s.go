@@ -71,9 +71,10 @@ type K8sService interface {
 	Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error)
 	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
 	Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
-	List(ctx context.Context, group, version, resource, namespace string) ([]byte, error)
+	List(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error)
 	Delete(ctx context.Context, group, version, resource, namespace, name string) error
 	Patch(ctx context.Context, group, version, resource, namespace, name, subresource string, patch []byte) error
+	Evict(ctx context.Context, namespace, pod string) error
 	NodeStats(ctx context.Context, name string) (*NodeStats, error)
 	PodContainers(ctx context.Context, namespace, pod string) ([]ContainerData, error)
 	StreamLogs(ctx context.Context, namespace, pod string, opts LogOptions) (io.ReadCloser, error)
@@ -347,13 +348,17 @@ func (ks *K8sSvc) Get(ctx context.Context, group, version, resource, namespace, 
 	return body, nil
 }
 
-// List fetches every object of a resource as one JSON list (namespace "" for all namespaces).
-func (ks *K8sSvc) List(ctx context.Context, group, version, resource, namespace string) ([]byte, error) {
+// List fetches every object of a resource as one JSON list (namespace "" for all namespaces), optionally
+// narrowed by a field selector such as "spec.nodeName=node-1".
+func (ks *K8sSvc) List(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error) {
 
-	body, err := ks.clientSet.Discovery().RESTClient().Get().
-		AbsPath(resourcePath(group, version, resource, namespace)).
-		Do(ctx).
-		Raw()
+	req := ks.clientSet.Discovery().RESTClient().Get().
+		AbsPath(resourcePath(group, version, resource, namespace))
+	if fieldSelector != "" {
+		req = req.Param("fieldSelector", fieldSelector)
+	}
+
+	body, err := req.Do(ctx).Raw()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list %s: %w", resource, err)
 	}
@@ -372,6 +377,32 @@ func (ks *K8sSvc) Patch(ctx context.Context, group, version, resource, namespace
 		Error()
 	if err != nil {
 		return fmt.Errorf("failed to patch %s %s: %w", resource, name, err)
+	}
+
+	return nil
+}
+
+// Evict asks the API server to evict a pod, as kubectl drain does: unlike deleting, an eviction is refused
+// (429 Too Many Requests) while it would break a PodDisruptionBudget. Errors wrap the API error.
+func (ks *K8sSvc) Evict(ctx context.Context, namespace, pod string) error {
+
+	body, err := json.Marshal(map[string]interface{}{
+		"apiVersion": "policy/v1",
+		"kind":       "Eviction",
+		"metadata":   map[string]string{"name": pod, "namespace": namespace},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to encode eviction: %v", err)
+	}
+
+	err = ks.clientSet.Discovery().RESTClient().Post().
+		AbsPath(resourcePath("", "v1", "pods", namespace), pod, "eviction").
+		SetHeader("Content-Type", "application/json").
+		Body(body).
+		Do(ctx).
+		Error()
+	if err != nil {
+		return fmt.Errorf("failed to evict pod %s: %w", pod, err)
 	}
 
 	return nil

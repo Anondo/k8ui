@@ -23,8 +23,44 @@ type fakeActions struct {
 	replicas    int32
 	hpa         string
 	replicasErr error
-	changeErr   error    // for restarts and scaling
-	changes     []string // e.g. "restart Deployment web/api", "scale Deployment web/api to 5"
+	changeErr   error    // for restarts, scaling, cordoning and draining
+	changes     []string // e.g. "restart Deployment web/api", "scale Deployment web/api to 5", "cordon node-1"
+	cordoned    bool
+	cordonErr   error // reading whether a node is cordoned
+	plan        *domain.DrainPlan
+	planErr     error
+	blocked     []string // pods a PodDisruptionBudget protects during a drain
+}
+
+func (f *fakeActions) NodeCordoned(context.Context, string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cordoned, f.cordonErr
+}
+
+func (f *fakeActions) Cordon(_ context.Context, node string, on bool) error {
+	verb := "uncordon "
+	if on {
+		verb = "cordon "
+	}
+	return f.change(verb + node)
+}
+
+func (f *fakeActions) PlanDrain(context.Context, string) (*domain.DrainPlan, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.plan, f.planErr
+}
+
+func (f *fakeActions) Drain(_ context.Context, node string, pods []domain.DrainPod, progress func(int, int)) ([]string, error) {
+	if err := f.change(fmt.Sprintf("drain %s (%d pods)", node, len(pods))); err != nil {
+		return nil, err
+	}
+	progress(1, 2)
+	progress(2, 2)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.blocked, nil
 }
 
 func (f *fakeActions) RolloutRestart(_ context.Context, kind domain.Kind, namespace, name string) error {

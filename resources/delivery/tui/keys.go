@@ -13,7 +13,10 @@ const (
 	actionsMenuHelp = "  a              Actions menu: what you can do to the selected item\n"
 	deleteHelp      = "  d              Delete, after asking (some need the name typed)\n"
 	podActionsHelp  = actionsMenuHelp + deleteHelp
-	actionsHelp     = actionsMenuHelp +
+	nodeActionsHelp = "  a              Actions menu of the selected node\n" +
+		"  C              Cordon or uncordon the node\n" +
+		"  D              Drain it: cordon, then evict its pods (asks first)\n"
+	actionsHelp = actionsMenuHelp +
 		"  R              Rollout restart: Deployment, StatefulSet, DaemonSet\n" +
 		"  S              Scale a Deployment or StatefulSet\n" +
 		deleteHelp
@@ -36,29 +39,40 @@ const sortHelp = "" +
 	"                 AGE sorts newest first, READY not-ready first,\n" +
 	"                 RESTARTS most first\n"
 
-const (
-	mainKeys = "" +
+// mainKeys is the overview's Keys box; actions adds the a menu.
+func mainKeys(actions bool) string {
+
+	yaml := "  y         YAML\n"
+	if actions {
+		yaml = "  y / a     YAML / Actions\n"
+	}
+
+	return "" +
 		"  ↑/↓       Select & describe\n" +
 		"  Enter     Open node/namespace\n" +
-		"  y         YAML\n" +
+		yaml +
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
 		"  F / c     Forwards / Context\n" +
 		"  r / q     Refresh / Quit\n" +
 		"  [yellow]?         All keys[-]\n"
+}
 
-	mainHelp = "" +
+// mainHelp is the overview's ? help; actions adds the node actions.
+func mainHelp(actions bool) string {
+	return "" +
 		"[yellow]Nodes & Namespaces[-]\n" +
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  Enter          Open the node or namespace\n" +
 		"  y              YAML of the selected item\n" +
+		ifActions(actions, nodeActionsHelp) +
 		filterHelp +
 		sortHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
-)
+}
 
 // namespaceKeys is the namespace screen's Keys box; actions adds the a menu.
 func namespaceKeys(actions bool) string {

@@ -123,7 +123,7 @@ func (a *Actions) Replicas(ctx context.Context, kind domain.Kind, namespace, nam
 // failed lookup (no access, an old cluster) counts as none.
 func (a *Actions) hpaFor(ctx context.Context, kind domain.Kind, namespace, name string) string {
 
-	raw, err := a.k8sSvc.List(ctx, "autoscaling", "v2", "horizontalpodautoscalers", namespace)
+	raw, err := a.k8sSvc.List(ctx, "autoscaling", "v2", "horizontalpodautoscalers", namespace, "")
 	if err != nil {
 		return ""
 	}
@@ -166,6 +166,184 @@ func (a *Actions) Scale(ctx context.Context, kind domain.Kind, namespace, name s
 	return actionError("scale", kind, namespace, name, err)
 }
 
+// mirrorAnnotation marks the API's mirror of a static pod, which the kubelet runs from a file on the node.
+const mirrorAnnotation = "kubernetes.io/config.mirror"
+
+// NodeCordoned reads spec.unschedulable.
+func (a *Actions) NodeCordoned(ctx context.Context, node string) (bool, error) {
+
+	k := domain.KindNode
+	raw, err := a.k8sSvc.Get(ctx, k.Group, k.Version, k.Resource, "", node)
+	if err != nil {
+		return false, err
+	}
+
+	var obj struct {
+		Spec struct {
+			Unschedulable bool `json:"unschedulable"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return false, fmt.Errorf("failed to decode node %s: %v", node, err)
+	}
+
+	return obj.Spec.Unschedulable, nil
+}
+
+// Cordon sets spec.unschedulable, like kubectl cordon and uncordon (which removes the field).
+func (a *Actions) Cordon(ctx context.Context, node string, on bool) error {
+
+	patch := `{"spec":{"unschedulable":null}}`
+	verb := "uncordon"
+	if on {
+		patch, verb = `{"spec":{"unschedulable":true}}`, "cordon"
+	}
+
+	k := domain.KindNode
+	err := a.k8sSvc.Patch(ctx, k.Group, k.Version, k.Resource, "", node, "", []byte(patch))
+	return actionError(verb, k, "", node, err)
+}
+
+// PlanDrain lists the node's pods the way kubectl drain sorts them: DaemonSet pods and static pods stay
+// (their controllers would put them straight back), everything else is evicted. It also checks whether any
+// other node could take the pods.
+func (a *Actions) PlanDrain(ctx context.Context, node string) (*domain.DrainPlan, error) {
+
+	raw, err := a.k8sSvc.List(ctx, "", "v1", "pods", "", "spec.nodeName="+node)
+	if err != nil {
+		return nil, actionError("list", domain.KindPod, "", "", err)
+	}
+
+	var pods struct {
+		Items []struct {
+			Metadata metav1.ObjectMeta `json:"metadata"`
+			Spec     struct {
+				Volumes []struct {
+					EmptyDir *struct{} `json:"emptyDir"`
+				} `json:"volumes"`
+			} `json:"spec"`
+			Status struct {
+				Phase string `json:"phase"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &pods); err != nil {
+		return nil, fmt.Errorf("failed to decode the pods on %s: %v", node, err)
+	}
+
+	plan := &domain.DrainPlan{}
+	for _, p := range pods.Items {
+
+		dp := domain.DrainPod{Namespace: p.Metadata.Namespace, Name: p.Metadata.Name}
+		owner := metav1.GetControllerOfNoCopy(&p.Metadata)
+
+		switch {
+		case p.Metadata.Annotations[mirrorAnnotation] != "":
+			dp.Skip = "static"
+		case owner != nil && owner.Kind == "DaemonSet":
+			dp.Skip = "DaemonSet"
+		default:
+			finished := p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed"
+			dp.Unmanaged = owner == nil && !finished // a finished pod has nothing left to lose
+			for _, v := range p.Spec.Volumes {
+				dp.EmptyDir = dp.EmptyDir || v.EmptyDir != nil
+			}
+		}
+
+		plan.Pods = append(plan.Pods, dp)
+	}
+
+	others, err := a.schedulableNodes(ctx, node)
+	if err != nil {
+		return nil, err
+	}
+	plan.OnlyNode = others == 0
+
+	return plan, nil
+}
+
+// schedulableNodes counts the nodes other than node that are Ready and not cordoned.
+func (a *Actions) schedulableNodes(ctx context.Context, node string) (int, error) {
+
+	raw, err := a.k8sSvc.List(ctx, "", "v1", "nodes", "", "")
+	if err != nil {
+		return 0, actionError("list", domain.KindNode, "", "", err)
+	}
+
+	var nodes struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Spec struct {
+				Unschedulable bool `json:"unschedulable"`
+			} `json:"spec"`
+			Status struct {
+				Conditions []struct {
+					Type   string `json:"type"`
+					Status string `json:"status"`
+				} `json:"conditions"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &nodes); err != nil {
+		return 0, fmt.Errorf("failed to decode nodes: %v", err)
+	}
+
+	count := 0
+	for _, n := range nodes.Items {
+		if n.Metadata.Name == node || n.Spec.Unschedulable {
+			continue
+		}
+		for _, c := range n.Status.Conditions {
+			if c.Type == "Ready" && c.Status == "True" {
+				count++
+			}
+		}
+	}
+
+	return count, nil
+}
+
+// Drain cordons the node, then evicts the pods one by one. Evictions respect PodDisruptionBudgets: a pod
+// one protects is skipped and returned, rather than waited for. Pods already gone count as evicted. The
+// node stays cordoned whatever happens, so nothing new lands on it.
+func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod, progress func(evicted, total int)) ([]string, error) {
+
+	if err := a.Cordon(ctx, node, true); err != nil {
+		return nil, err
+	}
+
+	var evict []domain.DrainPod
+	for _, p := range pods {
+		if p.Skip == "" {
+			evict = append(evict, p)
+		}
+	}
+
+	var blocked []string
+	evicted := 0
+	for _, p := range evict {
+
+		err := a.k8sSvc.Evict(ctx, p.Namespace, p.Name)
+		switch {
+		case err == nil || apierrors.IsNotFound(err):
+			evicted++
+		case apierrors.IsTooManyRequests(err):
+			blocked = append(blocked, p.Namespace+"/"+p.Name)
+		default:
+			return blocked, fmt.Errorf("couldn't evict %s/%s: %v", p.Namespace, p.Name,
+				actionError("evict", domain.KindPod, p.Namespace, p.Name, err))
+		}
+
+		if progress != nil {
+			progress(evicted, len(evict))
+		}
+	}
+
+	return blocked, nil
+}
+
 // actionError rewords permission and not-found errors from an action; other errors pass through.
 func actionError(verb string, kind domain.Kind, namespace, name string, err error) error {
 
@@ -179,7 +357,7 @@ func actionError(verb string, kind domain.Kind, namespace, name string, err erro
 		return nil
 	case apierrors.IsForbidden(err):
 		return fmt.Errorf("not allowed: you can't %s %s %s", verb, strings.ToLower(kind.Title), where)
-	case apierrors.IsNotFound(err):
+	case apierrors.IsNotFound(err) && name != "":
 		return fmt.Errorf("%s/%s is already gone", strings.ToLower(kind.Kind), name)
 	}
 

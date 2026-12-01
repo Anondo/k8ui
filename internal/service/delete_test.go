@@ -68,12 +68,12 @@ func TestList(t *testing.T) {
 	svc, api := newTestSvc(t)
 	api.handle("/apis/autoscaling/v2/namespaces/web/horizontalpodautoscalers", `{"items":[]}`)
 
-	got, err := svc.List(context.Background(), "autoscaling", "v2", "horizontalpodautoscalers", "web")
+	got, err := svc.List(context.Background(), "autoscaling", "v2", "horizontalpodautoscalers", "web", "")
 	if err != nil || strings.TrimSpace(string(got)) != `{"items":[]}` {
 		t.Errorf("List() = %q, %v", got, err)
 	}
 
-	_, err = svc.List(context.Background(), "autoscaling", "v2", "horizontalpodautoscalers", "other")
+	_, err = svc.List(context.Background(), "autoscaling", "v2", "horizontalpodautoscalers", "other", "")
 	mustContain(t, err, "failed to list horizontalpodautoscalers")
 	if !apierrors.IsNotFound(err) {
 		t.Errorf("IsNotFound(%v) = false", err)
@@ -110,5 +110,60 @@ func TestPatch(t *testing.T) {
 	mustContain(t, err, "failed to patch deployments api")
 	if !apierrors.IsNotFound(err) || api.lastRequest("/apis/apps/v1/namespaces/web/deployments/api") == nil {
 		t.Errorf("want a not-found from the object's own path, got %v", err)
+	}
+}
+
+func TestListWithFieldSelector(t *testing.T) {
+
+	svc, api := newTestSvc(t)
+	api.handle("/api/v1/pods", `{"items":[]}`)
+
+	if _, err := svc.List(context.Background(), "", "v1", "pods", "", "spec.nodeName=node-1"); err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if got := api.lastRequest("/api/v1/pods").URL.Query().Get("fieldSelector"); got != "spec.nodeName=node-1" {
+		t.Errorf("fieldSelector = %q", got)
+	}
+}
+
+func TestEvict(t *testing.T) {
+
+	svc, api := newTestSvc(t)
+
+	var method string
+	var body struct {
+		APIVersion string `json:"apiVersion"`
+		Kind       string `json:"kind"`
+		Metadata   struct {
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"metadata"`
+	}
+	api.handle("/api/v1/namespaces/web/pods/api-0/eviction", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Success"}`))
+	}))
+
+	if err := svc.Evict(context.Background(), "web", "api-0"); err != nil {
+		t.Fatalf("Evict() error = %v", err)
+	}
+	if method != http.MethodPost || body.APIVersion != "policy/v1" || body.Kind != "Eviction" ||
+		body.Metadata.Name != "api-0" || body.Metadata.Namespace != "web" {
+		t.Errorf("request = %s %+v, want a POST of a policy/v1 Eviction for web/api-0", method, body)
+	}
+
+	// A PodDisruptionBudget refusing it comes back as 429, which the drain needs to recognise.
+	api.handle("/api/v1/namespaces/web/pods/guarded/eviction", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"TooManyRequests","code":429,"message":"Cannot evict pod as it would violate the pod's disruption budget."}`))
+	}))
+	err := svc.Evict(context.Background(), "web", "guarded")
+	mustContain(t, err, "failed to evict pod guarded")
+	if !apierrors.IsTooManyRequests(err) {
+		t.Errorf("IsTooManyRequests(%v) = false", err)
 	}
 }

@@ -28,7 +28,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 - **Shell:** open a shell in any container (bash, falling back to sh).
 - **Port-forwarding:** forward pods and services. Forwards keep running in the background while you navigate.
 - **Secrets and ConfigMaps:** view decoded values. Secrets stay masked until you reveal them, and you can copy a value without revealing it.
-- **Safe actions:** press `a` on a pod or other resource for what you can do to it: Rollout restart (`R`), Scale (`S`) or Delete (`d`). Every change asks first and shows the context and namespace it will hit. Restarts, scaling, and deleting a pod that a controller will replace need only a `y` or the new count; anything that can't be undone, such as other deletes or scaling to 0, needs the name typed. Scaling warns when an autoscaler manages the workload. Start with `--read-only` to turn actions off.
+- **Safe actions:** press `a` on a pod or other resource for what you can do to it: Rollout restart (`R`), Scale (`S`) or Delete (`d`). Every change asks first and shows the context and namespace it will hit. Restarts, scaling, and deleting a pod that a controller will replace need only a `y` or the new count; anything that can't be undone, such as other deletes or scaling to 0, needs the name typed. Scaling warns when an autoscaler manages the workload. On a node, press `a` to Cordon or Uncordon it (`C`) or Drain it (`D`): the drain dialog lists the pods it will evict and warns about pods that won't come back, `emptyDir` data that will be lost, and the only schedulable node. Evictions respect PodDisruptionBudgets, and progress shows in the title. Start with `--read-only` to turn actions off.
 - **YAML:** view any object as `kubectl get -o yaml` shows it, with Secret values masked.
 - **Context switching:** switch between kubeconfig contexts without restarting.
 - **Auto-refresh:** with a manual refresh on `r`.
@@ -83,13 +83,13 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `--context` | current context | Kubeconfig context to use |
 | `-n`, `--namespace` | the context's namespace | Namespace to use |
 | `--refresh` | `5s` | Auto-refresh interval (`0` turns it off) |
-| `--read-only` | off | Only look: no deleting, restarting or scaling |
+| `--read-only` | off | Only look: no deleting, restarting, scaling or node actions |
 
 ### Finding your way around
 
 1. The first screen lists **nodes** and **namespaces**. Use ↑/↓ to select and the description below follows. Press **Enter** to open one.
 2. In a namespace, pick a resource type on the left and press **Enter** to move to its items.
-3. On a pod, press **l** for logs, **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete.
+3. On a pod, press **l** for logs, **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
 4. Press **Esc** to go back.
 
 Every screen shows its main keys in the Keys box. Press **?** to see them all.

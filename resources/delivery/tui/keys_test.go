@@ -18,7 +18,7 @@ const keysBoxLines = 9
 func TestKeysBoxesFit(t *testing.T) {
 
 	for name, keys := range map[string]string{
-		"main": mainKeys, "namespace": namespaceKeys(true), "namespace read-only": namespaceKeys(false),
+		"main": mainKeys(true), "main read-only": mainKeys(false), "namespace": namespaceKeys(true), "namespace read-only": namespaceKeys(false),
 		"pod list": podListKeys(true), "pod list read-only": podListKeys(false),
 		"logs": logsKeys, "data": dataKeys, "yaml": yamlKeys, "forwards": forwardsKeys,
 	} {
@@ -32,7 +32,7 @@ func TestKeysBoxesFit(t *testing.T) {
 func TestHelpTextsFitThePopup(t *testing.T) {
 
 	for name, help := range map[string]string{
-		"main": mainHelp, "namespace": namespaceHelp(true), "pod list": podListHelp(true), "node": nodeHelp(true),
+		"main": mainHelp(true), "namespace": namespaceHelp(true), "pod list": podListHelp(true), "node": nodeHelp(true),
 		"logs": logsHelp, "data": dataHelp, "yaml": yamlHelp, "forwards": forwardsHelp,
 	} {
 		for _, line := range strings.Split(colourTag.ReplaceAllString(help, ""), "\n") {

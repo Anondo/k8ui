@@ -15,7 +15,8 @@ type fakeK8s struct {
 	describe           func(ctx context.Context, group, kind, namespace, name string) (string, error)
 	get                func(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	delete             func(ctx context.Context, group, version, resource, namespace, name string) error
-	list               func(ctx context.Context, group, version, resource, namespace string) ([]byte, error)
+	list               func(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error)
+	evict              func(ctx context.Context, namespace, pod string) error
 	patch              func(ctx context.Context, group, version, resource, namespace, name, subresource string, patch []byte) error
 	nodeStats          func(ctx context.Context, name string) (*service.NodeStats, error)
 	podContainers      func(ctx context.Context, namespace, pod string) ([]service.ContainerData, error)
@@ -46,8 +47,12 @@ func (f *fakeK8s) Delete(ctx context.Context, group, version, resource, namespac
 	return f.delete(ctx, group, version, resource, namespace, name)
 }
 
-func (f *fakeK8s) List(ctx context.Context, group, version, resource, namespace string) ([]byte, error) {
-	return f.list(ctx, group, version, resource, namespace)
+func (f *fakeK8s) List(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error) {
+	return f.list(ctx, group, version, resource, namespace, fieldSelector)
+}
+
+func (f *fakeK8s) Evict(ctx context.Context, namespace, pod string) error {
+	return f.evict(ctx, namespace, pod)
 }
 
 func (f *fakeK8s) Patch(ctx context.Context, group, version, resource, namespace, name, subresource string, patch []byte) error {

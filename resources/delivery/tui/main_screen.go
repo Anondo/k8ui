@@ -39,6 +39,10 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 
 	refresh(false)
 
+	// a opens the node actions (cordon, drain); namespaces have none.
+	bindActions(n, d, nodes, func() domain.Kind { return domain.KindNode }, func() { refresh(false) })
+	bindActions(n, d, nss, func() domain.Kind { return domain.KindNamespace }, func() { refresh(false) })
+
 	tables := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(nodes.Layout(), 0, 3, true).
 		AddItem(nss.Layout(), 0, 2, false)
@@ -50,8 +54,8 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 	return &nav.Screen{
 		View:    view,
 		Focus:   []tview.Primitive{nodes.View(), nss.View(), desc.View()},
-		Keys:    mainKeys,
-		Help:    mainHelp,
+		Keys:    mainKeys(d.Actions != nil),
+		Help:    mainHelp(d.Actions != nil),
 		Refresh: refresh,
 		OnEsc:   func() bool { return clearFocusedFilter(nodes, nss) },
 	}

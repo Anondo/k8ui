@@ -155,7 +155,7 @@ func TestReplicas(t *testing.T) {
 		get: func(context.Context, string, string, string, string, string) ([]byte, error) {
 			return []byte(object), getErr
 		},
-		list: func(_ context.Context, group, version, resource, namespace string) ([]byte, error) {
+		list: func(_ context.Context, group, version, resource, namespace, _ string) ([]byte, error) {
 			if group+"/"+version+"/"+resource+" "+namespace != "autoscaling/v2/horizontalpodautoscalers web" {
 				t.Errorf("listed %s/%s/%s in %q", group, version, resource, namespace)
 			}

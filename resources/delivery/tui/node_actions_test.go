@@ -1,0 +1,198 @@
+package tui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Anondo/k8ui/domain"
+	"github.com/gdamore/tcell/v2"
+)
+
+// nodeActionsHarness opens the overview with actions on, the Nodes panel focused on node-1.
+func nodeActionsHarness(t *testing.T, act *fakeActions) (*harness, *fakeResources) {
+
+	t.Helper()
+
+	deps, res, _, _, _ := testDeps()
+	deps.Actions, deps.Context = act, "prod-cluster"
+	res.set("nodes", nodesTable(), nil)
+	res.set("namespaces", namespacesTable(), nil)
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+	h.waitFor("node-1", "y / a     YAML / Actions")
+
+	return h, res
+}
+
+// testPlan has every kind of pod a drain meets.
+func testPlan() *domain.DrainPlan {
+	return &domain.DrainPlan{Pods: []domain.DrainPod{
+		{Namespace: "web", Name: "api-0"},
+		{Namespace: "web", Name: "cache-0", EmptyDir: true},
+		{Namespace: "default", Name: "debug", Unmanaged: true},
+		{Namespace: "kube-system", Name: "kube-proxy-x", Skip: "DaemonSet"},
+		{Namespace: "kube-system", Name: "etcd-node-1", Skip: "static"},
+	}}
+}
+
+func TestNodeActionMenu(t *testing.T) {
+
+	h, _ := nodeActionsHarness(t, &fakeActions{})
+
+	h.rune('a')
+	s := h.waitFor("Actions: node/node-1", "(C) Cordon / Uncordon…", "(D) Drain…")
+	if strings.Contains(s, "Delete") {
+		t.Errorf("nodes can't be deleted, but the menu offers it:\n%s", s)
+	}
+	h.key(tcell.KeyEsc)
+	h.waitGone("Actions: node/node-1")
+
+	// Namespaces have no actions in this version.
+	h.key(tcell.KeyTab)
+	h.rune('a')
+	h.waitFor("no actions for namespace/web")
+}
+
+func TestCordonAndUncordon(t *testing.T) {
+
+	act := &fakeActions{}
+	h, res := nodeActionsHarness(t, act)
+	_, before := res.lastQuery("nodes")
+
+	// A schedulable node is offered Cordon; running pods stay, so y is enough.
+	h.rune('C')
+	s := h.waitFor("Cordon node/node-1?", "Context    prod-cluster", "running pods stay.", "y confirms")
+	if strings.Contains(s, "Namespace  ") { // the dialog's line, not the Namespaces panel
+		t.Errorf("a node has no namespace, but the dialog shows one:\n%s", s)
+	}
+	h.rune('y')
+	h.waitFor("✓ cordoned node/node-1")
+	h.eventually("nodes reloaded", func() bool { _, n := res.lastQuery("nodes"); return n > before })
+
+	// A cordoned node is offered Uncordon.
+	act.mu.Lock()
+	act.cordoned = true
+	act.mu.Unlock()
+	h.rune('C')
+	h.waitFor("Uncordon node/node-1?", "New pods can be scheduled on it again.")
+	h.rune('y')
+	h.waitFor("✓ uncordoned node/node-1")
+
+	if got := act.made(); len(got) != 2 || got[0] != "cordon node-1" || got[1] != "uncordon node-1" {
+		t.Errorf("changes = %v, want cordon then uncordon", got)
+	}
+
+	// If the state can't be read, nothing is offered.
+	act.mu.Lock()
+	act.cordonErr = errors.New("connection refused")
+	act.mu.Unlock()
+	h.rune('C')
+	h.waitFor("✗ connection refused")
+}
+
+func TestDrain(t *testing.T) {
+
+	act := &fakeActions{plan: testPlan()}
+	h, _ := nodeActionsHarness(t, act)
+
+	// The dialog shows what goes, what stays and what's lost, and needs the name.
+	h.rune('D')
+	h.waitFor("Drain node/node-1?",
+		"Cordons it, then evicts 3 pods (PDBs are respected):",
+		"web/api-0, web/cache-0, default/debug",
+		"Stays: 1 DaemonSet pod, 1 static pod.",
+		"No controller, so they won't come back: default/debug",
+		"Their emptyDir data is lost: web/cache-0",
+		"Type node-1 to confirm:")
+	if s := h.text(); strings.Contains(s, "only schedulable node") {
+		t.Errorf("other nodes can take the pods, but the dialog says otherwise:\n%s", s)
+	}
+
+	h.typing("node-1")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✓ drained node-1")
+	if got := act.made(); len(got) != 1 || got[0] != "drain node-1 (5 pods)" {
+		t.Errorf("changes = %v, want the drain with the planned pods", got)
+	}
+}
+
+func TestDrainBlockedByABudget(t *testing.T) {
+
+	act := &fakeActions{plan: testPlan(), blocked: []string{"web/api-0"}}
+	h, _ := nodeActionsHarness(t, act)
+
+	h.rune('D')
+	h.waitFor("Type node-1 to confirm:")
+	h.typing("node-1")
+	h.key(tcell.KeyEnter)
+	h.waitFor("node-1 is cordoned, but a PodDisruptionBudget kept 1 pod from being evicted: web/api-0")
+}
+
+func TestDrainFailures(t *testing.T) {
+
+	// The plan can't be made: nothing is asked.
+	act := &fakeActions{planErr: errors.New("not allowed: you can't list pods in this cluster")}
+	h, _ := nodeActionsHarness(t, act)
+	h.rune('D')
+	h.waitFor("✗ not allowed: you can't list pods in this cluster")
+
+	// The drain itself fails.
+	act.mu.Lock()
+	act.plan, act.planErr, act.changeErr = testPlan(), nil, errors.New("not allowed: you can't cordon nodes in this cluster")
+	act.mu.Unlock()
+	h.rune('D')
+	h.waitFor("Type node-1 to confirm:")
+	h.typing("node-1")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✗ drain of node-1 stopped: not allowed: you can't cordon nodes in this cluster")
+}
+
+func TestDrainDetails(t *testing.T) {
+
+	text := func(plan *domain.DrainPlan) string {
+		return colourTag.ReplaceAllString(strings.Join(drainDetails(plan), "\n"), "")
+	}
+
+	// The only schedulable node: evicted pods have nowhere to go.
+	plan := &domain.DrainPlan{Pods: []domain.DrainPod{{Namespace: "web", Name: "api-0"}}, OnlyNode: true}
+	if got := text(plan); !strings.Contains(got, "This is the only schedulable node: evicted pods will have nowhere to go.") {
+		t.Errorf("single node: %q", got)
+	}
+
+	// Nothing to evict: it's only cordoned, and there's no reason to warn.
+	plan = &domain.DrainPlan{Pods: []domain.DrainPod{{Namespace: "kube-system", Name: "proxy", Skip: "DaemonSet"}}, OnlyNode: true}
+	if got, want := text(plan), "No pods to evict: it's only cordoned.\nStays: 1 DaemonSet pod."; got != want {
+		t.Errorf("nothing to evict:\n got %q\nwant %q", got, want)
+	}
+
+	// Long lists are cut short.
+	plan = &domain.DrainPlan{}
+	for _, n := range []string{"a", "b", "c", "d", "e", "f"} {
+		plan.Pods = append(plan.Pods, domain.DrainPod{Namespace: "web", Name: n})
+	}
+	if got := text(plan); !strings.Contains(got, "evicts 6 pods") || !strings.Contains(got, "web/a, web/b, web/c, web/d, and 2 more") {
+		t.Errorf("long list: %q", got)
+	}
+}
+
+func TestReadOnlyHasNoNodeActions(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps() // no Actions: --read-only
+	res.set("nodes", nodesTable(), nil)
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+	if s := h.waitFor("node-1", "y         YAML"); strings.Contains(s, "Actions") {
+		t.Errorf("read-only Keys box mentions actions:\n%s", s)
+	}
+
+	for _, r := range "aCD" {
+		h.rune(r)
+	}
+	h.settle()
+	if s := h.text(); strings.Contains(s, "Actions:") || strings.Contains(s, "node/node-1?") {
+		t.Errorf("a node action ran in read-only mode:\n%s", s)
+	}
+}
