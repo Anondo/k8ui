@@ -49,6 +49,10 @@ var quietKlog sync.Once
 var newApp = tview.NewApplication
 
 func init() {
+	// k8ui --version (or -v) prints e.g. "k8ui v0.1.0 (commit 1a2b3c4, built 2026-12-01)".
+	rootCMD.Version = versionString()
+	rootCMD.SetVersionTemplate("k8ui {{.Version}}\n")
+
 	f := rootCMD.PersistentFlags()
 	f.DurationVar(&refreshInterval, "refresh", 5*time.Second, "how often to poll what can't be watched live, like node usage, e.g. 2s or 1m (0 disables)")
 	f.StringVar(&k8sOpts.Kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")

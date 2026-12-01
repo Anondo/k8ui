@@ -1,0 +1,102 @@
+# GoReleaser builds and publishes a release when a v* tag is pushed (see .github/workflows/release.yml).
+# Try it locally without publishing: goreleaser release --snapshot --clean
+version: 2
+
+project_name: k8ui
+
+builds:
+  - id: k8ui
+    main: .
+    binary: k8ui
+    env:
+      - CGO_ENABLED=0 # static binaries: no C libraries needed on the target machine
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      # What k8ui --version prints.
+      - -X github.com/Anondo/k8ui/internal/cmd.version={{ .Version }}
+      - -X github.com/Anondo/k8ui/internal/cmd.commit={{ .ShortCommit }}
+      - -X github.com/Anondo/k8ui/internal/cmd.date={{ .Date }}
+    mod_timestamp: "{{ .CommitTimestamp }}" # reproducible builds
+
+archives:
+  - id: k8ui
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+# .deb and .rpm packages, attached to the release.
+nfpms:
+  - id: packages
+    package_name: k8ui
+    file_name_template: "{{ .ConventionalFileName }}"
+    vendor: Anondo
+    homepage: https://github.com/Anondo/k8ui
+    maintainer: Anondo <Anondo@users.noreply.github.com>
+    description: A friendly terminal dashboard for your Kubernetes clusters.
+    license: MIT
+    formats: [deb, rpm]
+    bindir: /usr/bin
+
+# Homebrew (macOS and Linux): brew install anondo/tap/k8ui
+homebrew_casks:
+  - name: k8ui
+    repository:
+      owner: Anondo
+      name: homebrew-tap
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/Anondo/k8ui
+    description: A friendly terminal dashboard for your Kubernetes clusters
+    license: MIT
+    binaries: [k8ui]
+    commit_msg_template: "k8ui {{ .Tag }}"
+    hooks:
+      post:
+        # The binary isn't signed by Apple: without this, macOS refuses to run it.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/k8ui"]
+          end
+
+# Scoop (Windows): scoop bucket add anondo https://github.com/Anondo/scoop-bucket && scoop install k8ui
+scoops:
+  - name: k8ui
+    repository:
+      owner: Anondo
+      name: scoop-bucket
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/Anondo/k8ui
+    description: A friendly terminal dashboard for your Kubernetes clusters.
+    license: MIT
+    commit_msg_template: "k8ui {{ .Tag }}"
+
+release:
+  prerelease: auto # tags like v0.2.0-rc.1 are marked as pre-releases
+
+# The release notes, from the conventional commits since the previous tag.
+changelog:
+  use: git
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))??!?:.+$'
+      order: 0
+    - title: Fixes
+      regexp: '^.*?fix(\(.+\))??!?:.+$'
+      order: 1
+    - title: Other changes
+      order: 999
+  filters:
+    exclude:
+      - '^docs'
+      - '^test'
+      - '^chore'
+      - '^ci'

@@ -39,7 +39,47 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 
 ## How to install
 
-### With Go
+Every [release](https://github.com/Anondo/k8ui/releases/latest) has ready-made binaries for macOS, Linux and Windows, on Intel/AMD and ARM. Check the install with `k8ui --version`.
+
+### macOS
+
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install anondo/tap/k8ui
+```
+
+Or download `k8ui_<version>_darwin_arm64.tar.gz` (Apple silicon) or `…_darwin_amd64.tar.gz` (Intel) from the latest release, unpack it, and move `k8ui` somewhere on your `PATH`.
+
+### Linux
+
+With [Homebrew](https://brew.sh/) on Linux:
+
+```sh
+brew install anondo/tap/k8ui
+```
+
+Or with your package manager, using the `.deb` or `.rpm` from the [latest release](https://github.com/Anondo/k8ui/releases/latest) (`amd64`/`x86_64` or `arm64`/`aarch64`):
+
+```sh
+sudo apt install ./k8ui_<version>_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./k8ui-<version>-1.x86_64.rpm   # Fedora, RHEL
+```
+
+Or download `k8ui_<version>_linux_amd64.tar.gz` (or `…_arm64`), unpack it, and move `k8ui` somewhere on your `PATH`.
+
+### Windows
+
+With [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add anondo https://github.com/Anondo/scoop-bucket
+scoop install k8ui
+```
+
+Or download `k8ui_<version>_windows_amd64.zip` (or `…_arm64`) from the latest release, unzip it, and put `k8ui.exe` in a folder on your `PATH`. Run it in Windows Terminal for the best results.
+
+### With Go (any OS)
 
 Requires Go 1.24 or newer:
 
@@ -88,6 +128,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `-n`, `--namespace` | the context's namespace | Namespace to use |
 | `--refresh` | `5s` | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch (`0`: only on `r`) |
 | `--read-only` | off | Only look: no editing, deleting, restarting, scaling or node actions |
+| `-v`, `--version` | | Print the version and exit |
 
 ### Finding your way around
 
@@ -116,7 +157,7 @@ Contributions are welcome, from bug reports to new features.
 
 ### Reporting bugs and asking for features
 
-- **Bugs:** open an issue with the steps to reproduce, what you expected, and what happened instead. Include the k8ui version (or commit), your Kubernetes version, your OS and your terminal. A screenshot helps for anything visual.
+- **Bugs:** open an issue with the steps to reproduce, what you expected, and what happened instead. Include the output of `k8ui --version`, your Kubernetes version, your OS and your terminal. A screenshot helps for anything visual.
 - **Features and larger changes:** please open an issue to discuss them before writing code. k8ui deliberately aims to be the friendly, safe-by-default option rather than matching every feature of other tools, so it's worth agreeing on the approach first.
 
 ### Development setup
@@ -139,6 +180,10 @@ Contributions are welcome, from bug reports to new features.
 - For UI changes, keep the Keys box and the `?` help in sync with the new keys, and add a screenshot or short GIF to the PR.
 - Anything that changes cluster state (deleting, scaling, restarting and so on) must ask for confirmation first.
 - If the change affects what the demo shows, regenerate it with `./demo/record.sh` (needs Docker, `kind` and `vhs`).
+
+### Releasing (maintainers)
+
+Push a version tag from `main`, e.g. `git tag v0.2.0 && git push origin v0.2.0`. The [release workflow](.github/workflows/release.yml) checks the tag is on `main`, runs the tests, and has [GoReleaser](https://goreleaser.com) build the binaries and packages, write the changelog from the commit messages, publish the GitHub Release, and update the Homebrew tap and the Scoop bucket. To try the build locally without publishing anything: `goreleaser release --snapshot --clean`.
 
 By contributing, you agree that your contributions are licensed under the project's [MIT License](LICENSE).
 
