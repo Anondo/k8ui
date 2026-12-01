@@ -85,6 +85,8 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 
 	refresh(false)
 
+	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, func() { refresh(false) })
+
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(usage, 7, 0, false).
 		AddItem(pods.Layout(), 0, 3, true).
@@ -94,8 +96,8 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 		Name:    node,
 		View:    view,
 		Focus:   []tview.Primitive{pods.View(), desc.View()},
-		Keys:    podListKeys,
-		Help:    nodeHelp,
+		Keys:    podListKeys(d.Actions != nil),
+		Help:    nodeHelp(d.Actions != nil),
 		Refresh: refresh,
 		OnEsc:   func() bool { return clearFocusedFilter(pods) },
 		OnClose: func() {

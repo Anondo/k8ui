@@ -70,6 +70,7 @@ type K8sService interface {
 	Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error)
 	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
 	Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
+	Delete(ctx context.Context, group, version, resource, namespace, name string) error
 	NodeStats(ctx context.Context, name string) (*NodeStats, error)
 	PodContainers(ctx context.Context, namespace, pod string) ([]ContainerData, error)
 	StreamLogs(ctx context.Context, namespace, pod string, opts LogOptions) (io.ReadCloser, error)
@@ -341,6 +342,29 @@ func (ks *K8sSvc) Get(ctx context.Context, group, version, resource, namespace, 
 	}
 
 	return body, nil
+}
+
+// Delete deletes one object like kubectl delete: dependents (a Deployment's ReplicaSets and pods, a Job's
+// pods) are garbage-collected in the background. Errors wrap the API error, so apierrors.IsForbidden etc. work.
+func (ks *K8sSvc) Delete(ctx context.Context, group, version, resource, namespace, name string) error {
+
+	policy := metav1.DeletePropagationBackground
+	body, err := json.Marshal(metav1.DeleteOptions{PropagationPolicy: &policy})
+	if err != nil {
+		return fmt.Errorf("failed to encode delete options: %v", err)
+	}
+
+	err = ks.clientSet.Discovery().RESTClient().Delete().
+		AbsPath(resourcePath(group, version, resource, namespace), name).
+		SetHeader("Content-Type", "application/json").
+		Body(body).
+		Do(ctx).
+		Error()
+	if err != nil {
+		return fmt.Errorf("failed to delete %s %s: %w", resource, name, err)
+	}
+
+	return nil
 }
 
 // resourcePath builds the REST path for a resource list.

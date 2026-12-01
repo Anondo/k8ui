@@ -8,6 +8,19 @@ const filterHelp = "" +
 	"  /              Filter the list: any column, any case\n" +
 	"                 Enter keeps it · Esc clears it (Esc again goes back)\n"
 
+// actionsHelp describes the action keys of resource tables; --read-only leaves them out.
+const actionsHelp = "" +
+	"  a              Actions menu: what you can do to the selected item\n" +
+	"  d              Delete, after asking (some need the name typed)\n"
+
+// ifActions returns text when actions are enabled (not --read-only).
+func ifActions(actions bool, text string) string {
+	if actions {
+		return text
+	}
+	return ""
+}
+
 // sortHelp describes column sorting of resource tables.
 const sortHelp = "" +
 	"  o              Sort by the next column (letter o, for order;\n" +
@@ -41,19 +54,29 @@ const (
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
 )
 
-const (
-	namespaceKeys = "" +
+// namespaceKeys is the namespace screen's Keys box; actions adds the a menu.
+func namespaceKeys(actions bool) string {
+
+	yaml := "  y         YAML\n"
+	if actions {
+		yaml = "  y / a     YAML / Actions\n"
+	}
+
+	return "" +
 		"  ↑/↓ Enter Select / open\n" +
 		"  l / s     Logs / Shell\n" +
 		"  f / x     Port-forward / Values\n" +
-		"  y         YAML\n" +
+		yaml +
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
 		"  Esc / r   Back / Refresh\n" +
 		"  [yellow]?         All keys[-]\n"
+}
 
-	namespaceHelp = "" +
+// namespaceHelp is the namespace screen's ? help; actions adds the action keys.
+func namespaceHelp(actions bool) string {
+	return "" +
 		"[yellow]Resources (left)[-]\n" +
 		"  ↑/↓            Pick a resource type (counts refresh live)\n" +
 		"  Enter          Go to its items\n" +
@@ -67,45 +90,55 @@ const (
 		"  f              Port-forward a pod or service\n" +
 		"  x              Values of a Secret (masked) or ConfigMap\n" +
 		"  y              YAML of the selected item\n" +
+		ifActions(actions, actionsHelp) +
 		filterHelp +
 		sortHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
-)
+}
 
-const (
-	podListKeys = "" +
+// podListKeys is the Keys box of pod lists (a node's or a workload's pods); actions adds the a menu.
+func podListKeys(actions bool) string {
+	return "" +
 		"  ↑/↓       Select & describe\n" +
 		"  l / s     Logs / Shell\n" +
 		"  f / y     Port-forward / YAML\n" +
+		ifActions(actions, "  a         Actions\n") +
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
 		"  Esc / r   Back / Refresh\n" +
 		"  [yellow]?         All keys[-]\n"
+}
 
-	nodeHelp = "" +
+// nodeHelp is the node screen's ? help.
+func nodeHelp(actions bool) string {
+	return "" +
 		"[yellow]Usage (top)[-]\n" +
 		"  CPU and memory: live use (metrics-server), requests and limits\n" +
 		"  against allocatable; disk from the kubelet. Bars turn yellow\n" +
 		"  at 70% and red at 90%.\n" +
 		"\n" +
-		podListHelp
+		podListHelp(actions)
+}
 
-	podListHelp = "" +
+// podListHelp is the ? help of pod lists.
+func podListHelp(actions bool) string {
+	return "" +
 		"[yellow]Pods[-]\n" +
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  l              Logs\n" +
 		"  s              Shell\n" +
 		"  f              Port-forward\n" +
 		"  y              YAML\n" +
+		ifActions(actions, actionsHelp) +
 		filterHelp +
 		sortHelp +
 		"\n" +
 		"[yellow]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
-)
+}
 
 const (
 	logsKeys = "" +

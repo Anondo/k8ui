@@ -74,6 +74,8 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 
 	refresh(false)
 
+	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, func() { refresh(false) })
+
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(pods.Layout(), 0, 3, true).
 		AddItem(desc.View(), 0, 2, false)
@@ -83,8 +85,8 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 		Namespace: namespace,
 		View:      view,
 		Focus:     []tview.Primitive{pods.View(), desc.View()},
-		Keys:      podListKeys,
-		Help:      podListHelp,
+		Keys:      podListKeys(d.Actions != nil),
+		Help:      podListHelp(d.Actions != nil),
 		Refresh:   refresh,
 		OnEsc:     func() bool { return clearFocusedFilter(pods) },
 		OnClose: func() {

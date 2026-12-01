@@ -38,6 +38,9 @@ var k8sOpts service.Options
 // refreshInterval is how often the visible screen auto-refreshes (0 disables).
 var refreshInterval time.Duration
 
+// readOnly hides every action that changes the cluster (delete, restart, scale, node actions).
+var readOnly bool
+
 // newApp creates the application for each run; tests replace it to run on a simulated screen.
 var newApp = tview.NewApplication
 
@@ -47,6 +50,7 @@ func init() {
 	f.StringVar(&k8sOpts.Kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")
 	f.StringVar(&k8sOpts.Context, "context", "", "kubeconfig context to use (default: current-context)")
 	f.StringVarP(&k8sOpts.Namespace, "namespace", "n", "", "namespace to use (default: the context's namespace)")
+	f.BoolVar(&readOnly, "read-only", false, "only look: no deleting, restarting, scaling or node actions")
 }
 
 func k8ui(cmd *cobra.Command, args []string) error {
@@ -107,6 +111,11 @@ func runApp(opts service.Options, notice string) (string, error) {
 		return "", err
 	}
 
+	clusterInfo, err := clusterUsecase.Info()
+	if err != nil {
+		return "", err
+	}
+
 	app := newApp()
 	navigator := nav.New(app, clusterInfoBox, refreshInterval)
 	defer navigator.Close()
@@ -136,6 +145,10 @@ func runApp(opts service.Options, notice string) (string, error) {
 		Data:      dataUsecase,
 		Forwards:  forwardUsecase,
 		Shell:     shellUsecase,
+		Context:   clusterInfo.CurrentContext,
+	}
+	if !readOnly {
+		deps.Actions = rusecase.NewActions(k8sService)
 	}
 
 	// Forward changes update the title badge and show notices, whatever screen is open.

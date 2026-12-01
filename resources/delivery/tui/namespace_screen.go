@@ -177,6 +177,9 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 
 	refresh(false)
 
+	// a opens the actions menu for the selected item; d deletes it (both ask first).
+	bindActions(n, d, items, func() domain.Kind { return domain.NamespacedKinds[current] }, func() { refresh(false) })
+
 	content := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(kinds, 22, 0, true).
 		AddItem(items.Layout(), 0, 1, false)
@@ -190,8 +193,8 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		Namespace: namespace,
 		View:      view,
 		Focus:     []tview.Primitive{kinds, items.View(), desc.View()},
-		Keys:      namespaceKeys,
-		Help:      namespaceHelp,
+		Keys:      namespaceKeys(d.Actions != nil),
+		Help:      namespaceHelp(d.Actions != nil),
 		Refresh:   refresh,
 		OnEsc:     func() bool { return clearFocusedFilter(items) },
 		OnClose: func() {

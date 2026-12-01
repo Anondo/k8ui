@@ -14,6 +14,7 @@ type fakeK8s struct {
 	table              func(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*service.TableData, error)
 	describe           func(ctx context.Context, group, kind, namespace, name string) (string, error)
 	get                func(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
+	delete             func(ctx context.Context, group, version, resource, namespace, name string) error
 	nodeStats          func(ctx context.Context, name string) (*service.NodeStats, error)
 	podContainers      func(ctx context.Context, namespace, pod string) ([]service.ContainerData, error)
 	streamLogs         func(ctx context.Context, namespace, pod string, opts service.LogOptions) (io.ReadCloser, error)
@@ -37,6 +38,10 @@ func (f *fakeK8s) Describe(ctx context.Context, group, kind, namespace, name str
 
 func (f *fakeK8s) Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error) {
 	return f.get(ctx, group, version, resource, namespace, name)
+}
+
+func (f *fakeK8s) Delete(ctx context.Context, group, version, resource, namespace, name string) error {
+	return f.delete(ctx, group, version, resource, namespace, name)
 }
 
 func (f *fakeK8s) NodeStats(ctx context.Context, name string) (*service.NodeStats, error) {

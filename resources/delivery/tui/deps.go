@@ -10,4 +10,6 @@ type Deps struct {
 	Data      domain.DataUsecase
 	Forwards  domain.ForwardUsecase
 	Shell     domain.ShellUsecase
+	Actions   domain.ActionsUsecase // nil with --read-only: no action menu or action keys
+	Context   string                // kubeconfig context in use, shown in confirmation dialogs
 }

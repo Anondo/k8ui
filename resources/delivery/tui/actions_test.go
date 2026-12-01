@@ -1,0 +1,288 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Anondo/k8ui/domain"
+	"github.com/gdamore/tcell/v2"
+)
+
+// fakeActions records deletes; the owner it reports for pods is set per test.
+type fakeActions struct {
+	mu        sync.Mutex
+	ownerKind string
+	owner     string
+	ownerErr  error
+	deleteErr error
+	deleted   []string // "kind namespace/name"
+}
+
+func (f *fakeActions) PodController(context.Context, string, string) (string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ownerKind, f.owner, f.ownerErr
+}
+
+func (f *fakeActions) Delete(_ context.Context, kind domain.Kind, namespace, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	f.deleted = append(f.deleted, kind.Kind+" "+namespace+"/"+name)
+	return nil
+}
+
+func (f *fakeActions) deletes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.deleted...)
+}
+
+// actionsHarness opens the namespace screen of "web" with actions enabled, on the Pods items.
+func actionsHarness(t *testing.T, act *fakeActions) (*harness, *fakeResources) {
+
+	t.Helper()
+
+	deps, res, _, _, _ := testDeps()
+	deps.Actions, deps.Context = act, "prod-cluster"
+	res.set("pods", podTable("web-0", "web-1"), nil)
+	res.set("deployments", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
+		{Namespace: "web", Name: "api", Cells: []string{"api", "2/2"}},
+	}}, nil)
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor("web-1", "y / a     YAML / Actions")
+	h.key(tcell.KeyEnter) // into the items
+
+	return h, res
+}
+
+func TestActionMenu(t *testing.T) {
+
+	act := &fakeActions{ownerKind: "ReplicaSet", owner: "web-7d4f"}
+	h, _ := actionsHarness(t, act)
+
+	// a lists what can be done to the selected pod; Esc closes it without doing anything.
+	h.rune('a')
+	h.waitFor("Actions: pod/web-0", "(d) Delete…")
+	h.key(tcell.KeyEsc)
+	h.waitGone("Actions: pod/web-0")
+	h.waitTop("web") // Esc closed the menu, not the screen
+
+	// Its key picks an action, which asks first.
+	h.rune('a')
+	h.waitFor("(d) Delete…")
+	h.rune('d')
+	h.waitFor("Delete pod/web-0?", "Managed by ReplicaSet web-7d4f")
+	h.key(tcell.KeyEsc)
+	h.waitGone("Delete pod/web-0?")
+
+	// Clicking a menu entry works too.
+	h.rune('a')
+	h.clickOnce(h.locate("Delete…"))
+	h.waitFor("Delete pod/web-0?")
+	h.key(tcell.KeyEsc)
+
+	if got := act.deletes(); len(got) != 0 {
+		t.Errorf("nothing was confirmed, but deleted %v", got)
+	}
+}
+
+func TestDeleteManagedPod(t *testing.T) {
+
+	act := &fakeActions{ownerKind: "ReplicaSet", owner: "web-7d4f"}
+	h, res := actionsHarness(t, act)
+	_, before := res.lastQuery("pods")
+
+	// d asks, showing the cluster and namespace and that the pod will be replaced.
+	h.key(tcell.KeyDown)
+	h.rune('d')
+	screen := h.waitFor("Delete pod/web-1?", "Context    prod-cluster", "Namespace  web",
+		"Managed by ReplicaSet web-7d4f: a new pod will replace it.", "y confirms")
+	if strings.Contains(screen, "Type web-1") {
+		t.Errorf("a managed pod shouldn't need its name typed:\n%s", screen)
+	}
+
+	// The dialog starts on Cancel: Enter backs out.
+	h.key(tcell.KeyEnter)
+	h.waitGone("Delete pod/web-1?")
+	h.settle()
+	if got := act.deletes(); len(got) != 0 {
+		t.Fatalf("Enter on the default button deleted %v", got)
+	}
+
+	// y confirms: the pod is deleted, reported, and the list reloaded.
+	h.rune('d')
+	h.waitFor("Delete pod/web-1?")
+	h.rune('y')
+	h.waitFor("✓ deleted pod/web-1")
+	if got := act.deletes(); len(got) != 1 || got[0] != "Pod web/web-1" {
+		t.Errorf("deleted %v, want [Pod web/web-1]", got)
+	}
+	h.eventually("pods reloaded", func() bool { _, n := res.lastQuery("pods"); return n > before })
+}
+
+func TestDeleteNeedsTheNameTyped(t *testing.T) {
+
+	act := &fakeActions{}
+	h, _ := actionsHarness(t, act)
+
+	// A Deployment takes its pods with it: the name must be typed.
+	h.key(tcell.KeyBacktab)
+	h.key(tcell.KeyDown) // Deployments
+	h.waitFor("api")
+	h.key(tcell.KeyTab)
+	h.rune('d')
+	h.waitFor("Delete deployment/api?", "Its ReplicaSets and pods are deleted too.", "This can't be undone.", "Type api to confirm:")
+
+	// y is just typing here, and a wrong name doesn't confirm.
+	h.typing("y")
+	h.key(tcell.KeyEnter)
+	h.settle()
+	if got := act.deletes(); len(got) != 0 {
+		t.Fatalf("deleted %v before the name was typed", got)
+	}
+
+	// The right name and Enter deletes it.
+	h.key(tcell.KeyEsc)
+	h.waitGone("Delete deployment/api?")
+	h.rune('d')
+	h.waitFor("Type api to confirm:")
+	h.typing("api")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✓ deleted deployment/api")
+	if got := act.deletes(); len(got) != 1 || got[0] != "Deployment web/api" {
+		t.Errorf("deleted %v, want [Deployment web/api]", got)
+	}
+}
+
+func TestDeleteStandalonePodNeedsTheName(t *testing.T) {
+
+	act := &fakeActions{} // no controller
+	h, _ := actionsHarness(t, act)
+
+	h.rune('d')
+	h.waitFor("Delete pod/web-0?", "No controller owns this pod: it won't come back.", "Type web-0 to confirm:")
+
+	h.typing("web-0")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✓ deleted pod/web-0")
+}
+
+func TestDeleteFailureIsReported(t *testing.T) {
+
+	act := &fakeActions{ownerKind: "ReplicaSet", owner: "web-7d4f",
+		deleteErr: errors.New("not allowed: you can't delete pods in web")}
+	h, _ := actionsHarness(t, act)
+
+	h.rune('d')
+	h.waitFor("Delete pod/web-0?")
+	h.rune('y')
+	h.waitFor("✗ not allowed: you can't delete pods in web")
+}
+
+func TestReadOnlyHasNoActions(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps() // no Actions: --read-only
+	res.set("pods", podTable("web-0"), nil)
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	screen := h.waitFor("web-0", "y         YAML")
+	if strings.Contains(screen, "Actions") {
+		t.Errorf("read-only Keys box mentions actions:\n%s", screen)
+	}
+
+	h.key(tcell.KeyEnter)
+	h.rune('a')
+	h.rune('d')
+	h.settle()
+	if s := h.text(); strings.Contains(s, "Actions:") || strings.Contains(s, "Delete pod") {
+		t.Errorf("a or d did something in read-only mode:\n%s", s)
+	}
+
+	h.rune('?')
+	if s := h.waitFor("Keys: web"); strings.Contains(s, "Actions menu") {
+		t.Errorf("read-only help lists actions:\n%s", s)
+	}
+}
+
+func TestPodListsHaveActions(t *testing.T) {
+
+	for name, open := range map[string]func(n *navT, d Deps) *screenT{
+		"node": func(n *navT, d Deps) *screenT { return NodeScreen(n, d, "node-1") },
+		"workload": func(n *navT, d Deps) *screenT {
+			return WorkloadPodsScreen(n, d, domain.NamespacedKinds[1], "web", "api")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+
+			deps, res, logs, _, _ := testDeps()
+			act := &fakeActions{ownerKind: "ReplicaSet", owner: "api-5c9"}
+			deps.Actions = act
+			deps.Nodes = &fakeNodes{usage: &domain.NodeUsage{}}
+			logs.selector = "app=api"
+			res.set("pods", podTable("api-0"), nil)
+
+			h := newHarness(t, deps)
+			h.push(open)
+			h.waitFor("api-0", "a         Actions")
+
+			h.rune('a')
+			h.rune('d')
+			h.waitFor("Delete pod/api-0?")
+			h.rune('y')
+			h.waitFor("✓ deleted pod/api-0")
+		})
+	}
+}
+
+func TestPodDeleteDetails(t *testing.T) {
+
+	for _, tc := range []struct {
+		kind, name string
+		err        error
+		want       string
+		heavy      bool
+	}{
+		{"ReplicaSet", "web-7d4f", nil, "Managed by ReplicaSet web-7d4f: a new pod will replace it.", false},
+		{"StatefulSet", "db", nil, "Managed by StatefulSet db: a new pod will replace it.", false},
+		{"DaemonSet", "agent", nil, "Managed by DaemonSet agent: a new pod will replace it.", false},
+		{"Job", "migrate", nil, "Owned by Job migrate: it starts a new pod if it hasn't finished.", false},
+		{"Node", "node-1", nil, "A static pod of node node-1: the kubelet recreates it.", false},
+		{"Rollout", "web", nil, "Managed by Rollout web, which should replace it.", false},
+		{"", "", nil, "No controller owns this pod: it won't come back.", true},
+		{"", "", errors.New("forbidden"), "Couldn't check whether a controller will replace this pod.", true},
+	} {
+		lines, heavy := podDeleteDetails(tc.kind, tc.name, tc.err)
+		got := colourTag.ReplaceAllString(strings.Join(lines, "\n"), "")
+		if got != tc.want || heavy != tc.heavy {
+			t.Errorf("podDeleteDetails(%q, %q, %v) = %q, heavy %v; want %q, heavy %v", tc.kind, tc.name, tc.err, got, heavy, tc.want, tc.heavy)
+		}
+	}
+}
+
+func TestEveryNamespacedKindCanBeDeleted(t *testing.T) {
+
+	for _, k := range domain.NamespacedKinds {
+		if !deletable(k) {
+			t.Errorf("%s can't be deleted", k.Title)
+		}
+		if k != domain.KindPod && len(deleteDetails(k)) == 0 {
+			t.Errorf("deleting %s says nothing about what else goes", k.Title)
+		}
+	}
+
+	// Not in this version: too destructive for a one-key flow.
+	for _, k := range []domain.Kind{domain.KindNamespace, domain.KindNode} {
+		if deletable(k) {
+			t.Errorf("%s shouldn't be deletable", k.Title)
+		}
+	}
+}

@@ -98,6 +98,7 @@ func TestFlags(t *testing.T) {
 		"kubeconfig": "",
 		"context":    "",
 		"namespace":  "",
+		"read-only":  "false",
 	}
 	for name, def := range tests {
 		flag := f.Lookup(name)
