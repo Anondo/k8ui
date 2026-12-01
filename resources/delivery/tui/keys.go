@@ -8,10 +8,16 @@ const filterHelp = "" +
 	"  /              Filter the list: any column, any case\n" +
 	"                 Enter keeps it · Esc clears it (Esc again goes back)\n"
 
-// actionsHelp describes the action keys of resource tables; --read-only leaves them out.
-const actionsHelp = "" +
-	"  a              Actions menu: what you can do to the selected item\n" +
-	"  d              Delete, after asking (some need the name typed)\n"
+// Action keys of resource tables; --read-only leaves them out. Pod lists only have Delete.
+const (
+	actionsMenuHelp = "  a              Actions menu: what you can do to the selected item\n"
+	deleteHelp      = "  d              Delete, after asking (some need the name typed)\n"
+	podActionsHelp  = actionsMenuHelp + deleteHelp
+	actionsHelp     = actionsMenuHelp +
+		"  R              Rollout restart: Deployment, StatefulSet, DaemonSet\n" +
+		"  S              Scale a Deployment or StatefulSet\n" +
+		deleteHelp
+)
 
 // ifActions returns text when actions are enabled (not --read-only).
 func ifActions(actions bool, text string) string {
@@ -132,7 +138,7 @@ func podListHelp(actions bool) string {
 		"  s              Shell\n" +
 		"  f              Port-forward\n" +
 		"  y              YAML\n" +
-		ifActions(actions, actionsHelp) +
+		ifActions(actions, podActionsHelp) +
 		filterHelp +
 		sortHelp +
 		"\n" +

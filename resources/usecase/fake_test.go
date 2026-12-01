@@ -15,6 +15,8 @@ type fakeK8s struct {
 	describe           func(ctx context.Context, group, kind, namespace, name string) (string, error)
 	get                func(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	delete             func(ctx context.Context, group, version, resource, namespace, name string) error
+	list               func(ctx context.Context, group, version, resource, namespace string) ([]byte, error)
+	patch              func(ctx context.Context, group, version, resource, namespace, name, subresource string, patch []byte) error
 	nodeStats          func(ctx context.Context, name string) (*service.NodeStats, error)
 	podContainers      func(ctx context.Context, namespace, pod string) ([]service.ContainerData, error)
 	streamLogs         func(ctx context.Context, namespace, pod string, opts service.LogOptions) (io.ReadCloser, error)
@@ -42,6 +44,14 @@ func (f *fakeK8s) Get(ctx context.Context, group, version, resource, namespace, 
 
 func (f *fakeK8s) Delete(ctx context.Context, group, version, resource, namespace, name string) error {
 	return f.delete(ctx, group, version, resource, namespace, name)
+}
+
+func (f *fakeK8s) List(ctx context.Context, group, version, resource, namespace string) ([]byte, error) {
+	return f.list(ctx, group, version, resource, namespace)
+}
+
+func (f *fakeK8s) Patch(ctx context.Context, group, version, resource, namespace, name, subresource string, patch []byte) error {
+	return f.patch(ctx, group, version, resource, namespace, name, subresource, patch)
 }
 
 func (f *fakeK8s) NodeStats(ctx context.Context, name string) (*service.NodeStats, error) {

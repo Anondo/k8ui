@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -59,5 +60,55 @@ func TestDeleteErrorsKeepTheAPIError(t *testing.T) {
 	var status apierrors.APIStatus
 	if !errors.As(err, &status) {
 		t.Errorf("error %v doesn't wrap an API status", err)
+	}
+}
+
+func TestList(t *testing.T) {
+
+	svc, api := newTestSvc(t)
+	api.handle("/apis/autoscaling/v2/namespaces/web/horizontalpodautoscalers", `{"items":[]}`)
+
+	got, err := svc.List(context.Background(), "autoscaling", "v2", "horizontalpodautoscalers", "web")
+	if err != nil || strings.TrimSpace(string(got)) != `{"items":[]}` {
+		t.Errorf("List() = %q, %v", got, err)
+	}
+
+	_, err = svc.List(context.Background(), "autoscaling", "v2", "horizontalpodautoscalers", "other")
+	mustContain(t, err, "failed to list horizontalpodautoscalers")
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("IsNotFound(%v) = false", err)
+	}
+}
+
+func TestPatch(t *testing.T) {
+
+	svc, api := newTestSvc(t)
+
+	var method, contentType string
+	var body map[string]interface{}
+	api.handle("/apis/apps/v1/namespaces/web/deployments/api/scale", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, contentType = r.Method, r.Header.Get("Content-Type")
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"kind":"Scale"}`))
+	}))
+
+	// A subresource is patched at its own path.
+	err := svc.Patch(context.Background(), "apps", "v1", "deployments", "web", "api", "scale", []byte(`{"spec":{"replicas":5}}`))
+	if err != nil {
+		t.Fatalf("Patch() error = %v", err)
+	}
+	if method != http.MethodPatch || contentType != "application/merge-patch+json" {
+		t.Errorf("request = %s %s, want PATCH application/merge-patch+json", method, contentType)
+	}
+	if spec, _ := body["spec"].(map[string]interface{}); spec["replicas"] != float64(5) {
+		t.Errorf("body = %v, want spec.replicas 5", body)
+	}
+
+	// Without a subresource, the object itself; errors keep the API error.
+	err = svc.Patch(context.Background(), "apps", "v1", "deployments", "web", "api", "", []byte(`{}`))
+	mustContain(t, err, "failed to patch deployments api")
+	if !apierrors.IsNotFound(err) || api.lastRequest("/apis/apps/v1/namespaces/web/deployments/api") == nil {
+		t.Errorf("want a not-found from the object's own path, got %v", err)
 	}
 }

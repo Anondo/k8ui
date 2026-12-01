@@ -13,6 +13,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -70,7 +71,9 @@ type K8sService interface {
 	Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error)
 	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
 	Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
+	List(ctx context.Context, group, version, resource, namespace string) ([]byte, error)
 	Delete(ctx context.Context, group, version, resource, namespace, name string) error
+	Patch(ctx context.Context, group, version, resource, namespace, name, subresource string, patch []byte) error
 	NodeStats(ctx context.Context, name string) (*NodeStats, error)
 	PodContainers(ctx context.Context, namespace, pod string) ([]ContainerData, error)
 	StreamLogs(ctx context.Context, namespace, pod string, opts LogOptions) (io.ReadCloser, error)
@@ -342,6 +345,36 @@ func (ks *K8sSvc) Get(ctx context.Context, group, version, resource, namespace, 
 	}
 
 	return body, nil
+}
+
+// List fetches every object of a resource as one JSON list (namespace "" for all namespaces).
+func (ks *K8sSvc) List(ctx context.Context, group, version, resource, namespace string) ([]byte, error) {
+
+	body, err := ks.clientSet.Discovery().RESTClient().Get().
+		AbsPath(resourcePath(group, version, resource, namespace)).
+		Do(ctx).
+		Raw()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list %s: %w", resource, err)
+	}
+
+	return body, nil
+}
+
+// Patch applies a JSON merge patch to an object, or to one of its subresources (e.g. "scale") when
+// subresource is set. Errors wrap the API error, like Delete's.
+func (ks *K8sSvc) Patch(ctx context.Context, group, version, resource, namespace, name, subresource string, patch []byte) error {
+
+	err := ks.clientSet.Discovery().RESTClient().Patch(types.MergePatchType).
+		AbsPath(resourcePath(group, version, resource, namespace), name, subresource).
+		Body(patch).
+		Do(ctx).
+		Error()
+	if err != nil {
+		return fmt.Errorf("failed to patch %s %s: %w", resource, name, err)
+	}
+
+	return nil
 }
 
 // Delete deletes one object like kubectl delete: dependents (a Deployment's ReplicaSets and pods, a Job's

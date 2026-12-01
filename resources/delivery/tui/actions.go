@@ -18,7 +18,7 @@ type action struct {
 }
 
 // actionKeys are the keys actions can have, bound on every table with actions.
-var actionKeys = []rune{'d'}
+var actionKeys = []rune{'R', 'S', 'd'}
 
 // rowActions lists what can be done to rows of kind; none with --read-only. done runs after an action
 // succeeds (e.g. to refresh the list).
@@ -29,6 +29,12 @@ func rowActions(n *nav.Navigator, d Deps, kind domain.Kind, done func()) []actio
 	}
 
 	var acts []action
+	if restartable(kind) {
+		acts = append(acts, action{'R', "Rollout restart", func(r domain.Row) { confirmRestart(n, d, kind, r, done) }})
+	}
+	if scalable(kind) {
+		acts = append(acts, action{'S', "Scale…", func(r domain.Row) { openScale(n, d, kind, r, done) }})
+	}
 	if deletable(kind) {
 		acts = append(acts, action{'d', "Delete…", func(r domain.Row) { confirmDelete(n, d, kind, r, done) }})
 	}
@@ -44,6 +50,16 @@ func deletable(kind domain.Kind) bool {
 		}
 	}
 	return false
+}
+
+// restartable reports whether rows of kind can be rollout-restarted.
+func restartable(kind domain.Kind) bool {
+	return kind.Group == "apps" && (kind.Kind == "Deployment" || kind.Kind == "StatefulSet" || kind.Kind == "DaemonSet")
+}
+
+// scalable reports whether rows of kind can be scaled.
+func scalable(kind domain.Kind) bool {
+	return kind.Group == "apps" && (kind.Kind == "Deployment" || kind.Kind == "StatefulSet")
 }
 
 // bindActions adds the a menu and each action's own key to t. kind returns the kind of t's rows (it can

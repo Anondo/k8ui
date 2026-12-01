@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Anondo/k8ui/domain"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -81,5 +82,143 @@ func TestDeleteAction(t *testing.T) {
 		if err := a.Delete(context.Background(), tc.kind, tc.namespace, "web-0"); err == nil || err.Error() != tc.want {
 			t.Errorf("Delete() with %v = %v, want %q", tc.err, err, tc.want)
 		}
+	}
+}
+
+func TestRolloutRestart(t *testing.T) {
+
+	deploy := domain.NamespacedKinds[1]
+	saved := now
+	now = func() time.Time { return time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC) }
+	t.Cleanup(func() { now = saved })
+
+	object := `{"spec":{"replicas":2}}`
+	var patches []string
+	patchErr := error(nil)
+	a := NewActions(&fakeK8s{
+		get: func(context.Context, string, string, string, string, string) ([]byte, error) {
+			return []byte(object), nil
+		},
+		patch: func(_ context.Context, group, version, resource, namespace, name, sub string, p []byte) error {
+			patches = append(patches, resource+" "+namespace+"/"+name+" "+sub+" "+string(p))
+			return patchErr
+		},
+	})
+
+	// Like kubectl: stamping the pod template rolls the pods.
+	if err := a.RolloutRestart(context.Background(), deploy, "web", "api"); err != nil {
+		t.Fatalf("RolloutRestart() error = %v", err)
+	}
+	want := `deployments web/api  {"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"2026-12-01T10:30:00Z"}}}}}`
+	if len(patches) != 1 || patches[0] != want {
+		t.Errorf("patches = %q\nwant [%q]", patches, want)
+	}
+
+	// A paused Deployment wouldn't roll.
+	object = `{"spec":{"paused":true}}`
+	err := a.RolloutRestart(context.Background(), deploy, "web", "api")
+	if err == nil || err.Error() != "deployment/api is paused: resume its rollout first" {
+		t.Errorf("paused: error = %v", err)
+	}
+
+	object = `nope`
+	if err := a.RolloutRestart(context.Background(), deploy, "web", "api"); err == nil {
+		t.Error("undecodable object: want an error")
+	}
+
+	// Permission errors in plain words, from the read or the patch.
+	object, patchErr = `{}`, apierrors.NewForbidden(schema.GroupResource{Resource: "deployments"}, "api", errors.New("rbac"))
+	err = a.RolloutRestart(context.Background(), deploy, "web", "api")
+	if err == nil || err.Error() != "not allowed: you can't restart deployments in web" {
+		t.Errorf("forbidden patch: error = %v", err)
+	}
+
+	a = NewActions(&fakeK8s{get: func(context.Context, string, string, string, string, string) ([]byte, error) {
+		return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "deployments"}, "api")
+	}})
+	if err := a.RolloutRestart(context.Background(), deploy, "web", "api"); err == nil || err.Error() != "deployment/api is already gone" {
+		t.Errorf("missing: error = %v", err)
+	}
+}
+
+func TestReplicas(t *testing.T) {
+
+	deploy := domain.NamespacedKinds[1]
+	hpas := `{"items":[
+		{"metadata":{"name":"other"},"spec":{"scaleTargetRef":{"kind":"Deployment","name":"web"}}},
+		{"metadata":{"name":"sts-hpa"},"spec":{"scaleTargetRef":{"kind":"StatefulSet","name":"api"}}},
+		{"metadata":{"name":"api-hpa"},"spec":{"scaleTargetRef":{"kind":"Deployment","name":"api"}}}]}`
+
+	object, listErr := `{"spec":{"replicas":3}}`, error(nil)
+	var getErr error
+	a := NewActions(&fakeK8s{
+		get: func(context.Context, string, string, string, string, string) ([]byte, error) {
+			return []byte(object), getErr
+		},
+		list: func(_ context.Context, group, version, resource, namespace string) ([]byte, error) {
+			if group+"/"+version+"/"+resource+" "+namespace != "autoscaling/v2/horizontalpodautoscalers web" {
+				t.Errorf("listed %s/%s/%s in %q", group, version, resource, namespace)
+			}
+			return []byte(hpas), listErr
+		},
+	})
+
+	n, hpa, err := a.Replicas(context.Background(), deploy, "web", "api")
+	if n != 3 || hpa != "api-hpa" || err != nil {
+		t.Errorf("Replicas() = %d, %q, %v; want 3 and the HPA targeting this Deployment", n, hpa, err)
+	}
+
+	// Unset means the API default of 1; no matching HPA means none.
+	object, hpas = `{"spec":{}}`, `{"items":[]}`
+	if n, hpa, err := a.Replicas(context.Background(), deploy, "web", "api"); n != 1 || hpa != "" || err != nil {
+		t.Errorf("Replicas() = %d, %q, %v; want 1 and no HPA", n, hpa, err)
+	}
+
+	// The HPA is only a warning: if it can't be checked, there's none.
+	for _, broken := range []struct {
+		body string
+		err  error
+	}{{"", errors.New("forbidden")}, {"nope", nil}} {
+		hpas, listErr = broken.body, broken.err
+		if n, hpa, err := a.Replicas(context.Background(), deploy, "web", "api"); n != 1 || hpa != "" || err != nil {
+			t.Errorf("HPA lookup failing (%v): Replicas() = %d, %q, %v", broken, n, hpa, err)
+		}
+	}
+
+	object = `nope`
+	if _, _, err := a.Replicas(context.Background(), deploy, "web", "api"); err == nil {
+		t.Error("undecodable object: want an error")
+	}
+	getErr = errors.New("connection refused")
+	if _, _, err := a.Replicas(context.Background(), deploy, "web", "api"); err == nil {
+		t.Error("failed read: want an error")
+	}
+}
+
+func TestScale(t *testing.T) {
+
+	sts := domain.NamespacedKinds[2]
+	var patches []string
+	patchErr := error(nil)
+	a := NewActions(&fakeK8s{patch: func(_ context.Context, group, version, resource, namespace, name, sub string, p []byte) error {
+		patches = append(patches, group+"/"+resource+" "+namespace+"/"+name+" "+sub+" "+string(p))
+		return patchErr
+	}})
+
+	// Through the scale subresource, like kubectl scale.
+	if err := a.Scale(context.Background(), sts, "web", "db", 0); err != nil {
+		t.Fatalf("Scale() error = %v", err)
+	}
+	if want := `apps/statefulsets web/db scale {"spec":{"replicas":0}}`; len(patches) != 1 || patches[0] != want {
+		t.Errorf("patches = %q, want [%q]", patches, want)
+	}
+
+	if err := a.Scale(context.Background(), sts, "web", "db", -1); err == nil {
+		t.Error("negative replicas: want an error")
+	}
+
+	patchErr = apierrors.NewForbidden(schema.GroupResource{Resource: "statefulsets"}, "db", errors.New("rbac"))
+	if err := a.Scale(context.Background(), sts, "web", "db", 2); err == nil || err.Error() != "not allowed: you can't scale statefulsets in web" {
+		t.Errorf("forbidden: error = %v", err)
 	}
 }

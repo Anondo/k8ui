@@ -9,4 +9,11 @@ type ActionsUsecase interface {
 	PodController(ctx context.Context, namespace, pod string) (kind, name string, err error)
 	// Delete deletes one object; its dependents (e.g. a Deployment's pods) are deleted in the background.
 	Delete(ctx context.Context, kind Kind, namespace, name string) error
+	// RolloutRestart replaces a workload's pods like kubectl rollout restart (Deployment, StatefulSet, DaemonSet).
+	RolloutRestart(ctx context.Context, kind Kind, namespace, name string) error
+	// Replicas returns a workload's desired replica count, and the name of the HorizontalPodAutoscaler
+	// that manages it ("" if none, or if that couldn't be checked).
+	Replicas(ctx context.Context, kind Kind, namespace, name string) (replicas int32, hpa string, err error)
+	// Scale sets a workload's desired replica count (Deployment, StatefulSet).
+	Scale(ctx context.Context, kind Kind, namespace, name string, replicas int32) error
 }

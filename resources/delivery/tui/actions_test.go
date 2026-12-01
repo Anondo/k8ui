@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -11,14 +12,49 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-// fakeActions records deletes; the owner it reports for pods is set per test.
+// fakeActions records the changes made; what it reports (a pod's owner, replicas, an HPA) is set per test.
 type fakeActions struct {
-	mu        sync.Mutex
-	ownerKind string
-	owner     string
-	ownerErr  error
-	deleteErr error
-	deleted   []string // "kind namespace/name"
+	mu          sync.Mutex
+	ownerKind   string
+	owner       string
+	ownerErr    error
+	deleteErr   error
+	deleted     []string // "kind namespace/name"
+	replicas    int32
+	hpa         string
+	replicasErr error
+	changeErr   error    // for restarts and scaling
+	changes     []string // e.g. "restart Deployment web/api", "scale Deployment web/api to 5"
+}
+
+func (f *fakeActions) RolloutRestart(_ context.Context, kind domain.Kind, namespace, name string) error {
+	return f.change("restart " + kind.Kind + " " + namespace + "/" + name)
+}
+
+func (f *fakeActions) Replicas(context.Context, domain.Kind, string, string) (int32, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.replicas, f.hpa, f.replicasErr
+}
+
+func (f *fakeActions) Scale(_ context.Context, kind domain.Kind, namespace, name string, replicas int32) error {
+	return f.change(fmt.Sprintf("scale %s %s/%s to %d", kind.Kind, namespace, name, replicas))
+}
+
+func (f *fakeActions) change(c string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.changeErr != nil {
+		return f.changeErr
+	}
+	f.changes = append(f.changes, c)
+	return nil
+}
+
+func (f *fakeActions) made() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.changes...)
 }
 
 func (f *fakeActions) PodController(context.Context, string, string) (string, string, error) {
@@ -54,6 +90,9 @@ func actionsHarness(t *testing.T, act *fakeActions) (*harness, *fakeResources) {
 	res.set("deployments", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
 		{Namespace: "web", Name: "api", Cells: []string{"api", "2/2"}},
 	}}, nil)
+	res.set("daemonsets", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
+		{Namespace: "web", Name: "agent", Cells: []string{"agent", "1/1"}},
+	}}, nil)
 
 	h := newHarness(t, deps)
 	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
@@ -61,6 +100,18 @@ func actionsHarness(t *testing.T, act *fakeActions) (*harness, *fakeResources) {
 	h.key(tcell.KeyEnter) // into the items
 
 	return h, res
+}
+
+// showKind moves from the items to the resource type at row (Pods is 0) and back into its items.
+func (h *harness) showKind(row int, want string) {
+	h.t.Helper()
+	h.key(tcell.KeyBacktab)
+	h.key(tcell.KeyHome)
+	for i := 0; i < row; i++ {
+		h.key(tcell.KeyDown)
+	}
+	h.waitFor(want)
+	h.key(tcell.KeyTab)
 }
 
 func TestActionMenu(t *testing.T) {
@@ -160,6 +211,10 @@ func TestDeleteNeedsTheNameTyped(t *testing.T) {
 	if got := act.deletes(); len(got) != 1 || got[0] != "Deployment web/api" {
 		t.Errorf("deleted %v, want [Deployment web/api]", got)
 	}
+
+	// Keys still work afterwards: the Enter that closed the dialog didn't strand the focus in it.
+	h.rune('a')
+	h.waitFor("Actions: deployment/api")
 }
 
 func TestDeleteStandalonePodNeedsTheName(t *testing.T) {
@@ -200,8 +255,9 @@ func TestReadOnlyHasNoActions(t *testing.T) {
 	}
 
 	h.key(tcell.KeyEnter)
-	h.rune('a')
-	h.rune('d')
+	for _, r := range "adRS" {
+		h.rune(r)
+	}
 	h.settle()
 	if s := h.text(); strings.Contains(s, "Actions:") || strings.Contains(s, "Delete pod") {
 		t.Errorf("a or d did something in read-only mode:\n%s", s)

@@ -8,7 +8,7 @@ import (
 	"github.com/rivo/tview"
 )
 
-// confirmWidth is the confirmation dialog's width, border included.
+// confirmWidth is the width of action dialogs, border included.
 const confirmWidth = 66
 
 // confirmation describes a change to ask about before making it.
@@ -21,43 +21,25 @@ type confirmation struct {
 	run       func()   // makes the change; runs on the UI goroutine after the dialog closes
 }
 
-// showConfirm asks before a change. It always shows the context and namespace, so a change can't land on
-// the wrong cluster unnoticed, and starts on Cancel. Light changes confirm with y or the button; heavy ones
-// (c.typed set) only once the name is typed.
+// showConfirm asks before a change. It starts on Cancel. Light changes confirm with y or the button;
+// heavy ones (c.typed set) only once the name is typed.
 func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 
 	heavy := c.typed != ""
 
-	lines := []string{
-		"Context    [::b]" + tview.Escape(d.Context) + "[::-]",
-	}
-	if c.namespace != "" {
-		lines = append(lines, "Namespace  [::b]"+tview.Escape(c.namespace)+"[::-]")
-	}
-	if len(c.details) > 0 {
-		lines = append(lines, "")
-		lines = append(lines, c.details...)
-	}
+	lines := dialogLines(d, c.namespace, c.details)
 	if heavy {
 		lines = append(lines, "", "[red]This can't be undone.[-]")
 	} else {
 		lines = append(lines, "", "[gray]y confirms · Esc or n cancels[-]")
 	}
 
-	info := tview.NewTextView().
-		SetDynamicColors(true).
-		SetWrap(true).
-		SetWordWrap(true).
-		SetText(strings.Join(lines, "\n"))
-	info.SetBorderPadding(0, 0, 1, 1)
-
 	confirm := func() {
 		n.CloseModal()
 		c.run()
 	}
 
-	form := tview.NewForm().SetButtonsAlign(tview.AlignCenter)
-	form.SetBorderPadding(1, 0, 1, 1)
+	form := newDialogForm()
 
 	var input *tview.InputField
 	if heavy {
@@ -78,10 +60,12 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 		button := form.GetButton(1)
 		button.SetDisabled(true)
 		input.SetChangedFunc(func(text string) { button.SetDisabled(text != c.typed) })
-		input.SetDoneFunc(func(key tcell.Key) {
-			if key == tcell.KeyEnter && input.GetText() == c.typed {
-				confirm()
+		onEnter(input, func() bool {
+			if input.GetText() != c.typed {
+				return false
 			}
+			confirm()
+			return true
 		})
 	} else {
 		form.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
@@ -97,24 +81,85 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 		})
 	}
 
+	info := newDialogText(lines)
+	form.SetFocus(0) // Cancel, or the name field
+	showDialog(n, c.title+"?", info, wrappedHeight(lines, confirmWidth-4), form, heavy, heavy)
+}
+
+// onEnter runs f when Enter is pressed in field; if f returns true, Enter is used up. The form must not see
+// an Enter that closed the dialog: it would move focus to a button of the closed dialog, and keys would
+// then go nowhere.
+func onEnter(field *tview.InputField, f func() bool) {
+	field.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyEnter && f() {
+			return nil
+		}
+		return event
+	})
+}
+
+// dialogLines starts an action dialog's text: the context and namespace come first, in bold, so a change
+// can't land on the wrong cluster unnoticed, then the details.
+func dialogLines(d Deps, namespace string, details []string) []string {
+
+	lines := []string{"Context    [::b]" + tview.Escape(d.Context) + "[::-]"}
+	if namespace != "" {
+		lines = append(lines, "Namespace  [::b]"+tview.Escape(namespace)+"[::-]")
+	}
+	if len(details) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, details...)
+	}
+
+	return lines
+}
+
+// newDialogText returns the wrapped text part of an action dialog.
+func newDialogText(lines []string) *tview.TextView {
+
+	info := tview.NewTextView().
+		SetDynamicColors(true).
+		SetWrap(true).
+		SetWordWrap(true).
+		SetText(joinLines(lines))
+	info.SetBorderPadding(0, 0, 1, 1)
+
+	return info
+}
+
+// joinLines joins dialog text lines.
+func joinLines(lines []string) string {
+	return strings.Join(lines, "\n")
+}
+
+// newDialogForm returns the field-and-buttons part of an action dialog.
+func newDialogForm() *tview.Form {
+	form := tview.NewForm().SetButtonsAlign(tview.AlignCenter)
+	form.SetBorderPadding(1, 0, 1, 1)
+	return form
+}
+
+// showDialog frames info (infoHeight rows) above form, centred, with the form focused. withField makes
+// room for one form field; red marks a change that can't be undone.
+func showDialog(n *nav.Navigator, title string, info *tview.TextView, infoHeight int, form *tview.Form, withField, red bool) {
+
 	formHeight := 2 // padding + buttons
-	if heavy {
+	if withField {
 		formHeight = 4 // padding + field + gap + buttons
 	}
 
 	box := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(info, wrappedHeight(lines, confirmWidth-4), 0, false).
+		AddItem(info, infoHeight, 0, false).
 		AddItem(form, formHeight, 0, true)
 	box.
 		SetBorder(true).
-		SetTitle(" " + tview.Escape(c.title) + "? ")
+		SetTitle(" " + tview.Escape(title) + " ")
 
-	if heavy {
+	if red {
 		box.SetBorderColor(tcell.ColorRed).SetTitleColor(tcell.ColorRed)
 	}
 
-	form.SetFocus(0) // Cancel, or the name field
-	n.ShowModal(nav.Centered(box, confirmWidth, wrappedHeight(lines, confirmWidth-4)+formHeight+2), form)
+	n.ShowModal(nav.Centered(box, confirmWidth, infoHeight+formHeight+2), form)
 }
 
 // wrappedHeight estimates how many rows lines take when wrapped at width (colour tags don't count).
