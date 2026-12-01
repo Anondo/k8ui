@@ -49,10 +49,12 @@ func TestNodeActionMenu(t *testing.T) {
 	h.key(tcell.KeyEsc)
 	h.waitGone("Actions: node/node-1")
 
-	// Namespaces have no actions in this version.
+	// Namespaces can only be edited: deleting one is too destructive for a key press.
 	h.key(tcell.KeyTab)
 	h.rune('a')
-	h.waitFor("no actions for namespace/web")
+	if s := h.waitFor("Actions: namespace/web", "(e) Edit YAML…"); strings.Contains(s, "Delete") {
+		t.Errorf("namespaces can't be deleted, but the menu offers it:\n%s", s)
+	}
 }
 
 func TestCordonAndUncordon(t *testing.T) {

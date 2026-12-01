@@ -1,6 +1,12 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrConflict means an object changed after it was read, so a change based on the old copy was refused.
+var ErrConflict = errors.New("changed since you opened it")
 
 // ActionsUsecase changes cluster state. The screens get none (nil) when k8ui runs with --read-only.
 type ActionsUsecase interface {
@@ -26,6 +32,14 @@ type ActionsUsecase interface {
 	// Drain cordons the node and evicts plan's pods that aren't skipped, reporting progress after each.
 	// Pods a PodDisruptionBudget protects aren't evicted; they're returned as "namespace/name".
 	Drain(ctx context.Context, node string, pods []DrainPod, progress func(evicted, total int)) (blocked []string, err error)
+
+	// EditYAML returns an object's YAML for editing: fresh from the server, without managedFields, and with
+	// Secret values as they are (base64), like kubectl edit.
+	EditYAML(ctx context.Context, kind Kind, namespace, name string) (string, error)
+	// ApplyYAML saves an edited object. It must still be the same object (apiVersion, kind, name and
+	// namespace); if it changed on the server since it was read, the error wraps ErrConflict. dryRun only
+	// checks the edit on the server.
+	ApplyYAML(ctx context.Context, kind Kind, namespace, name, edited string, dryRun bool) error
 }
 
 // DrainPlan is what draining a node would do.

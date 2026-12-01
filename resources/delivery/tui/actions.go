@@ -18,7 +18,7 @@ type action struct {
 }
 
 // actionKeys are the keys actions can have, bound on every table with actions.
-var actionKeys = []rune{'R', 'S', 'd', 'C', 'D'}
+var actionKeys = []rune{'R', 'S', 'C', 'D', 'e', 'd'}
 
 // rowActions lists what can be done to rows of kind; none with --read-only. done runs after an action
 // succeeds (e.g. to refresh the list).
@@ -40,6 +40,8 @@ func rowActions(n *nav.Navigator, d Deps, kind domain.Kind, done func()) []actio
 			action{'C', "Cordon / Uncordon…", func(r domain.Row) { confirmCordon(n, d, r, done) }},
 			action{'D', "Drain…", func(r domain.Row) { confirmDrain(n, d, r, done) }})
 	}
+	// Every kind can be edited.
+	acts = append(acts, action{'e', "Edit YAML…", func(r domain.Row) { editObject(n, d, kind, r.Namespace, r.Name, done) }})
 	if deletable(kind) {
 		acts = append(acts, action{'d', "Delete…", func(r domain.Row) { confirmDelete(n, d, kind, r, done) }})
 	}

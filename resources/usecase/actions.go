@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/Anondo/k8ui/internal/service"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
 )
 
 // Actions changes cluster state: the delete, restart, scale and node actions.
@@ -342,6 +344,77 @@ func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod
 	}
 
 	return blocked, nil
+}
+
+// EditYAML fetches the object and renders it as on the YAML screen, but with Secret values unmasked.
+func (a *Actions) EditYAML(ctx context.Context, kind domain.Kind, namespace, name string) (string, error) {
+
+	raw, err := a.k8sSvc.Get(ctx, kind.Group, kind.Version, kind.Resource, namespace, name)
+	if err != nil {
+		return "", actionError("read", kind, namespace, name, err)
+	}
+
+	return objectYAML(raw, kind, name, false)
+}
+
+// ApplyYAML checks the edit is still the same object, then replaces it. The edit keeps the
+// metadata.resourceVersion it was read at, so the server refuses it if the object changed since.
+func (a *Actions) ApplyYAML(ctx context.Context, kind domain.Kind, namespace, name, edited string, dryRun bool) error {
+
+	j, err := yaml.YAMLToJSON([]byte(edited))
+	if err != nil {
+		return fmt.Errorf("the YAML doesn't parse: %v", err)
+	}
+
+	var obj struct {
+		APIVersion string `json:"apiVersion"`
+		Kind       string `json:"kind"`
+		Metadata   struct {
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(j, &obj); err != nil {
+		return fmt.Errorf("the file must hold one object: %v", err)
+	}
+
+	apiVersion := kind.Version
+	if kind.Group != "" {
+		apiVersion = kind.Group + "/" + kind.Version
+	}
+
+	switch {
+	case obj.APIVersion != apiVersion:
+		return fmt.Errorf("apiVersion must stay %s", apiVersion)
+	case obj.Kind != kind.Kind:
+		return fmt.Errorf("kind must stay %s", kind.Kind)
+	case obj.Metadata.Name != name:
+		return fmt.Errorf("metadata.name must stay %s", name)
+	case obj.Metadata.Namespace != namespace:
+		if namespace == "" {
+			return fmt.Errorf("a %s has no namespace", kind.Kind)
+		}
+		return fmt.Errorf("metadata.namespace must stay %s", namespace)
+	}
+
+	err = a.k8sSvc.Replace(ctx, kind.Group, kind.Version, kind.Resource, namespace, name, j, dryRun)
+	if apierrors.IsConflict(err) {
+		return fmt.Errorf("%s/%s %w", strings.ToLower(kind.Kind), name, domain.ErrConflict)
+	}
+
+	return apiMessage(actionError("edit", kind, namespace, name, err))
+}
+
+// apiMessage shortens an API error to the server's own message (e.g. which field is invalid), dropping
+// k8ui's "failed to ..." wrapping; other errors pass through.
+func apiMessage(err error) error {
+
+	var status apierrors.APIStatus
+	if errors.As(err, &status) && status.Status().Message != "" {
+		return errors.New(status.Status().Message)
+	}
+
+	return err
 }
 
 // actionError rewords permission and not-found errors from an action; other errors pass through.

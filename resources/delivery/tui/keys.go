@@ -10,12 +10,17 @@ const filterHelp = "" +
 
 // Action keys of resource tables; --read-only leaves them out. Pod lists only have Delete.
 const (
-	actionsMenuHelp = "  a              Actions menu: what you can do to the selected item\n"
-	deleteHelp      = "  d              Delete, after asking (some need the name typed)\n"
-	podActionsHelp  = actionsMenuHelp + deleteHelp
-	nodeActionsHelp = "  a              Actions menu of the selected node\n" +
+	actionsMenuHelp = "  a              Actions menu: what you can do to the selected item\n" +
+		"  e              Edit its YAML in your editor (shows the diff first)\n"
+	deleteHelp     = "  d              Delete, after asking (some need the name typed)\n"
+	podActionsHelp = actionsMenuHelp + deleteHelp
+	editHelp       = "" +
+		"  e              Edit in $KUBE_EDITOR or $EDITOR (else vi). Save and\n" +
+		"                 quit; k8ui checks it, shows the diff, saves on y\n"
+	nodeActionsHelp = "  a              Actions menu of the selected node or namespace\n" +
 		"  C              Cordon or uncordon the node\n" +
-		"  D              Drain it: cordon, then evict its pods (asks first)\n"
+		"  D              Drain it: cordon, then evict its pods (asks first)\n" +
+		"  e              Edit the selected node's or namespace's YAML\n"
 	actionsHelp = actionsMenuHelp +
 		"  R              Rollout restart: Deployment, StatefulSet, DaemonSet\n" +
 		"  S              Scale a Deployment or StatefulSet\n" +
@@ -206,25 +211,31 @@ const (
 		"  Secret values start masked; ConfigMap values start visible.\n"
 )
 
-const (
-	yamlKeys = "" +
+// yamlKeys is the YAML screen's Keys box; actions adds editing.
+func yamlKeys(actions bool) string {
+	return "" +
 		"  ↑/↓ PgUp  Scroll\n" +
 		"  c         Copy YAML\n" +
 		"  w         Wrap on/off\n" +
 		"  x         Reveal (Secrets)\n" +
+		ifActions(actions, "  e         Edit\n") +
 		"  r / Esc   Reload / Back\n" +
 		"  [yellow]?         All keys[-]\n"
+}
 
-	yamlHelp = "" +
+// yamlHelp is the YAML screen's ? help; actions adds editing.
+func yamlHelp(actions bool) string {
+	return "" +
 		"[yellow]YAML[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n" +
 		"  c              Copy the YAML as shown\n" +
 		"  w              Line wrap on/off\n" +
 		"  x              Reveal or mask Secret values\n" +
 		"  r              Reload (keeps your position)\n" +
+		ifActions(actions, editHelp) +
 		"\n" +
 		"  managedFields is hidden, as in kubectl get -o yaml.\n"
-)
+}
 
 const (
 	forwardsKeys = "" +

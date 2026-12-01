@@ -167,3 +167,42 @@ func TestEvict(t *testing.T) {
 		t.Errorf("IsTooManyRequests(%v) = false", err)
 	}
 }
+
+func TestReplace(t *testing.T) {
+
+	svc, api := newTestSvc(t)
+
+	var method, dryRun, contentType string
+	var body map[string]interface{}
+	api.handle("/apis/apps/v1/namespaces/web/deployments/api", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, dryRun, contentType = r.Method, r.URL.Query().Get("dryRun"), r.Header.Get("Content-Type")
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"kind":"Deployment"}`))
+	}))
+
+	obj := []byte(`{"kind":"Deployment","metadata":{"name":"api","resourceVersion":"7"}}`)
+
+	if err := svc.Replace(context.Background(), "apps", "v1", "deployments", "web", "api", obj, true); err != nil {
+		t.Fatalf("Replace() error = %v", err)
+	}
+	if method != http.MethodPut || dryRun != "All" || contentType != "application/json" || body["kind"] != "Deployment" {
+		t.Errorf("request = %s dryRun=%q %s %v, want a PUT dry run of the object", method, dryRun, contentType, body)
+	}
+
+	if err := svc.Replace(context.Background(), "apps", "v1", "deployments", "web", "api", obj, false); err != nil || dryRun != "" {
+		t.Errorf("real save: error %v, dryRun %q; want a plain PUT", err, dryRun)
+	}
+
+	// A conflict keeps the API error, so the edit flow can offer the latest version.
+	api.handle("/apis/apps/v1/namespaces/web/deployments/old", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409,"message":"the object has been modified"}`))
+	}))
+	err := svc.Replace(context.Background(), "apps", "v1", "deployments", "web", "old", obj, false)
+	mustContain(t, err, "failed to save deployments old")
+	if !apierrors.IsConflict(err) {
+		t.Errorf("IsConflict(%v) = false", err)
+	}
+}

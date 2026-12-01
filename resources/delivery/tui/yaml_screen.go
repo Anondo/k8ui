@@ -134,6 +134,12 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 				load(false, true)
 			}
 			return nil
+		case 'e':
+			// Edit in $EDITOR; after a save, show the new version where you were reading.
+			if d.Actions != nil {
+				editObject(n, d, kind, namespace, name, func() { load(false, true) })
+			}
+			return nil
 		}
 
 		return event
@@ -146,8 +152,8 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 		Namespace: namespace,
 		View:      view,
 		Focus:     []tview.Primitive{view},
-		Keys:      yamlKeys,
-		Help:      yamlHelp,
+		Keys:      yamlKeys(d.Actions != nil),
+		Help:      yamlHelp(d.Actions != nil),
 		Refresh: func(manual bool) {
 			// Like descriptions, YAML only reloads on r so the text doesn't move while reading.
 			if manual {

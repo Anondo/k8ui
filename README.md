@@ -30,6 +30,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 - **Secrets and ConfigMaps:** view decoded values. Secrets stay masked until you reveal them, and you can copy a value without revealing it.
 - **Safe actions:** press `a` on a pod or other resource for what you can do to it: Rollout restart (`R`), Scale (`S`) or Delete (`d`). Every change asks first and shows the context and namespace it will hit. Restarts, scaling, and deleting a pod that a controller will replace need only a `y` or the new count; anything that can't be undone, such as other deletes or scaling to 0, needs the name typed. Scaling warns when an autoscaler manages the workload. On a node, press `a` to Cordon or Uncordon it (`C`) or Drain it (`D`): the drain dialog lists the pods it will evict and warns about pods that won't come back, `emptyDir` data that will be lost, and the only schedulable node. Evictions respect PodDisruptionBudgets, and progress shows in the title. Start with `--read-only` to turn actions off.
 - **YAML:** view any object as `kubectl get -o yaml` shows it, with Secret values masked.
+- **Edit YAML:** press `e` on the YAML screen, or in the `a` menu, to edit an object in `$KUBE_EDITOR`, `$EDITOR` or `vi`, like `kubectl edit`. Save and quit, and k8ui checks the edit on the server (a dry run), shows the diff, and saves it when you press `y`. A rejected edit reopens with the reason on top and your changes kept. If the object changed meanwhile, nothing is overwritten: the editor reopens on the latest version, listing your changes to redo.
 - **Context switching:** switch between kubeconfig contexts without restarting.
 - **Auto-refresh:** with a manual refresh on `r`.
 - **Mouse support:** click to select a row, and double-click to open it as Enter would. Click anything in the Keys box, such as Logs, Shell or YAML, to run it on the selected row.
@@ -83,7 +84,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `--context` | current context | Kubeconfig context to use |
 | `-n`, `--namespace` | the context's namespace | Namespace to use |
 | `--refresh` | `5s` | Auto-refresh interval (`0` turns it off) |
-| `--read-only` | off | Only look: no deleting, restarting, scaling or node actions |
+| `--read-only` | off | Only look: no editing, deleting, restarting, scaling or node actions |
 
 ### Finding your way around
 

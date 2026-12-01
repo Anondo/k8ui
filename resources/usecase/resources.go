@@ -64,6 +64,13 @@ func (r *Resources) YAML(ctx context.Context, kind domain.Kind, namespace, name 
 		return "", err
 	}
 
+	return objectYAML(raw, kind, name, redactSecretData)
+}
+
+// objectYAML converts an object from the API (JSON) to YAML, without managedFields; redactSecretData masks
+// Secret values.
+func objectYAML(raw []byte, kind domain.Kind, name string, redactSecretData bool) (string, error) {
+
 	// UseNumber keeps integers exact (no float64 round trip, no 1e+06).
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()

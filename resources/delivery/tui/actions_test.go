@@ -30,6 +30,45 @@ type fakeActions struct {
 	plan        *domain.DrainPlan
 	planErr     error
 	blocked     []string // pods a PodDisruptionBudget protects during a drain
+	yamls       []string // EditYAML's answers in turn; the last repeats
+	yamlErr     error
+	applyErrs   []error  // ApplyYAML's answers in turn; nil once used up
+	applied     []string // "dry-run: <yaml>" or "save: <yaml>"
+}
+
+func (f *fakeActions) EditYAML(context.Context, domain.Kind, string, string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.yamlErr != nil {
+		return "", f.yamlErr
+	}
+	y := f.yamls[0]
+	if len(f.yamls) > 1 {
+		f.yamls = f.yamls[1:]
+	}
+	return y, nil
+}
+
+func (f *fakeActions) ApplyYAML(_ context.Context, _ domain.Kind, _, _, edited string, dryRun bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	how := "save: "
+	if dryRun {
+		how = "dry-run: "
+	}
+	f.applied = append(f.applied, how+edited)
+	if len(f.applyErrs) == 0 {
+		return nil
+	}
+	err := f.applyErrs[0]
+	f.applyErrs = f.applyErrs[1:]
+	return err
+}
+
+func (f *fakeActions) applies() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.applied...)
 }
 
 func (f *fakeActions) NodeCordoned(context.Context, string) (bool, error) {

@@ -75,6 +75,7 @@ type K8sService interface {
 	Delete(ctx context.Context, group, version, resource, namespace, name string) error
 	Patch(ctx context.Context, group, version, resource, namespace, name, subresource string, patch []byte) error
 	Evict(ctx context.Context, namespace, pod string) error
+	Replace(ctx context.Context, group, version, resource, namespace, name string, object []byte, dryRun bool) error
 	NodeStats(ctx context.Context, name string) (*NodeStats, error)
 	PodContainers(ctx context.Context, namespace, pod string) ([]ContainerData, error)
 	StreamLogs(ctx context.Context, namespace, pod string, opts LogOptions) (io.ReadCloser, error)
@@ -403,6 +404,26 @@ func (ks *K8sSvc) Evict(ctx context.Context, namespace, pod string) error {
 		Error()
 	if err != nil {
 		return fmt.Errorf("failed to evict pod %s: %w", pod, err)
+	}
+
+	return nil
+}
+
+// Replace saves a whole object (JSON), like kubectl replace. The object's metadata.resourceVersion makes it
+// fail with a conflict if the object changed since it was read. dryRun only validates it on the server
+// (including admission webhooks) without saving. Errors wrap the API error.
+func (ks *K8sSvc) Replace(ctx context.Context, group, version, resource, namespace, name string, object []byte, dryRun bool) error {
+
+	req := ks.clientSet.Discovery().RESTClient().Put().
+		AbsPath(resourcePath(group, version, resource, namespace), name).
+		SetHeader("Content-Type", "application/json").
+		Body(object)
+	if dryRun {
+		req = req.Param("dryRun", "All")
+	}
+
+	if err := req.Do(ctx).Error(); err != nil {
+		return fmt.Errorf("failed to save %s %s: %w", resource, name, err)
 	}
 
 	return nil
