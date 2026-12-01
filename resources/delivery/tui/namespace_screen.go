@@ -22,7 +22,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 
 	uc := d.Resources
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(n.Context())
 
 	desc := NewDescribePane(uc, n)
 	items := NewResourceTable("", n.SetFocus)
@@ -32,9 +32,8 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		SetBorder(true).
 		SetTitle(" Resources ")
 
-	// results, guards, sorts and current are only touched on the UI goroutine.
+	// results, sorts and current are only touched on the UI goroutine.
 	results := make([]*kindResult, len(domain.NamespacedKinds))
-	guards := make([]guard, len(domain.NamespacedKinds))
 	sorts := make([]tableSort, len(domain.NamespacedKinds)) // each kind keeps its own sort for the screen's life
 	for i := range sorts {
 		sorts[i] = serverOrder
@@ -135,50 +134,33 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 
 	kinds.Select(0, 0)
 
-	// refresh fetches every kind in parallel so counts stay current and switching kinds is instant.
-	refresh := func(manual bool) {
+	// Every kind is watched while the screen is shown, so the counts stay current and switching kinds is
+	// instant.
+	live := newLiveScreen(n, ctx, d)
+	for i, k := range domain.NamespacedKinds {
+		live.watch(uc, k, domain.Query{Namespace: namespace}, func(u domain.ListUpdate) {
 
-		for i, k := range domain.NamespacedKinds {
-
-			if !guards[i].start(trackIf(n, manual)) {
-				continue
+			switch {
+			case u.Table != nil:
+				results[i] = &kindResult{data: u.Table}
+			case results[i] == nil || results[i].err != nil:
+				results[i] = &kindResult{err: u.Err} // nothing listed yet
 			}
+			kinds.GetCell(i, 1).SetText(countText(results[i]))
 
-			go func(i int, k domain.Kind) {
-
-				reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
-				data, err := uc.List(reqCtx, k, domain.Query{Namespace: namespace})
-				reqCancel()
-
-				n.Queue(func() {
-					guards[i].finish(loadErr(ctx, err))
-
-					// On a failed refresh keep the last good data, shown as stale.
-					if err != nil && results[i] != nil && results[i].err == nil {
-						if current == i {
-							items.SetError(errorText("failed to load "+strings.ToLower(k.Title), err))
-						}
-						return
-					}
-
-					results[i] = &kindResult{data: data, err: err}
-					kinds.GetCell(i, 1).SetText(countText(results[i]))
-					if current == i {
-						showKind(i)
-					}
-				})
-			}(i, k)
-		}
-
-		if manual {
-			desc.Refresh()
-		}
+			if current == i {
+				showKind(i)
+				// Rows already shown stay, marked stale.
+				if u.Err != nil && results[i].err == nil {
+					items.SetError(errorText("failed to load "+strings.ToLower(k.Title), u.Err))
+				}
+			}
+		})
 	}
 
-	refresh(false)
-
-	// a opens the actions menu for the selected item; d deletes it (both ask first).
-	bindActions(n, d, items, func() domain.Kind { return domain.NamespacedKinds[current] }, func() { refresh(false) })
+	// a opens the actions menu for the selected item; d deletes it (both ask first). Changes show up
+	// through the watches.
+	bindActions(n, d, items, func() domain.Kind { return domain.NamespacedKinds[current] }, nil)
 
 	content := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(kinds, 22, 0, true).
@@ -188,20 +170,26 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		AddItem(content, 0, 3, true).
 		AddItem(desc.View(), 0, 2, false)
 
-	return &nav.Screen{
+	return live.attach(&nav.Screen{
 		Name:      namespace,
 		Namespace: namespace,
 		View:      view,
 		Focus:     []tview.Primitive{kinds, items.View(), desc.View()},
 		Keys:      namespaceKeys(d.Actions != nil),
 		Help:      namespaceHelp(d.Actions != nil),
-		Refresh:   refresh,
-		OnEsc:     func() bool { return clearFocusedFilter(items) },
+		Refresh: func(manual bool) {
+			// The lists are live; r lists them again and reloads the description.
+			if manual {
+				live.refresh()
+				desc.Refresh()
+			}
+		},
+		OnEsc: func() bool { return clearFocusedFilter(items) },
 		OnClose: func() {
 			cancel()
 			desc.Stop()
 		},
-	}
+	})
 }
 
 // countText renders a kind's item count for the Resources list.

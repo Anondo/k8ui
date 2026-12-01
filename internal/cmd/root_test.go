@@ -73,13 +73,13 @@ func TestGlobalHelp(t *testing.T) {
 	t.Cleanup(func() { refreshInterval = saved })
 
 	refreshInterval = 5 * time.Second
-	if h := globalHelp(); !strings.Contains(h, "every 5s automatically too") {
-		t.Errorf("help with auto-refresh missing the interval:\n%s", h)
+	if h := globalHelp(); !strings.Contains(h, "Node usage is polled every 5s") {
+		t.Errorf("help with polling missing the interval:\n%s", h)
 	}
 
 	refreshInterval = 0
-	if h := globalHelp(); !strings.Contains(h, "manual only (--refresh 0)") {
-		t.Errorf("help with auto-refresh off missing the manual note:\n%s", h)
+	if h := globalHelp(); !strings.Contains(h, "Node usage is polled only on r (--refresh 0)") {
+		t.Errorf("help with polling off missing the manual note:\n%s", h)
 	}
 
 	for _, key := range []string{"Tab", "Esc", "F ", "c ", "? ", "q ", "Double-click", "Keys box"} {

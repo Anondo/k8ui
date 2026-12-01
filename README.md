@@ -34,7 +34,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 - **YAML:** view any object as `kubectl get -o yaml` shows it, with Secret values masked.
 - **Edit YAML:** press `e` on the YAML screen, or in the `a` menu, to edit an object in `$KUBE_EDITOR`, `$EDITOR` or `vi`, like `kubectl edit`. Save and quit, and k8ui checks the edit on the server (a dry run), shows the diff, and saves it when you press `y`. A rejected edit reopens with the reason on top and your changes kept. If the object changed meanwhile, nothing is overwritten: the editor reopens on the latest version, listing your changes to redo.
 - **Context switching:** switch between kubeconfig contexts without restarting.
-- **Auto-refresh:** with a manual refresh on `r`.
+- **Live updates:** lists follow the cluster as it changes, using Kubernetes watches like `kubectl get -w`, so a crashing pod or a finished rollout shows up at once. The title shows a green `●` while live, `⟳ reconnecting…` while a connection recovers, or `polling every 5s` where the cluster doesn't allow watching. Only the screen you're looking at is watched, and `r` reloads everything.
 - **Mouse support:** click to select a row, and double-click to open it as Enter would. Click anything in the Keys box, such as Logs, Shell or YAML, to run it on the selected row.
 
 ## How to install
@@ -86,7 +86,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `--kubeconfig` | `$KUBECONFIG` or `~/.kube/config` | Kubeconfig file to use |
 | `--context` | current context | Kubeconfig context to use |
 | `-n`, `--namespace` | the context's namespace | Namespace to use |
-| `--refresh` | `5s` | Auto-refresh interval (`0` turns it off) |
+| `--refresh` | `5s` | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch (`0`: only on `r`) |
 | `--read-only` | off | Only look: no editing, deleting, restarting, scaling or node actions |
 
 ### Finding your way around
@@ -104,7 +104,7 @@ Every screen shows its main keys in the Keys box. Press **?** to see them all.
 |---|---|
 | `Tab` / `Shift+Tab` | Next / previous panel |
 | `Esc` | Back, or close a dialog |
-| `r` | Refresh now |
+| `r` | Reload everything now |
 | `F` | Port-forwards |
 | `c` | Switch kubeconfig context (stops port-forwards) |
 | `?` | All keys for this screen |

@@ -61,7 +61,7 @@ func TestCordonAndUncordon(t *testing.T) {
 
 	act := &fakeActions{}
 	h, res := nodeActionsHarness(t, act)
-	_, before := res.lastQuery("nodes")
+	_, lists := res.lastQuery("nodes")
 
 	// A schedulable node is offered Cordon; running pods stay, so y is enough.
 	h.rune('C')
@@ -71,7 +71,9 @@ func TestCordonAndUncordon(t *testing.T) {
 	}
 	h.rune('y')
 	h.waitFor("✓ cordoned node/node-1")
-	h.eventually("nodes reloaded", func() bool { _, n := res.lastQuery("nodes"); return n > before })
+	if _, n := res.lastQuery("nodes"); n != lists || res.watching("nodes") != 1 {
+		t.Errorf("after cordoning: %d lists (want %d), %d watches (want 1)", n, lists, res.watching("nodes"))
+	}
 
 	// A cordoned node is offered Uncordon.
 	act.mu.Lock()

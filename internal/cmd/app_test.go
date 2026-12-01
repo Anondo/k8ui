@@ -297,7 +297,7 @@ func TestRunForwardsKeyAndHelp(t *testing.T) {
 	a.waitFor("Nodes (Enter to open)")
 
 	a.rune('?')
-	a.waitFor("Switch kubeconfig context (stops port-forwards)", "manual only (--refresh 0)")
+	a.waitFor("Switch kubeconfig context (stops port-forwards)", "only on r (--refresh 0)")
 	a.key(tcell.KeyEsc)
 
 	a.rune('q')

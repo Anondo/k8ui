@@ -18,10 +18,11 @@ type fakeResources struct {
 	yaml      string
 	yamlErr   error
 	yamlCalls []bool // redact flag per YAML call
+	watchers  map[string][]chan domain.ListUpdate
 }
 
 func newFakeResources() *fakeResources {
-	return &fakeResources{tables: map[string]*domain.Table{}, listErr: map[string]error{}, queries: map[string][]domain.Query{}}
+	return &fakeResources{tables: map[string]*domain.Table{}, listErr: map[string]error{}, queries: map[string][]domain.Query{}, watchers: map[string][]chan domain.ListUpdate{}}
 }
 
 func (f *fakeResources) set(resource string, t *domain.Table, err error) {
@@ -41,6 +42,60 @@ func (f *fakeResources) List(_ context.Context, kind domain.Kind, q domain.Query
 		return t, nil
 	}
 	return &domain.Table{Headers: []string{"NAME"}}, nil
+}
+
+// Watch lists once and reports it live (or reconnecting, if the list fails), then passes on whatever
+// push sends for the kind until ctx ends.
+func (f *fakeResources) Watch(ctx context.Context, kind domain.Kind, q domain.Query, _ domain.WatchOptions, update func(domain.ListUpdate)) {
+
+	t, err := f.List(ctx, kind, q)
+	if err != nil {
+		update(domain.ListUpdate{Err: err, State: domain.WatchReconnecting})
+	} else {
+		update(domain.ListUpdate{Table: t, State: domain.WatchLive})
+	}
+
+	ch := make(chan domain.ListUpdate, 8)
+	f.mu.Lock()
+	f.watchers[kind.Resource] = append(f.watchers[kind.Resource], ch)
+	f.mu.Unlock()
+
+	defer func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		list := f.watchers[kind.Resource]
+		for i, c := range list {
+			if c == ch {
+				f.watchers[kind.Resource] = append(list[:i], list[i+1:]...)
+				break
+			}
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case u := <-ch:
+			update(u)
+		}
+	}
+}
+
+// push sends u to every open watch of resource, as a change in the cluster would.
+func (f *fakeResources) push(resource string, u domain.ListUpdate) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, ch := range f.watchers[resource] {
+		ch <- u
+	}
+}
+
+// watching counts the open watches of resource.
+func (f *fakeResources) watching(resource string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.watchers[resource])
 }
 
 func (f *fakeResources) lastQuery(resource string) (domain.Query, int) {

@@ -50,7 +50,7 @@ func TestRolloutRestart(t *testing.T) {
 	act := &fakeActions{}
 	h, res := actionsHarness(t, act)
 	h.showKind(deploymentsRow, "api")
-	_, before := res.lastQuery("deployments")
+	_, lists := res.lastQuery("deployments")
 
 	// R asks first; pods are replaced gradually, so a y is enough, and Cancel is the default.
 	h.rune('R')
@@ -73,7 +73,9 @@ func TestRolloutRestart(t *testing.T) {
 	if got := act.made(); len(got) != 1 || got[0] != "restart Deployment web/api" {
 		t.Errorf("changes = %v, want the restart", got)
 	}
-	h.eventually("deployments reloaded", func() bool { _, n := res.lastQuery("deployments"); return n > before })
+	if _, n := res.lastQuery("deployments"); n != lists || res.watching("deployments") != 1 {
+		t.Errorf("after the restart: %d lists (want %d), %d watches (want 1)", n, lists, res.watching("deployments"))
+	}
 
 	// A failure (e.g. a paused Deployment) is reported.
 	act.mu.Lock()

@@ -31,15 +31,21 @@ func (r *Resources) List(ctx context.Context, kind domain.Kind, query domain.Que
 		return nil, err
 	}
 
-	// Across namespaces the server omits NAMESPACE, so add it like `kubectl get -A` does.
-	withNamespace := query.Namespace == "" && hasNamespacedRows(td.Rows)
+	return toTable(td.Headers, td.Rows, query), nil
+}
 
-	tbl := &domain.Table{Headers: td.Headers}
+// toTable builds the listing shown for rows. Across namespaces the server omits NAMESPACE, so it's added
+// like `kubectl get -A` does.
+func toTable(headers []string, rows []service.TableRowData, query domain.Query) *domain.Table {
+
+	withNamespace := query.Namespace == "" && hasNamespacedRows(rows)
+
+	tbl := &domain.Table{Headers: headers}
 	if withNamespace {
-		tbl.Headers = append([]string{"NAMESPACE"}, td.Headers...)
+		tbl.Headers = append([]string{"NAMESPACE"}, headers...)
 	}
 
-	for _, row := range td.Rows {
+	for _, row := range rows {
 		cells := row.Cells
 		if withNamespace {
 			cells = append([]string{row.Namespace}, cells...)
@@ -47,7 +53,7 @@ func (r *Resources) List(ctx context.Context, kind domain.Kind, query domain.Que
 		tbl.Rows = append(tbl.Rows, domain.Row{Namespace: row.Namespace, Name: row.Name, Cells: cells})
 	}
 
-	return tbl, nil
+	return tbl
 }
 
 // redacted replaces secret values in YAML until the user reveals them.

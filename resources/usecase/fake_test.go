@@ -12,6 +12,7 @@ type fakeK8s struct {
 	service.K8sService
 
 	table              func(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*service.TableData, error)
+	watchTable         func(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string, from *service.TableData, onEvent func(service.TableEvent)) error
 	describe           func(ctx context.Context, group, kind, namespace, name string) (string, error)
 	get                func(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	delete             func(ctx context.Context, group, version, resource, namespace, name string) error
@@ -34,6 +35,10 @@ type fakeK8s struct {
 
 func (f *fakeK8s) Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*service.TableData, error) {
 	return f.table(ctx, group, version, resource, namespace, fieldSelector, labelSelector)
+}
+
+func (f *fakeK8s) WatchTable(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string, from *service.TableData, onEvent func(service.TableEvent)) error {
+	return f.watchTable(ctx, group, version, resource, namespace, fieldSelector, labelSelector, from, onEvent)
 }
 
 func (f *fakeK8s) Describe(ctx context.Context, group, kind, namespace, name string) (string, error) {

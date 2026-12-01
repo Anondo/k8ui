@@ -19,7 +19,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 
 	uc, nuc := d.Resources, d.Nodes
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(n.Context())
 
 	desc := NewDescribePane(uc, n)
 
@@ -39,7 +39,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 		SetBorder(true).
 		SetTitle(" Usage ")
 
-	var podsGuard, usageGuard guard
+	var usageGuard guard
 	hasUsage := false // UI goroutine only
 
 	// loadUsage refreshes the Usage box; a failure after a good load only marks it stale.
@@ -72,27 +72,30 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 		}()
 	}
 
+	// The pods update live; usage comes from metrics, which can't be watched, so it's polled.
+	live := newLiveScreen(n, ctx, d)
+	live.watch(uc, domain.KindPod, domain.Query{FieldSelector: "spec.nodeName=" + node}, showIn(pods, domain.KindPod,
+		func(data *domain.Table) {
+			pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))
+		}))
+	loadUsage(false)
+
 	refresh := func(manual bool) {
-		loadTable(ctx, n, uc, domain.KindPod, domain.Query{FieldSelector: "spec.nodeName=" + node}, pods, &podsGuard, manual,
-			func(data *domain.Table) {
-				pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))
-			})
 		loadUsage(manual)
 		if manual {
+			live.refresh()
 			desc.Refresh()
 		}
 	}
 
-	refresh(false)
-
-	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, func() { refresh(false) })
+	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, nil)
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(usage, 7, 0, false).
 		AddItem(pods.Layout(), 0, 3, true).
 		AddItem(desc.View(), 0, 2, false)
 
-	return &nav.Screen{
+	return live.attach(&nav.Screen{
 		Name:    node,
 		View:    view,
 		Focus:   []tview.Primitive{pods.View(), desc.View()},
@@ -104,7 +107,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 			cancel()
 			desc.Stop()
 		},
-	}
+	})
 }
 
 // renderUsage formats the Usage box: CPU, memory, disk and pod bars plus a status line.

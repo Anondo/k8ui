@@ -1,6 +1,10 @@
 package tui
 
-import "github.com/Anondo/k8ui/domain"
+import (
+	"time"
+
+	"github.com/Anondo/k8ui/domain"
+)
 
 // Deps bundles the usecases the screens need.
 type Deps struct {
@@ -12,4 +16,5 @@ type Deps struct {
 	Shell     domain.ShellUsecase
 	Actions   domain.ActionsUsecase // nil with --read-only: no action menu or action keys
 	Context   string                // kubeconfig context in use, shown in confirmation dialogs
+	Poll      time.Duration         // how often to list what can't be watched (--refresh; 0: only on r)
 }

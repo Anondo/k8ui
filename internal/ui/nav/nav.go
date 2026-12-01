@@ -1,6 +1,7 @@
 package nav
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -21,9 +22,12 @@ type Screen struct {
 	OnClose   func()            // optional cleanup when popped
 	Refresh   func(manual bool) // optional reload; manual is true for the r key
 	OnEsc     func() bool       // optional; returns true when it handled Esc (e.g. cleared a filter), so the screen stays
+	OnHide    func()            // optional; another screen now covers this one (e.g. stop watching)
+	OnShow    func()            // optional; this screen is visible again after being covered
 
 	lastFocus tview.Primitive // restored when returning to this screen
 	page      string
+	live      string // pre-formatted live status for the title, set with SetLive
 }
 
 // Navigator owns the app frame: header row, screen stack, breadcrumb and global keys.
@@ -39,6 +43,8 @@ type Navigator struct {
 
 	closed    chan struct{} // closed by Close; stops the refresh timer and unblocks Queue
 	closeOnce sync.Once
+	ctx       context.Context // cancelled by Close
+	cancel    context.CancelFunc
 
 	// Manual refresh status shown in the title (UI goroutine only).
 	inflight int       // tracked loads still running
@@ -67,7 +73,11 @@ var statusLinger = 3 * time.Second
 // New builds the frame with header (e.g. cluster info) above the screen stack; interval > 0 auto-refreshes the top screen.
 func New(app *tview.Application, header tview.Primitive, interval time.Duration) *Navigator {
 
+	ctx, cancel := context.WithCancel(context.Background())
+
 	n := &Navigator{
+		ctx:    ctx,
+		cancel: cancel,
 		closed: make(chan struct{}),
 		app:    app,
 		pages:  tview.NewPages(),
@@ -155,9 +165,26 @@ func (n *Navigator) Queue(f func()) {
 	}
 }
 
-// Close stops the refresh timer and releases goroutines waiting in Queue; call it once the app has stopped.
+// Close stops the refresh timer, cancels Context and releases goroutines waiting in Queue; call it once
+// the app has stopped.
 func (n *Navigator) Close() {
-	n.closeOnce.Do(func() { close(n.closed) })
+	n.closeOnce.Do(func() {
+		n.cancel()
+		close(n.closed)
+	})
+}
+
+// Context is cancelled when the app stops (Close), e.g. on quitting or switching context. Long-running
+// work, like watches, should derive from it so nothing keeps talking to the old cluster.
+func (n *Navigator) Context() context.Context {
+	return n.ctx
+}
+
+// SetLive sets screen s's live status, shown in the title while s is on top, e.g. a green "●"; "" hides it
+// (UI goroutine only).
+func (n *Navigator) SetLive(s *Screen, status string) {
+	s.live = status
+	n.renderTitle()
 }
 
 // Stop ends the app's event loop (Run returns); safe from any goroutine.
@@ -362,6 +389,9 @@ func (n *Navigator) Push(s *Screen) {
 
 	if top := n.top(); top != nil {
 		top.lastFocus = n.app.GetFocus()
+		if top.OnHide != nil {
+			top.OnHide()
+		}
 	}
 
 	s.page = fmt.Sprintf("screen-%d", len(n.stack))
@@ -394,6 +424,9 @@ func (n *Navigator) Pop() {
 	n.pages.SwitchToPage(prev.page)
 	if prev.lastFocus != nil {
 		n.app.SetFocus(prev.lastFocus)
+	}
+	if prev.OnShow != nil {
+		prev.OnShow()
 	}
 
 	n.refreshChrome()
@@ -442,6 +475,10 @@ func (n *Navigator) renderTitle() {
 	}
 
 	title := " " + tview.Escape(strings.Join(crumbs, " › "))
+
+	if top := n.top(); top != nil && top.live != "" {
+		title += " · " + top.live
+	}
 
 	if n.badge != "" {
 		title += " · " + n.badge

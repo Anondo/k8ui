@@ -150,6 +150,7 @@ func TestTable(t *testing.T) {
 
 	api.handle("/apis/apps/v1/namespaces/web/deployments", metav1.Table{
 		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: "meta.k8s.io/v1"},
+		ListMeta: metav1.ListMeta{ResourceVersion: "100"},
 		ColumnDefinitions: []metav1.TableColumnDefinition{
 			{Name: "Name", Priority: 0},
 			{Name: "Ready", Priority: 0},
@@ -175,6 +176,8 @@ func TestTable(t *testing.T) {
 			{Namespace: "web", Name: "worker", Cells: []string{"worker", "0/1", ""}},
 			{Name: "no-meta", Cells: []string{"no-meta", "1/1", "1h"}},
 		},
+		ResourceVersion: "100",          // to watch from
+		columns:         []int{0, 1, 3}, // the default columns, for watched rows
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Table() =\n%+v\nwant\n%+v", got, want)

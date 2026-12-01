@@ -224,7 +224,7 @@ func TestDeleteManagedPod(t *testing.T) {
 
 	act := &fakeActions{ownerKind: "ReplicaSet", owner: "web-7d4f"}
 	h, res := actionsHarness(t, act)
-	_, before := res.lastQuery("pods")
+	_, lists := res.lastQuery("pods")
 
 	// d asks, showing the cluster and namespace and that the pod will be replaced.
 	h.key(tcell.KeyDown)
@@ -243,7 +243,7 @@ func TestDeleteManagedPod(t *testing.T) {
 		t.Fatalf("Enter on the default button deleted %v", got)
 	}
 
-	// y confirms: the pod is deleted, reported, and the list reloaded.
+	// y confirms: the pod is deleted and reported. The watch shows the change: no need to list again.
 	h.rune('d')
 	h.waitFor("Delete pod/web-1?")
 	h.rune('y')
@@ -251,7 +251,9 @@ func TestDeleteManagedPod(t *testing.T) {
 	if got := act.deletes(); len(got) != 1 || got[0] != "Pod web/web-1" {
 		t.Errorf("deleted %v, want [Pod web/web-1]", got)
 	}
-	h.eventually("pods reloaded", func() bool { _, n := res.lastQuery("pods"); return n > before })
+	if _, n := res.lastQuery("pods"); n != lists || res.watching("pods") != 1 {
+		t.Errorf("after the delete: %d lists (want %d), %d watches (want 1)", n, lists, res.watching("pods"))
+	}
 }
 
 func TestDeleteNeedsTheNameTyped(t *testing.T) {

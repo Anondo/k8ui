@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -52,8 +53,18 @@ type ClusterData struct {
 
 // TableData is a kubectl-get style listing (default columns only).
 type TableData struct {
-	Headers []string
-	Rows    []TableRowData
+	Headers         []string
+	Rows            []TableRowData
+	ResourceVersion string // the list's version: WatchTable follows changes from here
+
+	columns []int // which of the server's columns are shown, for rows that come later from a watch
+}
+
+// TableEvent is one change to a watched listing.
+type TableEvent struct {
+	Type            string // "ADDED", "MODIFIED" or "DELETED"
+	Row             TableRowData
+	ResourceVersion string // the object's version after the change
 }
 
 // TableRowData is one listed object with its display cells.
@@ -69,6 +80,7 @@ type K8sService interface {
 	Contexts() []ContextData
 	ServerVersion(context.Context) (string, error)
 	Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error)
+	WatchTable(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string, from *TableData, onEvent func(TableEvent)) error
 	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
 	Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	List(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error)
@@ -149,6 +161,12 @@ func NewK8s(opts Options) (K8sService, error) {
 
 	// API deprecation warnings are printed to stderr, which would corrupt the TUI.
 	restCfg.WarningHandler = rest.NoWarnings{}
+
+	// client-go allows 5 requests a second by default; a screen opening its lists and watches makes ~20.
+	// These are kubectl's limits.
+	if restCfg.QPS == 0 {
+		restCfg.QPS, restCfg.Burst = 50, 300
+	}
 
 	ks.restCfg = restCfg
 
@@ -252,7 +270,7 @@ func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace
 
 	body, err := req.Do(ctx).Raw()
 	if err != nil {
-		return nil, fmt.Errorf("failed to list %s: %v", resource, err)
+		return nil, fmt.Errorf("failed to list %s: %w", resource, err)
 	}
 
 	var tbl metav1.Table
@@ -264,38 +282,120 @@ func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace
 		return nil, fmt.Errorf("server did not return a table for %s", resource)
 	}
 
-	// Keep priority-0 columns only, i.e. kubectl's default (non -o wide) view.
-	td := &TableData{}
-	var cols []int
-	for i, c := range tbl.ColumnDefinitions {
-		if c.Priority == 0 {
-			cols = append(cols, i)
-			td.Headers = append(td.Headers, strings.ToUpper(c.Name))
-		}
-	}
+	td := &TableData{ResourceVersion: tbl.ResourceVersion}
+	td.columns, td.Headers = defaultColumns(tbl.ColumnDefinitions)
 
 	for _, r := range tbl.Rows {
-
-		cells := make([]string, 0, len(cols))
-		for _, i := range cols {
-			cell := ""
-			if i < len(r.Cells) {
-				cell = formatCell(r.Cells[i])
-			}
-			cells = append(cells, cell)
-		}
-
-		// Rows carry object metadata by default; fall back to the first cell for the name.
-		var meta metav1.PartialObjectMetadata
-		_ = json.Unmarshal(r.Object.Raw, &meta)
-		if meta.Name == "" && len(cells) > 0 {
-			meta.Name = cells[0]
-		}
-
-		td.Rows = append(td.Rows, TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells})
+		row, _ := tableRow(r, td.columns)
+		td.Rows = append(td.Rows, row)
 	}
 
 	return td, nil
+}
+
+// defaultColumns picks kubectl's default (non -o wide) columns, the priority-0 ones, returning their
+// positions and headers.
+func defaultColumns(defs []metav1.TableColumnDefinition) ([]int, []string) {
+
+	var cols []int
+	var headers []string
+	for i, c := range defs {
+		if c.Priority == 0 {
+			cols = append(cols, i)
+			headers = append(headers, strings.ToUpper(c.Name))
+		}
+	}
+
+	return cols, headers
+}
+
+// tableRow converts one server table row, keeping the columns cols; it also returns the object's version.
+func tableRow(r metav1.TableRow, cols []int) (TableRowData, string) {
+
+	cells := make([]string, 0, len(cols))
+	for _, i := range cols {
+		cell := ""
+		if i < len(r.Cells) {
+			cell = formatCell(r.Cells[i])
+		}
+		cells = append(cells, cell)
+	}
+
+	// Rows carry object metadata by default; fall back to the first cell for the name.
+	var meta metav1.PartialObjectMetadata
+	_ = json.Unmarshal(r.Object.Raw, &meta)
+	if meta.Name == "" && len(cells) > 0 {
+		meta.Name = cells[0]
+	}
+
+	return TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells}, meta.ResourceVersion
+}
+
+// WatchTable follows changes to a listing made by Table, from its version, calling onEvent with each
+// changed row in the same columns (as kubectl get -w does). It returns nil when ctx ends or the server
+// closes the watch (it does every half hour or so: watch again from the last version). Errors wrap the
+// API error; a version too old to watch from is apierrors.IsResourceExpired or IsGone: list again.
+func (ks *K8sSvc) WatchTable(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string, from *TableData, onEvent func(TableEvent)) error {
+
+	req := ks.clientSet.Discovery().RESTClient().Get().
+		AbsPath(resourcePath(group, version, resource, namespace)).
+		SetHeader("Accept", tableAccept).
+		Param("watch", "true").
+		Param("resourceVersion", from.ResourceVersion)
+	if fieldSelector != "" {
+		req = req.Param("fieldSelector", fieldSelector)
+	}
+	if labelSelector != "" {
+		req = req.Param("labelSelector", labelSelector)
+	}
+
+	stream, err := req.Stream(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("failed to watch %s: %w", resource, err)
+	}
+	defer func() { _ = stream.Close() }()
+
+	cols := from.columns
+	dec := json.NewDecoder(stream)
+
+	for {
+		var ev struct {
+			Type   string          `json:"type"`
+			Object json.RawMessage `json:"object"`
+		}
+		if err := dec.Decode(&ev); err != nil {
+			if err == io.EOF || ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("watch of %s broke off: %w", resource, err)
+		}
+
+		switch ev.Type {
+		case "ERROR":
+			var status metav1.Status
+			if err := json.Unmarshal(ev.Object, &status); err != nil {
+				return fmt.Errorf("watch of %s failed: %s", resource, ev.Object)
+			}
+			return fmt.Errorf("watch of %s failed: %w", resource, apierrors.FromObject(&status))
+
+		case "ADDED", "MODIFIED", "DELETED":
+			var tbl metav1.Table
+			if err := json.Unmarshal(ev.Object, &tbl); err != nil {
+				return fmt.Errorf("failed to decode a %s change: %v", resource, err)
+			}
+			// Only the first event may repeat the column definitions.
+			if len(tbl.ColumnDefinitions) > 0 {
+				cols, _ = defaultColumns(tbl.ColumnDefinitions)
+			}
+			for _, r := range tbl.Rows {
+				row, rv := tableRow(r, cols)
+				onEvent(TableEvent{Type: ev.Type, Row: row, ResourceVersion: rv})
+			}
+		}
+	}
 }
 
 // Describe returns `kubectl describe` output for a built-in kind, bounded by ctx.

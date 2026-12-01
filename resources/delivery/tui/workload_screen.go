@@ -13,7 +13,7 @@ import (
 // WorkloadPodsScreen lists the pods a workload owns (via its label selector), opened by Enter or l on the workload; l on a pod opens its logs.
 func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name string) *nav.Screen {
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(n.Context())
 
 	ref := strings.ToLower(kind.Kind) + "/" + name
 
@@ -27,25 +27,14 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 	pods.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindPod, r.Namespace, r.Name)) })
 	pods.OnKey('s', func(r domain.Row) { openShell(n, d, r.Namespace, r.Name) })
 
-	// selector and the guards are only touched on the UI goroutine.
-	selector := ""
-	var selGuard, podsGuard guard
+	live := newLiveScreen(n, ctx, d)
 
-	var refresh func(manual bool)
-	refresh = func(manual bool) {
+	// The pods are found by the workload's label selector, then watched. selGuard is UI goroutine only.
+	var selGuard guard
+	resolved := false
 
-		if selector != "" {
-			loadTable(ctx, n, d.Resources, domain.KindPod, domain.Query{Namespace: namespace, LabelSelector: selector}, pods, &podsGuard, manual,
-				func(data *domain.Table) {
-					pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))
-				})
-			if manual {
-				desc.Refresh()
-			}
-			return
-		}
+	findPods := func(manual bool) {
 
-		// First resolve the workload's selector, then list its pods.
 		if !selGuard.start(trackIf(n, manual)) {
 			return
 		}
@@ -53,10 +42,10 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 		go func() {
 
 			reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
-			s, err := d.Logs.PodSelector(reqCtx, kind, namespace, name)
+			selector, err := d.Logs.PodSelector(reqCtx, kind, namespace, name)
 			reqCancel()
 
-			if err == nil && s == "" {
+			if err == nil && selector == "" {
 				err = fmt.Errorf("%s has an empty selector", ref)
 			}
 
@@ -66,21 +55,36 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 					pods.SetError(errorText("failed to find pods", err))
 					return
 				}
-				selector = s
-				refresh(false)
+				resolved = true
+				live.watch(d.Resources, domain.KindPod, domain.Query{Namespace: namespace, LabelSelector: selector}, showIn(pods, domain.KindPod,
+					func(data *domain.Table) {
+						pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))
+					}))
 			})
 		}()
 	}
 
-	refresh(false)
+	findPods(false)
 
-	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, func() { refresh(false) })
+	refresh := func(manual bool) {
+		switch {
+		case !resolved:
+			findPods(manual) // e.g. the workload couldn't be read: try again
+		case manual:
+			live.refresh()
+		}
+		if manual {
+			desc.Refresh()
+		}
+	}
+
+	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, nil)
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(pods.Layout(), 0, 3, true).
 		AddItem(desc.View(), 0, 2, false)
 
-	return &nav.Screen{
+	return live.attach(&nav.Screen{
 		Name:      ref,
 		Namespace: namespace,
 		View:      view,
@@ -93,5 +97,5 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 			cancel()
 			desc.Stop()
 		},
-	}
+	})
 }

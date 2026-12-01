@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Kind identifies a resource type the UI can list and describe.
 type Kind struct {
@@ -31,9 +34,34 @@ type Query struct {
 	LabelSelector string // e.g. "app=api"
 }
 
+// WatchState says how a watched listing is being kept up to date.
+type WatchState int
+
+const (
+	WatchLive         WatchState = iota + 1 // changes arrive as they happen
+	WatchReconnecting                       // the connection dropped; trying again
+	WatchPolling                            // the cluster doesn't allow watching it: listed every WatchOptions.Poll
+)
+
+// ListUpdate is the latest state of a watched listing.
+type ListUpdate struct {
+	Table *Table // the whole listing as it now is; nil until a list has succeeded
+	Err   error  // why the last list or watch failed; nil when all is well
+	State WatchState
+}
+
+// WatchOptions tunes Watch.
+type WatchOptions struct {
+	Resync time.Duration // list again this often, to freshen time-based columns like AGE (0: never)
+	Poll   time.Duration // how often to list when the cluster won't allow a watch (0: list once)
+}
+
 // ResourceUsecase lists and describes resources of any Kind.
 type ResourceUsecase interface {
 	List(ctx context.Context, kind Kind, query Query) (*Table, error)
+	// Watch lists kind, then follows its changes, calling update with the whole listing whenever it
+	// changes (at most a few times a second). It reconnects by itself, and blocks until ctx is done.
+	Watch(ctx context.Context, kind Kind, query Query, opts WatchOptions, update func(ListUpdate))
 	Describe(ctx context.Context, kind Kind, namespace, name string) (string, error)
 	YAML(ctx context.Context, kind Kind, namespace, name string, redactSecretData bool) (string, error)
 }

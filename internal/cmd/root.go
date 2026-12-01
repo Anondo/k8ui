@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	ctui "github.com/Anondo/k8ui/cluster/delivery/tui"
@@ -35,18 +36,21 @@ var rootCMD = &cobra.Command{
 // k8sOpts holds the kubeconfig flag values.
 var k8sOpts service.Options
 
-// refreshInterval is how often the visible screen auto-refreshes (0 disables).
+// refreshInterval is how often to poll what can't be watched, like node usage (0 disables); lists are live.
 var refreshInterval time.Duration
 
 // readOnly hides every action that changes the cluster (delete, restart, scale, node actions).
 var readOnly bool
+
+// quietKlog silences klog once.
+var quietKlog sync.Once
 
 // newApp creates the application for each run; tests replace it to run on a simulated screen.
 var newApp = tview.NewApplication
 
 func init() {
 	f := rootCMD.PersistentFlags()
-	f.DurationVar(&refreshInterval, "refresh", 5*time.Second, "auto-refresh interval, e.g. 2s or 1m (0 disables)")
+	f.DurationVar(&refreshInterval, "refresh", 5*time.Second, "how often to poll what can't be watched live, like node usage, e.g. 2s or 1m (0 disables)")
 	f.StringVar(&k8sOpts.Kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")
 	f.StringVar(&k8sOpts.Context, "context", "", "kubeconfig context to use (default: current-context)")
 	f.StringVarP(&k8sOpts.Namespace, "namespace", "n", "", "namespace to use (default: the context's namespace)")
@@ -55,8 +59,9 @@ func init() {
 
 func k8ui(cmd *cobra.Command, args []string) error {
 
-	// Client libraries log through klog to stderr, which would draw over the TUI.
-	klog.SetLogger(logr.Discard())
+	// Client libraries log through klog to stderr, which would draw over the TUI. Once per process: a
+	// watch from an earlier run may still be winding down, reading the logger.
+	quietKlog.Do(func() { klog.SetLogger(logr.Discard()) })
 
 	// Each context switch rebuilds the whole UI for the new cluster; runApp returns the context to switch to.
 	opts, prev := k8sOpts, k8sOpts
@@ -146,6 +151,7 @@ func runApp(opts service.Options, notice string) (string, error) {
 		Forwards:  forwardUsecase,
 		Shell:     shellUsecase,
 		Context:   clusterInfo.CurrentContext,
+		Poll:      refreshInterval,
 	}
 	if !readOnly {
 		deps.Actions = rusecase.NewActions(k8sService)
@@ -216,15 +222,16 @@ func runningForwards(deps rtui.Deps) int {
 // globalHelp lists the keys that work on every screen, for the ? popup.
 func globalHelp() string {
 
-	refresh := "manual only (--refresh 0)"
+	polled := "only on r (--refresh 0)"
 	if refreshInterval > 0 {
-		refresh = "every " + refreshInterval.String() + " automatically too"
+		polled = "every " + refreshInterval.String()
 	}
 
 	return "" +
 		"[yellow]Global[-]\n" +
 		"  Tab / ⇧Tab     Next / previous panel\n" +
-		"  r              Refresh now (" + refresh + ")\n" +
+		"  r              Reload everything now (lists update live: a green ●)\n" +
+		"                 Node usage is polled " + polled + "\n" +
 		"  Esc            Back, or close a dialog\n" +
 		"  F              Port-forwards\n" +
 		"  c              Switch kubeconfig context (stops port-forwards)\n" +
