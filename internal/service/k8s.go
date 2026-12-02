@@ -443,7 +443,7 @@ func (ks *K8sSvc) Get(ctx context.Context, group, version, resource, namespace, 
 		Do(ctx).
 		Raw()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get %s %s: %v", resource, name, err)
+		return nil, fmt.Errorf("failed to get %s %s: %w", resource, name, err)
 	}
 
 	return body, nil

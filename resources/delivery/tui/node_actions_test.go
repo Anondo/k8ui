@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -116,9 +118,67 @@ func TestDrain(t *testing.T) {
 
 	h.typing("node-1")
 	h.key(tcell.KeyEnter)
-	h.waitFor("✓ drained node-1")
+
+	// The outcome stays in the dialog, which only claims success once the pods are gone, until it's closed.
+	h.waitFor("Draining node/node-1", "✓ Drained node-1: its pods are gone.", "Evicted: web/api-0, web/cache-0", "Close", "✓ drained node-1")
 	if got := act.made(); len(got) != 1 || got[0] != "drain node-1 (5 pods)" {
 		t.Errorf("changes = %v, want the drain with the planned pods", got)
+	}
+	h.key(tcell.KeyEsc)
+	h.waitGone("Draining node/node-1")
+}
+
+func TestDrainStop(t *testing.T) {
+
+	act := &fakeActions{plan: testPlan(), drainHangs: true}
+	h, _ := nodeActionsHarness(t, act)
+
+	h.rune('D')
+	h.waitFor("Type node-1 to confirm:")
+	h.typing("node-1")
+	h.key(tcell.KeyEnter)
+	h.waitFor("Draining node/node-1", "evicted 2/2; waiting for 2 pods to terminate…", "Stop")
+
+	// Esc asks first; n and Esc both go back to the progress, still draining.
+	h.key(tcell.KeyEsc)
+	h.waitFor("Stop draining node/node-1?", "node-1 stays cordoned.")
+	h.rune('n')
+	h.waitFor("Draining node/node-1", "waiting for 2 pods to terminate…")
+	h.key(tcell.KeyEsc)
+	h.waitFor("Stop draining node/node-1?")
+	h.key(tcell.KeyEsc)
+	h.waitFor("Draining node/node-1", "waiting for 2 pods to terminate…")
+
+	// y stops it, and the dialog says what was left.
+	h.key(tcell.KeyEsc)
+	h.waitFor("Stop draining node/node-1?")
+	h.rune('y')
+	h.waitFor("Draining node/node-1", "⚠ Stopped. node-1 stays cordoned.", "Still terminating: web/cache-0", "Close")
+	h.key(tcell.KeyEsc)
+	h.waitGone("Draining node/node-1")
+}
+
+func TestDrainOutcome(t *testing.T) {
+
+	res := domain.DrainResult{Evicted: []string{"web/a"}, Blocked: []string{"web/b"}, Terminating: []string{"web/c"}}
+	for _, tc := range []struct {
+		err          error
+		head, notice string
+	}{
+		{nil, "⚠ node-1 is cordoned, but 1 pod couldn't be evicted.", "PodDisruptionBudget kept 1 pod from being evicted: web/b"},
+		{fmt.Errorf("x: %w", context.Canceled), "⚠ Stopped. node-1 stays cordoned.", "⚠ drain of node-1 stopped; it stays cordoned"},
+		{fmt.Errorf("x: %w", context.DeadlineExceeded), "✗ Timed out after 5m0s. node-1 stays cordoned;", "✗ drain of node-1 timed out"},
+		{errors.New("not allowed"), "✗ Drain stopped: not allowed", "✗ drain of node-1 stopped: not allowed"},
+	} {
+		lines, notice := drainOutcome("node-1", res, tc.err)
+		got := colourTag.ReplaceAllString(strings.Join(lines, "\n"), "")
+		if !strings.HasPrefix(got, tc.head) || !strings.Contains(got, "Evicted: web/a") ||
+			!strings.Contains(got, "kept these from being evicted: web/b") || !strings.Contains(got, "Still terminating: web/c") {
+			t.Errorf("%v: lines = %q", tc.err, got)
+		}
+		if !strings.Contains(notice, tc.notice) {
+			t.Errorf("%v: notice = %q, want %q", tc.err, notice, tc.notice)
+		}
 	}
 }
 
@@ -198,5 +258,17 @@ func TestReadOnlyHasNoNodeActions(t *testing.T) {
 	h.settle()
 	if s := h.text(); strings.Contains(s, "Actions:") || strings.Contains(s, "node/node-1?") {
 		t.Errorf("a node action ran in read-only mode:\n%s", s)
+	}
+}
+
+func TestWrappedHeightWrapsWords(t *testing.T) {
+
+	// Word wrapping needs more rows than the character count suggests: the dialog must not clip the last line.
+	line := "Evicted: qa-drain/movable-6f775f7c7d-ktqvh, qa-drain/scratch-58988b7bdd-8wrhd, qa-shop/db-0"
+	if got, chars := wrappedHeight([]string{line}, 30), (len(line)+29)/30; got <= chars {
+		t.Errorf("wrappedHeight = %d, want more than the %d rows of a character wrap", got, chars)
+	}
+	if got := wrappedHeight([]string{"", "[red]short[-]"}, 30); got != 2 {
+		t.Errorf("empty and tagged lines: %d rows, want 2", got)
 	}
 }

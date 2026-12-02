@@ -19,6 +19,7 @@ type confirmation struct {
 	verb      string   // the confirm button, e.g. "Delete"
 	typed     string   // when set, the name to type before confirming; the dialog turns red
 	run       func()   // makes the change; runs on the UI goroutine after the dialog closes
+	onCancel  func()   // runs on Cancel, n or Esc instead of just closing the dialog, if set
 }
 
 // showConfirm asks before a change. It starts on Cancel. Light changes confirm with y or the button;
@@ -38,6 +39,10 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 		n.CloseModal()
 		c.run()
 	}
+	cancel := n.CloseModal
+	if c.onCancel != nil {
+		cancel = c.onCancel
+	}
 
 	form := newDialogForm()
 
@@ -49,7 +54,7 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 		form.AddFormItem(input)
 	}
 
-	form.AddButton("Cancel", n.CloseModal)
+	form.AddButton("Cancel", cancel)
 	form.AddButton(c.verb, func() {
 		if !heavy || input.GetText() == c.typed {
 			confirm()
@@ -74,7 +79,7 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 				confirm()
 				return nil
 			case 'n', 'N':
-				n.CloseModal()
+				cancel()
 				return nil
 			}
 			return event
@@ -84,6 +89,9 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 	info := newDialogText(lines)
 	form.SetFocus(0) // Cancel, or the name field
 	showDialog(n, c.title+"?", info, wrappedHeight(lines, confirmWidth-4), form, heavy, heavy)
+	if c.onCancel != nil {
+		n.OnModalEsc(c.onCancel)
+	}
 }
 
 // onEnter runs f when Enter is pressed in field; if f returns true, Enter is used up. The form must not see
@@ -162,13 +170,12 @@ func showDialog(n *nav.Navigator, title string, info *tview.TextView, infoHeight
 	n.ShowModal(nav.Centered(box, confirmWidth, infoHeight+formHeight+2), form)
 }
 
-// wrappedHeight estimates how many rows lines take when wrapped at width (colour tags don't count).
+// wrappedHeight counts the rows lines take when word-wrapped at width, as the dialog text wraps them.
 func wrappedHeight(lines []string, width int) int {
 
 	rows := 0
 	for _, line := range lines {
-		n := tview.TaggedStringWidth(line)
-		rows += max(1, (n+width-1)/width)
+		rows += max(1, len(tview.WordWrap(line, width)))
 	}
 
 	return rows

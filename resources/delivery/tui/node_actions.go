@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,7 +12,7 @@ import (
 	"github.com/rivo/tview"
 )
 
-// drainTimeout bounds a whole drain: one eviction request per pod.
+// drainTimeout bounds a whole drain, waiting for the evicted pods included.
 const drainTimeout = 5 * time.Minute
 
 // drainListed is how many pod names a drain dialog lists before "and N more".
@@ -161,33 +162,128 @@ func podNames(list []domain.DrainPod) string {
 	return strings.Join(names, ", ")
 }
 
-// runDrain drains the node in the background, showing progress in the title, then reports the outcome.
+// runDrain drains the node in a progress dialog that Esc can stop, then shows the outcome there until closed.
 func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, done func()) {
 
 	name := tview.Escape(node)
-	n.Notify("[yellow]⟳ draining " + name + "…[-]")
+	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+
+	status := newDialogText(nil)
+	form := newDialogForm()
+	box := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(status, 0, 1, false).
+		AddItem(form, 2, 0, true)
+	box.SetBorder(true).SetTitle(" Draining " + tview.Escape(objectRef(domain.KindNode, node)) + " ")
+
+	finished, stopping := false, false
+	var shown []string
+	setStatus := func(lines ...string) {
+		shown = dialogLines(d, "", lines)
+		status.SetText(joinLines(shown))
+	}
+
+	var showProgress func()
+	askStop := func() {
+		if finished || stopping {
+			return
+		}
+		showConfirm(n, d, confirmation{
+			title:    "Stop draining " + objectRef(domain.KindNode, node),
+			details:  []string{"Pods already evicted stay evicted; " + name + " stays cordoned."},
+			verb:     "Stop",
+			onCancel: showProgress,
+			run: func() {
+				stopping = true
+				cancel()
+				setStatus("[yellow]⟳ stopping…[-]")
+				showProgress()
+			},
+		})
+	}
+	showProgress = func() {
+		height := max(wrappedHeight(shown, confirmWidth-4), 4) + 4 // + form and border
+		n.ShowModal(nav.Centered(box, confirmWidth, height), form)
+		if !finished {
+			n.OnModalEsc(askStop)
+		}
+	}
+
+	form.AddButton("Stop", askStop)
+	setStatus("[yellow]⟳ cordoning…[-]")
+	showProgress()
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 		defer cancel()
 
-		blocked, err := d.Actions.Drain(ctx, node, plan.Pods, func(evicted, total int) {
-			n.Queue(func() { n.Notify(fmt.Sprintf("[yellow]⟳ draining %s: %d/%d evicted…[-]", name, evicted, total)) })
+		res, err := d.Actions.Drain(ctx, node, plan.Pods, func(p domain.DrainProgress) {
+			n.Queue(func() {
+				if !stopping {
+					setStatus(drainProgressLine(p))
+				}
+			})
 		})
 
 		n.Queue(func() {
-			switch {
-			case err != nil:
-				n.Notify("[red]✗ drain of " + name + " stopped: " + tview.Escape(err.Error()) + "[-]")
-			case len(blocked) > 0:
-				n.Notify(fmt.Sprintf("[yellow]⚠ %s is cordoned, but a PodDisruptionBudget kept %s from being evicted: %s[-]",
-					name, pods(len(blocked)), tview.Escape(strings.Join(blocked, ", "))))
-			default:
-				n.Notify("[green]✓ drained " + name + "[-]")
-			}
+			finished = true
+			lines, notice := drainOutcome(name, res, err)
+			setStatus(lines...)
+			form.ClearButtons()
+			form.AddButton("Close", n.CloseModal)
+			showProgress()
+			n.Notify(notice)
 			if done != nil {
 				done()
 			}
 		})
 	}()
+}
+
+// drainProgressLine says how far a drain has got.
+func drainProgressLine(p domain.DrainProgress) string {
+	if p.Waiting {
+		return fmt.Sprintf("[yellow]⟳ evicted %d/%d; waiting for %s to terminate…[-]", p.Evicted, p.Total, pods(p.Terminating))
+	}
+	return fmt.Sprintf("[yellow]⟳ evicting: %d/%d…[-]", p.Evicted, p.Total)
+}
+
+// drainOutcome returns the dialog lines and the title notice for a finished drain.
+func drainOutcome(name string, res domain.DrainResult, err error) ([]string, string) {
+
+	var lines []string
+	if len(res.Evicted) > 0 {
+		lines = append(lines, "Evicted: "+refList(res.Evicted))
+	}
+	if len(res.Blocked) > 0 {
+		lines = append(lines, "[yellow]A PodDisruptionBudget kept these from being evicted: "+refList(res.Blocked)+"[-]")
+	}
+	if len(res.Terminating) > 0 {
+		lines = append(lines, "[yellow]Still terminating: "+refList(res.Terminating)+"[-]")
+	}
+
+	var head, notice string
+	switch {
+	case errors.Is(err, context.Canceled):
+		head = "[yellow]⚠ Stopped. " + name + " stays cordoned.[-]"
+		notice = "[yellow]⚠ drain of " + name + " stopped; it stays cordoned[-]"
+	case errors.Is(err, context.DeadlineExceeded):
+		head = fmt.Sprintf("[red]✗ Timed out after %s. %s stays cordoned; pods with a long grace period may still be shutting down.[-]", drainTimeout, name)
+		notice = "[red]✗ drain of " + name + " timed out[-]"
+	case err != nil:
+		head = "[red]✗ Drain stopped: " + tview.Escape(err.Error()) + "[-]"
+		notice = "[red]✗ drain of " + name + " stopped: " + tview.Escape(err.Error()) + "[-]"
+	case len(res.Blocked) > 0:
+		head = fmt.Sprintf("[yellow]⚠ %s is cordoned, but %s couldn't be evicted.[-]", name, pods(len(res.Blocked)))
+		notice = fmt.Sprintf("[yellow]⚠ %s is cordoned, but a PodDisruptionBudget kept %s from being evicted: %s[-]",
+			name, pods(len(res.Blocked)), refList(res.Blocked))
+	default:
+		head = "[green]✓ Drained " + name + ": its pods are gone.[-]"
+		notice = "[green]✓ drained " + name + "[-]"
+	}
+
+	return append([]string{head}, lines...), notice
+}
+
+// refList joins namespace/name refs for display.
+func refList(refs []string) string {
+	return tview.Escape(strings.Join(refs, ", "))
 }

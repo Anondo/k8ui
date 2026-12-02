@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -220,6 +221,9 @@ func TestGet(t *testing.T) {
 
 	_, err = svc.Get(context.Background(), "", "v1", "configmaps", "web", "missing")
 	mustContain(t, err, "failed to get configmaps missing")
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("Get() error = %v, want it to stay a NotFound for callers", err)
+	}
 }
 
 func TestDescribeUnknownKind(t *testing.T) {

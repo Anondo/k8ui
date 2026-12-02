@@ -29,9 +29,8 @@ type ActionsUsecase interface {
 	Cordon(ctx context.Context, node string, on bool) error
 	// PlanDrain lists what draining a node would do, for the confirmation.
 	PlanDrain(ctx context.Context, node string) (*DrainPlan, error)
-	// Drain cordons the node and evicts plan's pods that aren't skipped, reporting progress after each.
-	// Pods a PodDisruptionBudget protects aren't evicted; they're returned as "namespace/name".
-	Drain(ctx context.Context, node string, pods []DrainPod, progress func(evicted, total int)) (blocked []string, err error)
+	// Drain cordons, evicts the unskipped pods and waits until they're gone; on error the result says what's left.
+	Drain(ctx context.Context, node string, pods []DrainPod, progress func(DrainProgress)) (DrainResult, error)
 
 	// EditYAML returns an object's YAML for editing: fresh from the server, without managedFields, and with
 	// Secret values as they are (base64), like kubectl edit.
@@ -52,7 +51,22 @@ type DrainPlan struct {
 type DrainPod struct {
 	Namespace string
 	Name      string
+	UID       string // tells it apart from a replacement with the same name
 	Skip      string // why it isn't evicted, like kubectl drain: "DaemonSet" or "static"; "" if it is
 	Unmanaged bool   // no controller owns it, so it won't come back
 	EmptyDir  bool   // it has emptyDir volumes, whose data is lost
+}
+
+// DrainProgress is how far a drain has got: evicting, then waiting for Terminating pods to go.
+type DrainProgress struct {
+	Evicted, Total int
+	Waiting        bool
+	Terminating    int
+}
+
+// DrainResult is what a drain did, pods as "namespace/name".
+type DrainResult struct {
+	Evicted     []string
+	Blocked     []string // kept by a PodDisruptionBudget
+	Terminating []string // evicted but not gone when the drain ended early
 }

@@ -236,7 +236,7 @@ func (a *Actions) PlanDrain(ctx context.Context, node string) (*domain.DrainPlan
 	plan := &domain.DrainPlan{}
 	for _, p := range pods.Items {
 
-		dp := domain.DrainPod{Namespace: p.Metadata.Namespace, Name: p.Metadata.Name}
+		dp := domain.DrainPod{Namespace: p.Metadata.Namespace, Name: p.Metadata.Name, UID: string(p.Metadata.UID)}
 		owner := metav1.GetControllerOfNoCopy(&p.Metadata)
 
 		switch {
@@ -307,43 +307,124 @@ func (a *Actions) schedulableNodes(ctx context.Context, node string) (int, error
 	return count, nil
 }
 
-// Drain cordons the node, then evicts the pods one by one. Evictions respect PodDisruptionBudgets: a pod
-// one protects is skipped and returned, rather than waited for. Pods already gone count as evicted. The
-// node stays cordoned whatever happens, so nothing new lands on it.
-func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod, progress func(evicted, total int)) ([]string, error) {
+// drainPoll is how often a drain checks whether evicted pods are gone (a var so tests can shorten it).
+var drainPoll = time.Second
 
-	if err := a.Cordon(ctx, node, true); err != nil {
-		return nil, err
+// Drain cordons the node, evicts its unskipped pods (PDB-blocked ones are reported) and waits until they're gone.
+func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod, progress func(domain.DrainProgress)) (domain.DrainResult, error) {
+
+	var res domain.DrainResult
+	report := func(p domain.DrainProgress) {
+		if progress != nil {
+			progress(p)
+		}
 	}
 
-	var evict []domain.DrainPod
+	if err := a.Cordon(ctx, node, true); err != nil {
+		return res, err
+	}
+
+	var evict, evicted []domain.DrainPod
 	for _, p := range pods {
 		if p.Skip == "" {
 			evict = append(evict, p)
 		}
 	}
 
-	var blocked []string
-	evicted := 0
 	for _, p := range evict {
 
 		err := a.k8sSvc.Evict(ctx, p.Namespace, p.Name)
 		switch {
 		case err == nil || apierrors.IsNotFound(err):
-			evicted++
+			evicted = append(evicted, p)
+			res.Evicted = append(res.Evicted, podRef(p))
+		case ctx.Err() != nil:
+			res.Terminating = podRefs(evicted)
+			return res, fmt.Errorf("drain of %s ended while evicting: %w", node, ctx.Err())
 		case apierrors.IsTooManyRequests(err):
-			blocked = append(blocked, p.Namespace+"/"+p.Name)
+			res.Blocked = append(res.Blocked, podRef(p))
 		default:
-			return blocked, fmt.Errorf("couldn't evict %s/%s: %v", p.Namespace, p.Name,
+			res.Terminating = podRefs(evicted)
+			return res, fmt.Errorf("couldn't evict %s: %v", podRef(p),
 				actionError("evict", domain.KindPod, p.Namespace, p.Name, err))
 		}
 
-		if progress != nil {
-			progress(evicted, len(evict))
+		report(domain.DrainProgress{Evicted: len(evicted), Total: len(evict)})
+	}
+
+	// Like kubectl drain, only call it drained once the evicted pods are really gone.
+	left := evicted
+	for {
+		var err error
+		left, err = a.stillThere(ctx, left)
+		if err == nil && len(left) == 0 {
+			return res, nil
+		}
+		if err == nil {
+			report(domain.DrainProgress{Evicted: len(evicted), Total: len(evict), Waiting: true, Terminating: len(left)})
+			select {
+			case <-ctx.Done():
+			case <-time.After(drainPoll):
+				continue
+			}
+		}
+
+		res.Terminating = podRefs(left)
+		if ctx.Err() != nil {
+			return res, fmt.Errorf("drain of %s ended with %s still terminating: %w", node, countPods(len(left)), ctx.Err())
+		}
+		return res, err
+	}
+}
+
+// stillThere returns the pods that still exist; a pod with the same name but another UID is a replacement.
+func (a *Actions) stillThere(ctx context.Context, pods []domain.DrainPod) ([]domain.DrainPod, error) {
+
+	var left []domain.DrainPod
+	k := domain.KindPod
+	for _, p := range pods {
+
+		raw, err := a.k8sSvc.Get(ctx, k.Group, k.Version, k.Resource, p.Namespace, p.Name)
+		switch {
+		case apierrors.IsNotFound(err):
+			continue
+		case ctx.Err() != nil:
+			return pods, ctx.Err()
+		case err != nil:
+			return pods, fmt.Errorf("couldn't check whether %s is gone: %v", podRef(p),
+				actionError("get", k, p.Namespace, p.Name, err))
+		}
+
+		var meta metav1.PartialObjectMetadata
+		if err := json.Unmarshal(raw, &meta); err != nil {
+			return pods, fmt.Errorf("failed to decode pod %s: %v", podRef(p), err)
+		}
+		if p.UID == "" || string(meta.UID) == p.UID {
+			left = append(left, p)
 		}
 	}
 
-	return blocked, nil
+	return left, nil
+}
+
+// countPods counts pods, e.g. "1 pod", "3 pods".
+func countPods(n int) string {
+	if n == 1 {
+		return "1 pod"
+	}
+	return fmt.Sprintf("%d pods", n)
+}
+
+// podRef names a pod as namespace/name.
+func podRef(p domain.DrainPod) string { return p.Namespace + "/" + p.Name }
+
+// podRefs names pods as namespace/name.
+func podRefs(pods []domain.DrainPod) []string {
+	var refs []string
+	for _, p := range pods {
+		refs = append(refs, podRef(p))
+	}
+	return refs
 }
 
 // EditYAML fetches the object and renders it as on the YAML screen, but with Secret values unmasked.

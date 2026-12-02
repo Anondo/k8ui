@@ -62,6 +62,7 @@ type Navigator struct {
 
 	modal      tview.Primitive // open dialog, if any; it gets all keys except Esc
 	modalFocus tview.Primitive // focus to restore when the dialog closes
+	modalEsc   func()          // runs on Esc instead of closing the dialog, if set
 }
 
 // HelpWidth is how many columns of help text fit in the ? popup without wrapping.
@@ -339,6 +340,7 @@ func (n *Navigator) ShowModal(p, focus tview.Primitive) {
 
 	n.modal = p
 	n.modalFocus = n.app.GetFocus()
+	n.modalEsc = nil
 	n.pages.AddPage("modal", p, true, true)
 	n.app.SetFocus(focus)
 }
@@ -352,9 +354,15 @@ func (n *Navigator) CloseModal() {
 
 	n.pages.RemovePage("modal")
 	n.modal = nil
+	n.modalEsc = nil
 	if n.modalFocus != nil {
 		n.app.SetFocus(n.modalFocus)
 	}
+}
+
+// OnModalEsc makes Esc run f instead of closing the open dialog, until it closes (UI goroutine only).
+func (n *Navigator) OnModalEsc(f func()) {
+	n.modalEsc = f
 }
 
 // Centered returns p in a w×h box centred over whatever is behind it.
@@ -507,8 +515,12 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		return event
 	}
 
-	// An open dialog gets every key (so typing works); Esc closes it.
+	// An open dialog gets every key (so typing works); Esc closes it, unless it handles Esc itself.
 	if n.modal != nil {
+		if event.Key() == tcell.KeyEsc && n.modalEsc != nil {
+			n.modalEsc()
+			return nil
+		}
 		if event.Key() == tcell.KeyEsc {
 			n.CloseModal()
 			return nil

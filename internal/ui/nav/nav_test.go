@@ -310,6 +310,27 @@ func TestModalGetsKeys(t *testing.T) {
 	n.CloseModal() // no dialog: no-op
 }
 
+func TestOnModalEsc(t *testing.T) {
+
+	n, _ := newTestNav(t)
+	n.Push(&Screen{View: tview.NewBox()})
+
+	// The dialog handles Esc itself and stays open.
+	escs := 0
+	n.ShowModal(tview.NewBox(), tview.NewBox())
+	n.OnModalEsc(func() { escs++ })
+	if ev := n.handleKey(key(tcell.KeyEsc)); ev != nil || escs != 1 || n.modal == nil {
+		t.Errorf("Esc: consumed=%v handled=%d open=%v, want the hook to run and the dialog to stay", ev == nil, escs, n.modal != nil)
+	}
+
+	// The next dialog starts without the hook.
+	n.ShowModal(tview.NewBox(), tview.NewBox())
+	n.handleKey(key(tcell.KeyEsc))
+	if escs != 1 || n.modal != nil {
+		t.Errorf("a new dialog kept the old Esc hook: handled=%d open=%v", escs, n.modal != nil)
+	}
+}
+
 func TestHelpPopup(t *testing.T) {
 
 	n, app := newTestNav(t)

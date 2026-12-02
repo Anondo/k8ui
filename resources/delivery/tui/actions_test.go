@@ -30,6 +30,7 @@ type fakeActions struct {
 	plan        *domain.DrainPlan
 	planErr     error
 	blocked     []string // pods a PodDisruptionBudget protects during a drain
+	drainHangs  bool     // the drain waits on terminating pods until its context ends
 	yamls       []string // EditYAML's answers in turn; the last repeats
 	yamlErr     error
 	applyErrs   []error  // ApplyYAML's answers in turn; nil once used up
@@ -91,15 +92,22 @@ func (f *fakeActions) PlanDrain(context.Context, string) (*domain.DrainPlan, err
 	return f.plan, f.planErr
 }
 
-func (f *fakeActions) Drain(_ context.Context, node string, pods []domain.DrainPod, progress func(int, int)) ([]string, error) {
+func (f *fakeActions) Drain(ctx context.Context, node string, pods []domain.DrainPod, progress func(domain.DrainProgress)) (domain.DrainResult, error) {
 	if err := f.change(fmt.Sprintf("drain %s (%d pods)", node, len(pods))); err != nil {
-		return nil, err
+		return domain.DrainResult{}, err
 	}
-	progress(1, 2)
-	progress(2, 2)
+	progress(domain.DrainProgress{Evicted: 1, Total: 2})
+	progress(domain.DrainProgress{Evicted: 2, Total: 2, Waiting: true, Terminating: 2})
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.blocked, nil
+	res := domain.DrainResult{Evicted: []string{"web/api-0", "web/cache-0"}, Blocked: f.blocked}
+	hangs := f.drainHangs
+	f.mu.Unlock()
+	if hangs {
+		<-ctx.Done()
+		res.Terminating = []string{"web/cache-0"}
+		return res, fmt.Errorf("drain of %s ended with 1 pod still terminating: %w", node, ctx.Err())
+	}
+	return res, nil
 }
 
 func (f *fakeActions) RolloutRestart(_ context.Context, kind domain.Kind, namespace, name string) error {
