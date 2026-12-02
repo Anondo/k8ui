@@ -130,15 +130,27 @@ func TestPlanDrain(t *testing.T) {
 
 func TestPlanDrainOnlyNode(t *testing.T) {
 
-	// Other nodes that are cordoned or not ready can't take the pods.
-	for name, nodes := range map[string]string{
-		"single node":     nodesWith(),
-		"other cordoned":  nodesWith([3]string{"node-2", "true", "True"}),
-		"other not ready": nodesWith([3]string{"node-2", "false", "False"}),
+	// Other nodes that are cordoned, not ready or tainted against ordinary pods (a control plane) can't take the pods.
+	tainted := func(effect string) string {
+		return `{"items":[{"metadata":{"name":"node-1"},"status":{"conditions":[{"type":"Ready","status":"True"}]}},
+			{"metadata":{"name":"cp"},"spec":{"taints":[{"key":"node-role.kubernetes.io/control-plane","effect":"` + effect + `"}]},
+			 "status":{"conditions":[{"type":"Ready","status":"True"}]}}]}`
+	}
+	for name, tc := range map[string]struct {
+		nodes string
+		only  bool
+	}{
+		"single node":              {nodesWith(), true},
+		"other cordoned":           {nodesWith([3]string{"node-2", "true", "True"}), true},
+		"other not ready":          {nodesWith([3]string{"node-2", "false", "False"}), true},
+		"other NoSchedule":         {tainted("NoSchedule"), true},
+		"other NoExecute":          {tainted("NoExecute"), true},
+		"other PreferNoSchedule":   {tainted("PreferNoSchedule"), false},
+		"other schedulable worker": {nodesWith([3]string{"node-2", "false", "True"}), false},
 	} {
-		plan, err := NewActions(nodeLists(t, `{"items":[]}`, nodes, nil, nil)).PlanDrain(context.Background(), "node-1")
-		if err != nil || !plan.OnlyNode {
-			t.Errorf("%s: OnlyNode = %v, err %v; want true", name, plan != nil && plan.OnlyNode, err)
+		plan, err := NewActions(nodeLists(t, `{"items":[]}`, tc.nodes, nil, nil)).PlanDrain(context.Background(), "node-1")
+		if err != nil || plan.OnlyNode != tc.only {
+			t.Errorf("%s: OnlyNode = %v, err %v; want %v", name, plan != nil && plan.OnlyNode, err, tc.only)
 		}
 	}
 }

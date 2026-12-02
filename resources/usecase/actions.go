@@ -264,7 +264,7 @@ func (a *Actions) PlanDrain(ctx context.Context, node string) (*domain.DrainPlan
 	return plan, nil
 }
 
-// schedulableNodes counts the nodes other than node that are Ready and not cordoned.
+// schedulableNodes counts the other nodes that are Ready, not cordoned and untainted (tolerations aside), so could take the pods.
 func (a *Actions) schedulableNodes(ctx context.Context, node string) (int, error) {
 
 	raw, err := a.k8sSvc.List(ctx, "", "v1", "nodes", "", "")
@@ -279,6 +279,9 @@ func (a *Actions) schedulableNodes(ctx context.Context, node string) (int, error
 			} `json:"metadata"`
 			Spec struct {
 				Unschedulable bool `json:"unschedulable"`
+				Taints        []struct {
+					Effect string `json:"effect"`
+				} `json:"taints"`
 			} `json:"spec"`
 			Status struct {
 				Conditions []struct {
@@ -293,9 +296,15 @@ func (a *Actions) schedulableNodes(ctx context.Context, node string) (int, error
 	}
 
 	count := 0
+nodes:
 	for _, n := range nodes.Items {
 		if n.Metadata.Name == node || n.Spec.Unschedulable {
 			continue
+		}
+		for _, t := range n.Spec.Taints {
+			if t.Effect == "NoSchedule" || t.Effect == "NoExecute" {
+				continue nodes
+			}
 		}
 		for _, c := range n.Status.Conditions {
 			if c.Type == "Ready" && c.Status == "True" {
