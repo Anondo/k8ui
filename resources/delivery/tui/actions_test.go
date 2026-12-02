@@ -93,7 +93,13 @@ func (f *fakeActions) PlanDrain(context.Context, string) (*domain.DrainPlan, err
 }
 
 func (f *fakeActions) Drain(ctx context.Context, node string, pods []domain.DrainPod, progress func(domain.DrainProgress)) (domain.DrainResult, error) {
-	if err := f.change(fmt.Sprintf("drain %s (%d pods)", node, len(pods))); err != nil {
+	var evict []string
+	for _, p := range pods {
+		if p.Skip == "" {
+			evict = append(evict, p.Namespace+"/"+p.Name)
+		}
+	}
+	if err := f.change(fmt.Sprintf("drain %s: %s", node, strings.Join(evict, ", "))); err != nil {
 		return domain.DrainResult{}, err
 	}
 	progress(domain.DrainProgress{Evicted: 1, Total: 2})

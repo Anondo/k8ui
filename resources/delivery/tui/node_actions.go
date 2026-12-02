@@ -74,13 +74,18 @@ func confirmDrain(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 				return
 			}
 
-			showConfirm(n, d, confirmation{
+			c := confirmation{
 				title:   "Drain " + objectRef(domain.KindNode, node),
 				details: drainDetails(plan),
 				verb:    "Drain",
 				typed:   node,
-				run:     func() { runDrain(n, d, node, plan, done) },
-			})
+			}
+			force := false
+			if len(unmanagedPods(plan)) > 0 {
+				c.force = &force
+			}
+			c.run = func() { runDrain(n, d, node, plan, force, done) }
+			showConfirm(n, d, c)
 		})
 	}()
 }
@@ -88,17 +93,15 @@ func confirmDrain(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 // drainDetails describes a drain plan: what's evicted, what stays, and what could go wrong.
 func drainDetails(plan *domain.DrainPlan) []string {
 
-	var evict, unmanaged, emptyDir []domain.DrainPod
+	var evict, emptyDir []domain.DrainPod
+	unmanaged := unmanagedPods(plan)
 	skipped := map[string]int{}
 	for _, p := range plan.Pods {
 		switch {
 		case p.Skip != "":
 			skipped[p.Skip]++
-		default:
+		case !p.Unmanaged:
 			evict = append(evict, p)
-			if p.Unmanaged {
-				unmanaged = append(unmanaged, p)
-			}
 			if p.EmptyDir {
 				emptyDir = append(emptyDir, p)
 			}
@@ -106,9 +109,12 @@ func drainDetails(plan *domain.DrainPlan) []string {
 	}
 
 	var lines []string
-	if len(evict) == 0 {
+	switch {
+	case len(evict) == 0 && len(unmanaged) == 0:
 		lines = append(lines, "No pods to evict: it's only cordoned.")
-	} else {
+	case len(evict) == 0:
+		lines = append(lines, "Cordons it; no pod with a controller to evict.")
+	default:
 		lines = append(lines,
 			fmt.Sprintf("Cordons it, then evicts %s (PDBs are respected):", pods(len(evict))),
 			"  "+podNames(evict))
@@ -126,16 +132,28 @@ func drainDetails(plan *domain.DrainPlan) []string {
 	}
 
 	if len(unmanaged) > 0 {
-		lines = append(lines, "[yellow]No controller, so they won't come back: "+podNames(unmanaged)+"[-]")
+		lines = append(lines, "[yellow]No controller, so they won't come back if evicted: "+podNames(unmanaged)+
+			". They stay on the node unless you tick Force (Tab, then Space).[-]")
 	}
 	if len(emptyDir) > 0 {
 		lines = append(lines, "[yellow]Their emptyDir data is lost: "+podNames(emptyDir)+"[-]")
 	}
-	if plan.OnlyNode && len(evict) > 0 {
+	if plan.OnlyNode && len(evict)+len(unmanaged) > 0 {
 		lines = append(lines, "[red]This is the only schedulable node: evicted pods will have nowhere to go.[-]")
 	}
 
 	return lines
+}
+
+// unmanagedPods returns the pods a drain evicts only when forced: no controller would bring them back.
+func unmanagedPods(plan *domain.DrainPlan) []domain.DrainPod {
+	var list []domain.DrainPod
+	for _, p := range plan.Pods {
+		if p.Skip == "" && p.Unmanaged {
+			list = append(list, p)
+		}
+	}
+	return list
 }
 
 // pods counts pods, e.g. "1 pod", "3 DaemonSet pods".
@@ -163,7 +181,17 @@ func podNames(list []domain.DrainPod) string {
 }
 
 // runDrain drains the node in a progress dialog that Esc can stop, then shows the outcome there until closed.
-func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, done func()) {
+func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, force bool, done func()) {
+
+	// Without Force, pods with no controller stay, like kubectl drain without --force.
+	var left []string
+	todo := append([]domain.DrainPod(nil), plan.Pods...)
+	for i, p := range todo {
+		if p.Skip == "" && p.Unmanaged && !force {
+			todo[i].Skip = "unmanaged"
+			left = append(left, p.Namespace+"/"+p.Name)
+		}
+	}
 
 	name := tview.Escape(node)
 	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
@@ -215,7 +243,7 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, don
 	go func() {
 		defer cancel()
 
-		res, err := d.Actions.Drain(ctx, node, plan.Pods, func(p domain.DrainProgress) {
+		res, err := d.Actions.Drain(ctx, node, todo, func(p domain.DrainProgress) {
 			n.Queue(func() {
 				if !stopping {
 					setStatus(drainProgressLine(p))
@@ -225,7 +253,7 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, don
 
 		n.Queue(func() {
 			finished = true
-			lines, notice := drainOutcome(name, res, err)
+			lines, notice := drainOutcome(name, res, left, err)
 			setStatus(lines...)
 			form.ClearButtons()
 			form.AddButton("Close", n.CloseModal)
@@ -246,8 +274,8 @@ func drainProgressLine(p domain.DrainProgress) string {
 	return fmt.Sprintf("[yellow]⟳ evicting: %d/%d…[-]", p.Evicted, p.Total)
 }
 
-// drainOutcome returns the dialog lines and the title notice for a finished drain.
-func drainOutcome(name string, res domain.DrainResult, err error) ([]string, string) {
+// drainOutcome returns the dialog lines and the title notice for a finished drain; left are pods kept for want of Force.
+func drainOutcome(name string, res domain.DrainResult, left []string, err error) ([]string, string) {
 
 	var lines []string
 	if len(res.Evicted) > 0 {
@@ -259,6 +287,10 @@ func drainOutcome(name string, res domain.DrainResult, err error) ([]string, str
 	if len(res.Terminating) > 0 {
 		lines = append(lines, "[yellow]Still terminating: "+refList(res.Terminating)+"[-]")
 	}
+	if len(left) > 0 {
+		lines = append(lines, "[yellow]Left on the node, no controller (drain with Force to evict them): "+refList(left)+"[-]")
+	}
+	stayed := append(append([]string(nil), res.Blocked...), left...)
 
 	var head, notice string
 	switch {
@@ -271,10 +303,9 @@ func drainOutcome(name string, res domain.DrainResult, err error) ([]string, str
 	case err != nil:
 		head = "[red]✗ Drain stopped: " + tview.Escape(err.Error()) + "[-]"
 		notice = "[red]✗ drain of " + name + " stopped: " + tview.Escape(err.Error()) + "[-]"
-	case len(res.Blocked) > 0:
-		head = fmt.Sprintf("[yellow]⚠ %s is cordoned, but %s couldn't be evicted.[-]", name, pods(len(res.Blocked)))
-		notice = fmt.Sprintf("[yellow]⚠ %s is cordoned, but a PodDisruptionBudget kept %s from being evicted: %s[-]",
-			name, pods(len(res.Blocked)), refList(res.Blocked))
+	case len(stayed) > 0:
+		head = fmt.Sprintf("[yellow]⚠ %s is cordoned, but %s stayed on it.[-]", name, pods(len(stayed)))
+		notice = fmt.Sprintf("[yellow]⚠ %s is cordoned, but %s stayed on it: %s[-]", name, pods(len(stayed)), refList(stayed))
 	default:
 		head = "[green]✓ Drained " + name + ": its pods are gone.[-]"
 		notice = "[green]✓ drained " + name + "[-]"

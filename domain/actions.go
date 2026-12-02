@@ -52,7 +52,7 @@ type DrainPod struct {
 	Namespace string
 	Name      string
 	UID       string // tells it apart from a replacement with the same name
-	Skip      string // why it isn't evicted, like kubectl drain: "DaemonSet" or "static"; "" if it is
+	Skip      string // why it isn't evicted: "DaemonSet", "static" or "unmanaged" (not forced); "" if it is
 	Unmanaged bool   // no controller owns it, so it won't come back
 	EmptyDir  bool   // it has emptyDir volumes, whose data is lost
 }

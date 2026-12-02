@@ -132,7 +132,7 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	form.AddButton("Scale", func() { submit() })
 
 	form.SetFocus(0) // the count
-	showDialog(n, "Scale "+target, info, wrappedHeight(lines, confirmWidth-4), form, true, false)
+	showDialog(n, "Scale "+target, info, wrappedHeight(lines, confirmWidth-4), form, 1, false)
 }
 
 // scaleLine shows the change being made, e.g. "Replicas   3 → 5".

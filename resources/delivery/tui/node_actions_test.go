@@ -103,15 +103,17 @@ func TestDrain(t *testing.T) {
 	act := &fakeActions{plan: testPlan()}
 	h, _ := nodeActionsHarness(t, act)
 
-	// The dialog shows what goes, what stays and what's lost, and needs the name.
+	// The dialog shows what goes, what stays and what's lost, and needs the name; Force starts unticked.
 	h.rune('D')
 	h.waitFor("Drain node/node-1?",
-		"Cordons it, then evicts 3 pods (PDBs are respected):",
-		"web/api-0, web/cache-0, default/debug",
+		"Cordons it, then evicts 2 pods (PDBs are respected):",
+		"web/api-0, web/cache-0",
 		"Stays: 1 DaemonSet pod, 1 static pod.",
-		"No controller, so they won't come back: default/debug",
+		"No controller, so they won't come back if evicted: default/",
+		"debug. They stay on the node unless you tick Force (Tab, then",
 		"Their emptyDir data is lost: web/cache-0",
-		"Type node-1 to confirm:")
+		"Type node-1 to confirm:",
+		"Force: ")
 	if s := h.text(); strings.Contains(s, "only schedulable node") {
 		t.Errorf("other nodes can take the pods, but the dialog says otherwise:\n%s", s)
 	}
@@ -119,13 +121,61 @@ func TestDrain(t *testing.T) {
 	h.typing("node-1")
 	h.key(tcell.KeyEnter)
 
-	// The outcome stays in the dialog, which only claims success once the pods are gone, until it's closed.
-	h.waitFor("Draining node/node-1", "✓ Drained node-1: its pods are gone.", "Evicted: web/api-0, web/cache-0", "Close", "✓ drained node-1")
-	if got := act.made(); len(got) != 1 || got[0] != "drain node-1 (5 pods)" {
-		t.Errorf("changes = %v, want the drain with the planned pods", got)
+	// Without Force the pod with no controller stays, and the outcome says so instead of claiming success.
+	h.waitFor("Draining node/node-1", "⚠ node-1 is cordoned, but 1 pod stayed on it.", "Left on the node, no controller", "default/debug", "Close")
+	if got := act.made(); len(got) != 1 || got[0] != "drain node-1: web/api-0, web/cache-0" {
+		t.Errorf("changes = %v, want only the pods with a controller evicted", got)
 	}
 	h.key(tcell.KeyEsc)
 	h.waitGone("Draining node/node-1")
+}
+
+func TestDrainForce(t *testing.T) {
+
+	act := &fakeActions{plan: testPlan()}
+	h, _ := nodeActionsHarness(t, act)
+
+	// Tab to Force, Space ticks it, Enter confirms (it doesn't untick it).
+	h.rune('D')
+	h.waitFor("Type node-1 to confirm:", "Force: ", "[ ]")
+	h.typing("node-1")
+	h.key(tcell.KeyTab)
+	h.rune(' ')
+	h.waitFor("[x]")
+	h.key(tcell.KeyEnter)
+
+	h.waitFor("✓ Drained node-1: its pods are gone.", "✓ drained node-1")
+	if got := act.made(); len(got) != 1 || got[0] != "drain node-1: web/api-0, web/cache-0, default/debug" {
+		t.Errorf("changes = %v, want the pod with no controller evicted too", got)
+	}
+}
+
+func TestDrainForceNeedsTheName(t *testing.T) {
+
+	act := &fakeActions{plan: testPlan()}
+	h, _ := nodeActionsHarness(t, act)
+
+	// Enter on Force does nothing until the name is typed.
+	h.rune('D')
+	h.waitFor("Type node-1 to confirm:")
+	h.key(tcell.KeyTab)
+	h.rune(' ')
+	h.key(tcell.KeyEnter)
+	h.settle()
+	if s := h.waitFor("Drain node/node-1?", "[x]"); strings.Contains(s, "Draining") || len(act.made()) != 0 {
+		t.Errorf("drained without the name typed: %v\n%s", act.made(), s)
+	}
+}
+
+func TestDrainWithoutUnmanagedPodsHasNoForce(t *testing.T) {
+
+	act := &fakeActions{plan: &domain.DrainPlan{Pods: []domain.DrainPod{{Namespace: "web", Name: "api-0"}}}}
+	h, _ := nodeActionsHarness(t, act)
+
+	h.rune('D')
+	if s := h.waitFor("Type node-1 to confirm:"); strings.Contains(s, "Force:") {
+		t.Errorf("Force offered with no pod that needs it:\n%s", s)
+	}
 }
 
 func TestDrainStop(t *testing.T) {
@@ -165,15 +215,16 @@ func TestDrainOutcome(t *testing.T) {
 		err          error
 		head, notice string
 	}{
-		{nil, "⚠ node-1 is cordoned, but 1 pod couldn't be evicted.", "PodDisruptionBudget kept 1 pod from being evicted: web/b"},
+		{nil, "⚠ node-1 is cordoned, but 2 pods stayed on it.", "⚠ node-1 is cordoned, but 2 pods stayed on it: web/b, web/d"},
 		{fmt.Errorf("x: %w", context.Canceled), "⚠ Stopped. node-1 stays cordoned.", "⚠ drain of node-1 stopped; it stays cordoned"},
 		{fmt.Errorf("x: %w", context.DeadlineExceeded), "✗ Timed out after 5m0s. node-1 stays cordoned;", "✗ drain of node-1 timed out"},
 		{errors.New("not allowed"), "✗ Drain stopped: not allowed", "✗ drain of node-1 stopped: not allowed"},
 	} {
-		lines, notice := drainOutcome("node-1", res, tc.err)
+		lines, notice := drainOutcome("node-1", res, []string{"web/d"}, tc.err)
 		got := colourTag.ReplaceAllString(strings.Join(lines, "\n"), "")
 		if !strings.HasPrefix(got, tc.head) || !strings.Contains(got, "Evicted: web/a") ||
-			!strings.Contains(got, "kept these from being evicted: web/b") || !strings.Contains(got, "Still terminating: web/c") {
+			!strings.Contains(got, "kept these from being evicted: web/b") || !strings.Contains(got, "Still terminating: web/c") ||
+			!strings.Contains(got, "drain with Force to evict them): web/d") {
 			t.Errorf("%v: lines = %q", tc.err, got)
 		}
 		if !strings.Contains(notice, tc.notice) {
@@ -191,7 +242,7 @@ func TestDrainBlockedByABudget(t *testing.T) {
 	h.waitFor("Type node-1 to confirm:")
 	h.typing("node-1")
 	h.key(tcell.KeyEnter)
-	h.waitFor("node-1 is cordoned, but a PodDisruptionBudget kept 1 pod from being evicted: web/api-0")
+	h.waitFor("node-1 is cordoned, but 2 pods stayed on it.", "A PodDisruptionBudget kept these from being evicted: web/api-0")
 }
 
 func TestDrainFailures(t *testing.T) {
@@ -229,6 +280,13 @@ func TestDrainDetails(t *testing.T) {
 	plan = &domain.DrainPlan{Pods: []domain.DrainPod{{Namespace: "kube-system", Name: "proxy", Skip: "DaemonSet"}}, OnlyNode: true}
 	if got, want := text(plan), "No pods to evict: it's only cordoned.\nStays: 1 DaemonSet pod."; got != want {
 		t.Errorf("nothing to evict:\n got %q\nwant %q", got, want)
+	}
+
+	// Only pods with no controller: it's cordoned, and they go only with Force.
+	plan = &domain.DrainPlan{Pods: []domain.DrainPod{{Namespace: "web", Name: "debug", Unmanaged: true}}, OnlyNode: true}
+	got := text(plan)
+	if !strings.HasPrefix(got, "Cordons it; no pod with a controller to evict.") || !strings.Contains(got, "only schedulable node") {
+		t.Errorf("only unmanaged pods: %q", got)
 	}
 
 	// Long lists are cut short.

@@ -20,6 +20,7 @@ type confirmation struct {
 	typed     string   // when set, the name to type before confirming; the dialog turns red
 	run       func()   // makes the change; runs on the UI goroutine after the dialog closes
 	onCancel  func()   // runs on Cancel, n or Esc instead of just closing the dialog, if set
+	force     *bool    // when set, an unticked Force checkbox below the name field writes here
 }
 
 // showConfirm asks before a change. It starts on Cancel. Light changes confirm with y or the button;
@@ -47,11 +48,24 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 	form := newDialogForm()
 
 	var input *tview.InputField
+	fields := 0
 	if heavy {
 		input = tview.NewInputField().
 			SetLabel("Type " + tview.Escape(c.typed) + " to confirm: ").
 			SetFieldWidth(0)
 		form.AddFormItem(input)
+		fields++
+	}
+	var force *tview.Checkbox
+	if c.force != nil {
+		*c.force = false
+		force = tview.NewCheckbox().
+			SetLabel("Force: ").
+			SetUncheckedString(tview.Escape("[ ]")).
+			SetCheckedString(tview.Escape("[x]")).
+			SetChangedFunc(func(on bool) { *c.force = on })
+		form.AddFormItem(force)
+		fields++
 	}
 
 	form.AddButton("Cancel", cancel)
@@ -65,13 +79,24 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 		button := form.GetButton(1)
 		button.SetDisabled(true)
 		input.SetChangedFunc(func(text string) { button.SetDisabled(text != c.typed) })
-		onEnter(input, func() bool {
+		submit := func() bool {
 			if input.GetText() != c.typed {
 				return false
 			}
 			confirm()
 			return true
-		})
+		}
+		onEnter(input, submit)
+		if force != nil {
+			// Space ticks Force; Enter confirms, as in the name field, rather than unticking it.
+			force.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+				if event.Key() == tcell.KeyEnter {
+					submit()
+					return nil
+				}
+				return event
+			})
+		}
 	} else {
 		form.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 			switch event.Rune() {
@@ -88,7 +113,7 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 
 	info := newDialogText(lines)
 	form.SetFocus(0) // Cancel, or the name field
-	showDialog(n, c.title+"?", info, wrappedHeight(lines, confirmWidth-4), form, heavy, heavy)
+	showDialog(n, c.title+"?", info, wrappedHeight(lines, confirmWidth-4), form, fields, heavy)
 	if c.onCancel != nil {
 		n.OnModalEsc(c.onCancel)
 	}
@@ -147,14 +172,10 @@ func newDialogForm() *tview.Form {
 	return form
 }
 
-// showDialog frames info (infoHeight rows) above form, centred, with the form focused. withField makes
-// room for one form field; red marks a change that can't be undone.
-func showDialog(n *nav.Navigator, title string, info *tview.TextView, infoHeight int, form *tview.Form, withField, red bool) {
+// showDialog frames info (infoHeight rows) above form and its fields, centred and focused; red marks a change that can't be undone.
+func showDialog(n *nav.Navigator, title string, info *tview.TextView, infoHeight int, form *tview.Form, fields int, red bool) {
 
-	formHeight := 2 // padding + buttons
-	if withField {
-		formHeight = 4 // padding + field + gap + buttons
-	}
+	formHeight := 2 + 2*fields // padding + each field and its gap + buttons
 
 	box := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(info, infoHeight, 0, false).
