@@ -107,15 +107,16 @@ func TestDrain(t *testing.T) {
 	h.rune('D')
 	h.waitFor("Drain node/node-1?",
 		"Cordons it, then evicts 2 pods (PDBs are respected):",
-		"web/api-0, web/cache-0",
+		"  web/api-0 ",
+		"  web/cache-0 ",
 		"Stays: 1 DaemonSet pod, 1 static pod.",
-		"No controller, so they won't come back if evicted: default/",
-		"debug. They stay on the node unless you tick Force (Tab, then",
-		"Their emptyDir data is lost: web/cache-0",
+		"No controller, so 1 pod won't come back if evicted; they stay",
+		"  default/debug ",
+		"Their emptyDir data is lost:",
 		"Type node-1 to confirm:",
 		"Force: ")
-	if s := h.text(); strings.Contains(s, "only schedulable node") {
-		t.Errorf("other nodes can take the pods, but the dialog says otherwise:\n%s", s)
+	if s := h.text(); strings.Contains(s, "only schedulable node") || strings.Contains(s, "to scroll") {
+		t.Errorf("a short plan needs no warning or scrolling:\n%s", s)
 	}
 
 	h.typing("node-1")
@@ -282,20 +283,61 @@ func TestDrainDetails(t *testing.T) {
 		t.Errorf("nothing to evict:\n got %q\nwant %q", got, want)
 	}
 
-	// Only pods with no controller: it's cordoned, and they go only with Force.
+	// Only pods with no controller: it's cordoned, and they go only with Force. The warning comes first, so scrolling can't hide it.
 	plan = &domain.DrainPlan{Pods: []domain.DrainPod{{Namespace: "web", Name: "debug", Unmanaged: true}}, OnlyNode: true}
-	got := text(plan)
-	if !strings.HasPrefix(got, "Cordons it; no pod with a controller to evict.") || !strings.Contains(got, "only schedulable node") {
-		t.Errorf("only unmanaged pods: %q", got)
+	want := "This is the only schedulable node: evicted pods will have nowhere to go.\n" +
+		"Cordons it; no pod with a controller to evict.\n" +
+		"No controller, so 1 pod won't come back if evicted; they stay on the node unless you tick Force (Tab, then Space):\n" +
+		"  web/debug"
+	if got := text(plan); got != want {
+		t.Errorf("only unmanaged pods:\n got %q\nwant %q", got, want)
 	}
 
-	// Long lists are cut short.
+	// Every pod is listed, one per line, never cut short.
 	plan = &domain.DrainPlan{}
 	for _, n := range []string{"a", "b", "c", "d", "e", "f"} {
 		plan.Pods = append(plan.Pods, domain.DrainPod{Namespace: "web", Name: n})
 	}
-	if got := text(plan); !strings.Contains(got, "evicts 6 pods") || !strings.Contains(got, "web/a, web/b, web/c, web/d, and 2 more") {
-		t.Errorf("long list: %q", got)
+	if got, want := text(plan), "Cordons it, then evicts 6 pods (PDBs are respected):\n  web/a\n  web/b\n  web/c\n  web/d\n  web/e\n  web/f"; got != want {
+		t.Errorf("long list:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestDrainDialogScrollsALongList(t *testing.T) {
+
+	plan := &domain.DrainPlan{}
+	for i := 1; i <= 60; i++ {
+		plan.Pods = append(plan.Pods, domain.DrainPod{Namespace: "web", Name: fmt.Sprintf("pod-%02d", i)})
+	}
+	act := &fakeActions{plan: plan}
+	h, _ := nodeActionsHarness(t, act)
+
+	// The dialog fits the screen and says it scrolls; the name field still has focus.
+	h.rune('D')
+	s := h.waitFor("Drain node/node-1? · ↑/↓ PgUp/PgDn to scroll", "evicts 60 pods", "web/pod-01", "Type node-1 to confirm:")
+	if strings.Contains(s, "web/pod-60") {
+		t.Fatalf("60 pods fit a 50-row screen? the list should scroll:\n%s", s)
+	}
+
+	// PgDn and ↓ reach the last pod; PgUp goes back to the top.
+	for i := 0; i < 5; i++ {
+		h.key(tcell.KeyPgDn)
+	}
+	h.key(tcell.KeyDown)
+	h.waitFor("web/pod-60")
+	h.waitGone("evicts 60 pods")
+	for i := 0; i < 5; i++ {
+		h.key(tcell.KeyPgUp)
+	}
+	h.key(tcell.KeyUp)
+	h.waitFor("evicts 60 pods", "web/pod-01")
+
+	// Typing and Enter still confirm.
+	h.typing("node-1")
+	h.key(tcell.KeyEnter)
+	h.waitFor("Draining node/node-1")
+	if got := act.made(); len(got) != 1 || !strings.HasSuffix(got[0], "web/pod-60") {
+		t.Errorf("changes = %v, want the drain of all 60 pods", got)
 	}
 }
 

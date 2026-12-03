@@ -15,9 +15,6 @@ import (
 // drainTimeout bounds a whole drain, waiting for the evicted pods included.
 const drainTimeout = 5 * time.Minute
 
-// drainListed is how many pod names a drain dialog lists before "and N more".
-const drainListed = 4
-
 // confirmCordon looks up whether the node is cordoned, then offers the opposite. Either way running pods
 // stay, so a y is enough.
 func confirmCordon(n *nav.Navigator, d Deps, r domain.Row, done func()) {
@@ -109,15 +106,17 @@ func drainDetails(plan *domain.DrainPlan) []string {
 	}
 
 	var lines []string
+	if plan.OnlyNode && len(evict)+len(unmanaged) > 0 {
+		lines = append(lines, "[red]This is the only schedulable node: evicted pods will have nowhere to go.[-]")
+	}
 	switch {
 	case len(evict) == 0 && len(unmanaged) == 0:
 		lines = append(lines, "No pods to evict: it's only cordoned.")
 	case len(evict) == 0:
 		lines = append(lines, "Cordons it; no pod with a controller to evict.")
 	default:
-		lines = append(lines,
-			fmt.Sprintf("Cordons it, then evicts %s (PDBs are respected):", pods(len(evict))),
-			"  "+podNames(evict))
+		lines = append(lines, fmt.Sprintf("Cordons it, then evicts %s (PDBs are respected):", pods(len(evict))))
+		lines = append(lines, podLines(evict, "")...)
 	}
 
 	var stays []string
@@ -132,14 +131,13 @@ func drainDetails(plan *domain.DrainPlan) []string {
 	}
 
 	if len(unmanaged) > 0 {
-		lines = append(lines, "[yellow]No controller, so they won't come back if evicted: "+podNames(unmanaged)+
-			". They stay on the node unless you tick Force (Tab, then Space).[-]")
+		lines = append(lines, fmt.Sprintf("[yellow]No controller, so %s won't come back if evicted; they stay on the node unless you tick Force (Tab, then Space):[-]",
+			pods(len(unmanaged))))
+		lines = append(lines, podLines(unmanaged, "yellow")...)
 	}
 	if len(emptyDir) > 0 {
-		lines = append(lines, "[yellow]Their emptyDir data is lost: "+podNames(emptyDir)+"[-]")
-	}
-	if plan.OnlyNode && len(evict)+len(unmanaged) > 0 {
-		lines = append(lines, "[red]This is the only schedulable node: evicted pods will have nowhere to go.[-]")
+		lines = append(lines, "[yellow]Their emptyDir data is lost:[-]")
+		lines = append(lines, podLines(emptyDir, "yellow")...)
 	}
 
 	return lines
@@ -165,19 +163,19 @@ func pods(count int, kind ...string) string {
 	return fmt.Sprintf("%d %s", count, noun)
 }
 
-// podNames lists up to drainListed pods as namespace/name, then how many more.
-func podNames(list []domain.DrainPod) string {
+// podLines lists pods one per line as namespace/name, indented and in colour ("" for none).
+func podLines(list []domain.DrainPod, colour string) []string {
 
-	var names []string
-	for i, p := range list {
-		if i == drainListed {
-			names = append(names, fmt.Sprintf("and %d more", len(list)-drainListed))
-			break
+	var lines []string
+	for _, p := range list {
+		line := "  " + tview.Escape(p.Namespace+"/"+p.Name)
+		if colour != "" {
+			line = "[" + colour + "]" + line + "[-]"
 		}
-		names = append(names, tview.Escape(p.Namespace+"/"+p.Name))
+		lines = append(lines, line)
 	}
 
-	return strings.Join(names, ", ")
+	return lines
 }
 
 // runDrain drains the node in a progress dialog that Esc can stop, then shows the outcome there until closed.
@@ -201,7 +199,9 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, for
 	box := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(status, 0, 1, false).
 		AddItem(form, 2, 0, true)
-	box.SetBorder(true).SetTitle(" Draining " + tview.Escape(objectRef(domain.KindNode, node)) + " ")
+	title := " Draining " + tview.Escape(objectRef(domain.KindNode, node))
+	box.SetBorder(true)
+	scroll := newDialogScroll(status, form)
 
 	finished, stopping := false, false
 	var shown []string
@@ -229,8 +229,9 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, for
 		})
 	}
 	showProgress = func() {
-		height := max(wrappedHeight(shown, confirmWidth-4), 4) + 4 // + form and border
-		n.ShowModal(nav.Centered(box, confirmWidth, height), form)
+		rows := scroll.fit(n, max(wrappedHeight(shown, confirmWidth-4), 4), 2)
+		box.SetTitle(title + scroll.hint() + " ")
+		n.ShowModal(nav.Centered(box, confirmWidth, rows+4), form) // + form and border
 		if !finished {
 			n.OnModalEsc(askStop)
 		}

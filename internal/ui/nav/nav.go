@@ -360,6 +360,12 @@ func (n *Navigator) CloseModal() {
 	}
 }
 
+// DialogRoom returns the rows a dialog can use: the screen area's height as last drawn.
+func (n *Navigator) DialogRoom() int {
+	_, _, _, h := n.pages.GetRect()
+	return h
+}
+
 // OnModalEsc makes Esc run f instead of closing the open dialog, until it closes (UI goroutine only).
 func (n *Navigator) OnModalEsc(f func()) {
 	n.modalEsc = f

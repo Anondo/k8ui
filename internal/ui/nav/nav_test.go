@@ -464,3 +464,12 @@ func TestNextFocus(t *testing.T) {
 		t.Error("nextFocus from an unknown primitive should step from the first")
 	}
 }
+
+func TestDialogRoom(t *testing.T) {
+
+	n, _ := newTestNav(t)
+	n.pages.SetRect(0, 0, 120, 37)
+	if got := n.DialogRoom(); got != 37 {
+		t.Errorf("DialogRoom = %d, want the screen area's 37 rows", got)
+	}
+}

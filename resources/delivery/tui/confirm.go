@@ -176,19 +176,78 @@ func newDialogForm() *tview.Form {
 func showDialog(n *nav.Navigator, title string, info *tview.TextView, infoHeight int, form *tview.Form, fields int, red bool) {
 
 	formHeight := 2 + 2*fields // padding + each field and its gap + buttons
+	scroll := newDialogScroll(info, form)
+	infoHeight = scroll.fit(n, infoHeight, formHeight)
 
 	box := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(info, infoHeight, 0, false).
 		AddItem(form, formHeight, 0, true)
 	box.
 		SetBorder(true).
-		SetTitle(" " + tview.Escape(title) + " ")
+		SetTitle(" " + tview.Escape(title) + scroll.hint() + " ")
 
 	if red {
 		box.SetBorderColor(tcell.ColorRed).SetTitleColor(tcell.ColorRed)
 	}
 
 	n.ShowModal(nav.Centered(box, confirmWidth, infoHeight+formHeight+2), form)
+}
+
+// dialogScroll scrolls a dialog's text with ↑/↓ and PgUp/PgDn when the text is cut to fit the screen.
+type dialogScroll struct {
+	info         *tview.TextView
+	shown, total int // rows of text shown and in all
+}
+
+// newDialogScroll takes ↑/↓ and PgUp/PgDn on form to scroll info, passing other keys to form's own capture.
+func newDialogScroll(info *tview.TextView, form *tview.Form) *dialogScroll {
+
+	s := &dialogScroll{info: info}
+	keys := form.GetInputCapture()
+	form.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+
+		step := 0
+		switch event.Key() {
+		case tcell.KeyUp:
+			step = -1
+		case tcell.KeyDown:
+			step = 1
+		case tcell.KeyPgUp:
+			step = -(s.shown - 1)
+		case tcell.KeyPgDn:
+			step = s.shown - 1
+		}
+		if step == 0 || s.shown >= s.total {
+			if keys != nil {
+				return keys(event)
+			}
+			return event
+		}
+
+		row, _ := info.GetScrollOffset()
+		info.ScrollTo(max(0, min(row+step, s.total-s.shown)), 0)
+		return nil
+	})
+
+	return s
+}
+
+// fit caps total rows of text to what the screen leaves around formHeight rows, and returns the rows to show.
+func (s *dialogScroll) fit(n *nav.Navigator, total, formHeight int) int {
+
+	s.total, s.shown = total, total
+	if room := n.DialogRoom() - formHeight - 2; room > 0 && total > room { // 2: the border
+		s.shown = room
+	}
+	return s.shown
+}
+
+// hint is a title suffix saying the text scrolls, or "" when it all fits.
+func (s *dialogScroll) hint() string {
+	if s.shown < s.total {
+		return " · ↑/↓ PgUp/PgDn to scroll"
+	}
+	return ""
 }
 
 // wrappedHeight counts the rows lines take when word-wrapped at width, as the dialog text wraps them.
