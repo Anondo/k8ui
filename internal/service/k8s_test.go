@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"net/http"
 	"reflect"
 	"testing"
 
@@ -273,5 +274,39 @@ func TestFormatCell(t *testing.T) {
 		if got := formatCell(tt.in); got != tt.want {
 			t.Errorf("formatCell(%#v) = %q, want %q", tt.in, got, tt.want)
 		}
+	}
+}
+
+func TestReadsKeepTheAPIMessage(t *testing.T) {
+
+	svc, api := newTestSvc(t)
+	forbidden := `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,` +
+		`"message":"secrets \"s\" is forbidden: User \"viewer\" cannot get resource \"secrets\" in the namespace \"web\""}`
+	answer := func(code int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	api.handle("/api/v1/namespaces/web/secrets/s", answer(http.StatusForbidden, forbidden))
+	api.handle("/api/v1/namespaces/web/secrets", answer(http.StatusForbidden, forbidden))
+	api.handle("/api/v1/namespaces/web/configmaps/plain", answer(http.StatusInternalServerError, "oops"))
+
+	// The raw client turns a 403 into "unknown"; the API's own message says who may not do what.
+	_, getErr := svc.Get(context.Background(), "", "v1", "secrets", "web", "s")
+	_, listErr := svc.List(context.Background(), "", "v1", "secrets", "web", "")
+	_, tableErr := svc.Table(context.Background(), "", "v1", "secrets", "web", "", "")
+	for name, err := range map[string]error{"Get": getErr, "List": listErr, "Table": tableErr} {
+		mustContain(t, err, `User "viewer" cannot get resource "secrets"`)
+		if !apierrors.IsForbidden(err) {
+			t.Errorf("%s: error = %v, want it to stay a Forbidden", name, err)
+		}
+	}
+
+	// A body that isn't a Status leaves the error as it was.
+	_, err := svc.Get(context.Background(), "", "v1", "configmaps", "web", "plain")
+	if err == nil || !apierrors.IsInternalError(err) {
+		t.Errorf("non-Status body: error = %v, want the original 500", err)
 	}
 }

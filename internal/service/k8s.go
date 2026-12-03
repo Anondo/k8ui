@@ -270,7 +270,7 @@ func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace
 
 	body, err := req.Do(ctx).Raw()
 	if err != nil {
-		return nil, fmt.Errorf("failed to list %s: %w", resource, err)
+		return nil, fmt.Errorf("failed to list %s: %w", resource, statusError(body, err))
 	}
 
 	var tbl metav1.Table
@@ -443,10 +443,19 @@ func (ks *K8sSvc) Get(ctx context.Context, group, version, resource, namespace, 
 		Do(ctx).
 		Raw()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get %s %s: %w", resource, name, err)
+		return nil, fmt.Errorf("failed to get %s %s: %w", resource, name, statusError(body, err))
 	}
 
 	return body, nil
+}
+
+// statusError rebuilds err from the API's Status in body, whose message (e.g. who may not do what) the raw client drops.
+func statusError(body []byte, err error) error {
+	var status metav1.Status
+	if json.Unmarshal(body, &status) != nil || status.Kind != "Status" || status.Message == "" {
+		return err
+	}
+	return &apierrors.StatusError{ErrStatus: status}
 }
 
 // List fetches every object of a resource as one JSON list (namespace "" for all namespaces), optionally
@@ -461,7 +470,7 @@ func (ks *K8sSvc) List(ctx context.Context, group, version, resource, namespace,
 
 	body, err := req.Do(ctx).Raw()
 	if err != nil {
-		return nil, fmt.Errorf("failed to list %s: %w", resource, err)
+		return nil, fmt.Errorf("failed to list %s: %w", resource, statusError(body, err))
 	}
 
 	return body, nil
