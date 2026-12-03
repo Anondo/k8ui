@@ -224,8 +224,15 @@ func TestRunSwitchContext(t *testing.T) {
 	a := next(t, apps)
 	a.waitFor("Context   : dev", "Namespace : ops")
 
-	// c lists the contexts (broken, dev, prod) with dev current; pick prod.
+	// c is copy on the values and YAML screens, so it doesn't open the context picker.
 	a.rune('c')
+	time.Sleep(200 * time.Millisecond)
+	if strings.Contains(a.text(), "Switch context") {
+		t.Fatal("c opened the context picker, so it would steal copy on the values and YAML screens")
+	}
+
+	// K lists the contexts (broken, dev, prod) with dev current; pick prod.
+	a.rune('K')
 	a.waitFor("Switch context", "dev (current)", "prod")
 	a.key(tcell.KeyDown)
 	a.key(tcell.KeyEnter)
@@ -247,7 +254,7 @@ func TestRunSwitchFailureFallsBack(t *testing.T) {
 	a.waitFor("Context   : dev")
 
 	// broken can't load: k8ui comes back on dev and says why.
-	a.rune('c')
+	a.rune('K')
 	a.waitFor("Switch context", "broken")
 	a.key(tcell.KeyUp)
 	a.key(tcell.KeyEnter)
@@ -267,7 +274,7 @@ func TestRunPickingCurrentContextStays(t *testing.T) {
 	a := next(t, apps)
 	a.waitFor("Context   : dev")
 
-	a.rune('c')
+	a.rune('K')
 	a.waitFor("dev (current)")
 	a.key(tcell.KeyEnter) // the current context is preselected
 	a.waitFor("Nodes (Enter to open)")

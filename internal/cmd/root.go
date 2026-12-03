@@ -175,9 +175,9 @@ func runApp(opts service.Options, notice string) (string, error) {
 		}
 	})
 
-	// c switches kubeconfig context: the UI is rebuilt for the chosen one.
+	// K switches kubeconfig context (c is copy on the values and YAML screens): the UI is rebuilt for the chosen one.
 	switchTo := ""
-	navigator.BindKey('c', func() {
+	navigator.BindKey('K', func() {
 
 		warning := ""
 		if n := runningForwards(deps); n > 0 {
@@ -238,7 +238,7 @@ func globalHelp() string {
 		"                 Node usage is polled " + polled + "\n" +
 		"  Esc            Back, or close a dialog\n" +
 		"  F              Port-forwards\n" +
-		"  c              Switch kubeconfig context (stops port-forwards)\n" +
+		"  K              Switch kubeconfig context (stops port-forwards)\n" +
 		"  ?              This help\n" +
 		"  q              Quit (stops port-forwards)\n" +
 		"  Click          Select a row or focus a panel\n" +

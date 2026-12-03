@@ -147,7 +147,7 @@ Every screen shows its main keys in the Keys box. Press **?** to see them all.
 | `Esc` | Back, or close a dialog |
 | `r` | Reload everything now |
 | `F` | Port-forwards |
-| `c` | Switch kubeconfig context (stops port-forwards) |
+| `K` | Switch kubeconfig context (stops port-forwards) |
 | `?` | All keys for this screen |
 | `q` | Quit (stops port-forwards) |
 

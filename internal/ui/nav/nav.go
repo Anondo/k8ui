@@ -528,7 +528,7 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		return event
 	}
 
-	// A focused text field (e.g. a table filter) gets every key, so typing "q" or "c" doesn't quit or switch context.
+	// A focused text field (e.g. a table filter) gets every key, so typing "q" or "K" doesn't quit or switch context.
 	if _, typing := n.app.GetFocus().(*tview.InputField); typing {
 		return event
 	}
