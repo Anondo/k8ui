@@ -164,22 +164,27 @@ func confirmDelete(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, don
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
 
-		ownerKind, owner, err := d.Actions.PodController(ctx, r.Namespace, r.Name)
+		ownerKind, owner, phase, err := d.Actions.PodController(ctx, r.Namespace, r.Name)
 
-		n.Queue(func() { ask(podDeleteDetails(ownerKind, owner, err)) })
+		n.Queue(func() { ask(podDeleteDetails(ownerKind, owner, phase, err)) })
 	}()
 }
 
 // podDeleteDetails says whether a deleted pod comes back, and so whether deleting it is heavy.
-func podDeleteDetails(ownerKind, owner string, err error) ([]string, bool) {
+func podDeleteDetails(ownerKind, owner, phase string, err error) ([]string, bool) {
 
 	by := tview.Escape(ownerKind + " " + owner)
+	finished := phase == "Succeeded" || phase == "Failed"
 
 	switch {
 	case err != nil:
 		return []string{"[yellow]Couldn't check whether a controller will replace this pod.[-]"}, true
+	case ownerKind == "" && finished:
+		return []string{"[yellow]No controller owns this pod and it has finished (" + phase + "): its logs are lost.[-]"}, true
 	case ownerKind == "":
 		return []string{"[yellow]No controller owns this pod: it won't come back.[-]"}, true
+	case finished:
+		return []string{"[yellow]Owned by " + by + ", but it has finished (" + phase + "): nothing replaces it, and its logs are lost.[-]"}, true
 	case ownerKind == "ReplicaSet" || ownerKind == "StatefulSet" || ownerKind == "DaemonSet":
 		return []string{"Managed by " + by + ": a new pod will replace it."}, false
 	case ownerKind == "Job":

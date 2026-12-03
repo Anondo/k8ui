@@ -25,25 +25,30 @@ func NewActions(ksvc service.K8sService) domain.ActionsUsecase {
 	return &Actions{k8sSvc: ksvc}
 }
 
-// PodController returns the controller owning the pod, from its ownerReferences.
-func (a *Actions) PodController(ctx context.Context, namespace, pod string) (string, string, error) {
+// PodController returns the controller owning the pod, from its ownerReferences, and the pod's phase.
+func (a *Actions) PodController(ctx context.Context, namespace, pod string) (string, string, string, error) {
 
 	k := domain.KindPod
 	raw, err := a.k8sSvc.Get(ctx, k.Group, k.Version, k.Resource, namespace, pod)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
-	var meta metav1.PartialObjectMetadata
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return "", "", fmt.Errorf("failed to decode pod %s: %v", pod, err)
+	var obj struct {
+		metav1.ObjectMeta `json:"metadata"`
+		Status            struct {
+			Phase string `json:"phase"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return "", "", "", fmt.Errorf("failed to decode pod %s: %v", pod, err)
 	}
 
-	if ref := metav1.GetControllerOfNoCopy(&meta); ref != nil {
-		return ref.Kind, ref.Name, nil
+	if ref := metav1.GetControllerOfNoCopy(&obj.ObjectMeta); ref != nil {
+		return ref.Kind, ref.Name, obj.Status.Phase, nil
 	}
 
-	return "", "", nil
+	return "", "", obj.Status.Phase, nil
 }
 
 // Delete deletes one object, explaining the common failures in plain words.

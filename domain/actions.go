@@ -10,9 +10,8 @@ var ErrConflict = errors.New("changed since you opened it")
 
 // ActionsUsecase changes cluster state. The screens get none (nil) when k8ui runs with --read-only.
 type ActionsUsecase interface {
-	// PodController returns the kind and name of the controller that owns a pod, e.g. ("ReplicaSet",
-	// "web-7d4f"), or empty strings when nothing does.
-	PodController(ctx context.Context, namespace, pod string) (kind, name string, err error)
+	// PodController returns a pod's controller kind and name ("" if none) and its phase, e.g. "Succeeded".
+	PodController(ctx context.Context, namespace, pod string) (kind, name, phase string, err error)
 	// Delete deletes one object; its dependents (e.g. a Deployment's pods) are deleted in the background.
 	Delete(ctx context.Context, kind Kind, namespace, name string) error
 	// RolloutRestart replaces a workload's pods like kubectl rollout restart (Deployment, StatefulSet, DaemonSet).

@@ -14,8 +14,8 @@ import (
 func TestPodController(t *testing.T) {
 
 	pods := map[string]string{
-		"managed":    `{"metadata":{"name":"web-0","ownerReferences":[{"kind":"Node","name":"n1"},{"kind":"ReplicaSet","name":"web-7d4f","controller":true}]}}`,
-		"standalone": `{"metadata":{"name":"debug"}}`,
+		"managed":    `{"metadata":{"name":"web-0","ownerReferences":[{"kind":"Node","name":"n1"},{"kind":"ReplicaSet","name":"web-7d4f","controller":true}]},"status":{"phase":"Running"}}`,
+		"standalone": `{"metadata":{"name":"debug"},"status":{"phase":"Succeeded"}}`,
 		"broken":     `not json`,
 	}
 
@@ -29,20 +29,20 @@ func TestPodController(t *testing.T) {
 		return []byte(pods[name]), nil
 	}})
 
-	kind, name, err := a.PodController(context.Background(), "web", "managed")
-	if kind != "ReplicaSet" || name != "web-7d4f" || err != nil {
-		t.Errorf("managed pod: got %q %q %v, want the controller ReplicaSet web-7d4f", kind, name, err)
+	kind, name, phase, err := a.PodController(context.Background(), "web", "managed")
+	if kind != "ReplicaSet" || name != "web-7d4f" || phase != "Running" || err != nil {
+		t.Errorf("managed pod: got %q %q %q %v, want the controller ReplicaSet web-7d4f, Running", kind, name, phase, err)
 	}
 
-	kind, name, err = a.PodController(context.Background(), "web", "standalone")
-	if kind != "" || name != "" || err != nil {
-		t.Errorf("standalone pod: got %q %q %v, want no controller", kind, name, err)
+	kind, name, phase, err = a.PodController(context.Background(), "web", "standalone")
+	if kind != "" || name != "" || phase != "Succeeded" || err != nil {
+		t.Errorf("standalone pod: got %q %q %q %v, want no controller, Succeeded", kind, name, phase, err)
 	}
 
-	if _, _, err := a.PodController(context.Background(), "web", "broken"); err == nil {
+	if _, _, _, err := a.PodController(context.Background(), "web", "broken"); err == nil {
 		t.Error("undecodable pod: want an error")
 	}
-	if _, _, err := a.PodController(context.Background(), "web", "missing"); err == nil {
+	if _, _, _, err := a.PodController(context.Background(), "web", "missing"); err == nil {
 		t.Error("failed get: want an error")
 	}
 }

@@ -18,6 +18,7 @@ type fakeActions struct {
 	ownerKind   string
 	owner       string
 	ownerErr    error
+	phase       string // the pod's phase, e.g. "Succeeded"
 	deleteErr   error
 	deleted     []string // "kind namespace/name"
 	replicas    int32
@@ -146,10 +147,10 @@ func (f *fakeActions) made() []string {
 	return append([]string(nil), f.changes...)
 }
 
-func (f *fakeActions) PodController(context.Context, string, string) (string, string, error) {
+func (f *fakeActions) PodController(context.Context, string, string) (string, string, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.ownerKind, f.owner, f.ownerErr
+	return f.ownerKind, f.owner, f.phase, f.ownerErr
 }
 
 func (f *fakeActions) Delete(_ context.Context, kind domain.Kind, namespace, name string) error {
@@ -321,6 +322,26 @@ func TestDeleteStandalonePodNeedsTheName(t *testing.T) {
 	h.waitFor("✓ deleted pod/web-0")
 }
 
+func TestDeleteFinishedJobPodNeedsTheName(t *testing.T) {
+
+	act := &fakeActions{ownerKind: "Job", owner: "migrate", phase: "Succeeded"}
+	h, _ := actionsHarness(t, act)
+
+	// Its Job won't replace it, so y alone must not delete it and lose its logs.
+	h.rune('d')
+	h.waitFor("Delete pod/web-0?", "Owned by Job migrate, but it has finished (Succeeded):", "nothing replaces it, and its logs are lost.", "Type web-0 to confirm:")
+	h.rune('y')
+	h.settle()
+	if got := act.deletes(); len(got) != 0 {
+		t.Fatalf("y deleted a finished Job's pod: %v", got)
+	}
+
+	h.key(tcell.KeyBackspace2)
+	h.typing("web-0")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✓ deleted pod/web-0")
+}
+
 func TestDeleteFailureIsReported(t *testing.T) {
 
 	act := &fakeActions{ownerKind: "ReplicaSet", owner: "web-7d4f",
@@ -393,24 +414,29 @@ func TestPodListsHaveActions(t *testing.T) {
 func TestPodDeleteDetails(t *testing.T) {
 
 	for _, tc := range []struct {
-		kind, name string
-		err        error
-		want       string
-		heavy      bool
+		kind, name, phase string
+		err               error
+		want              string
+		heavy             bool
 	}{
-		{"ReplicaSet", "web-7d4f", nil, "Managed by ReplicaSet web-7d4f: a new pod will replace it.", false},
-		{"StatefulSet", "db", nil, "Managed by StatefulSet db: a new pod will replace it.", false},
-		{"DaemonSet", "agent", nil, "Managed by DaemonSet agent: a new pod will replace it.", false},
-		{"Job", "migrate", nil, "Owned by Job migrate: it starts a new pod if it hasn't finished.", false},
-		{"Node", "node-1", nil, "A static pod of node node-1: the kubelet recreates it.", false},
-		{"Rollout", "web", nil, "Managed by Rollout web, which should replace it.", false},
-		{"", "", nil, "No controller owns this pod: it won't come back.", true},
-		{"", "", errors.New("forbidden"), "Couldn't check whether a controller will replace this pod.", true},
+		{"ReplicaSet", "web-7d4f", "Running", nil, "Managed by ReplicaSet web-7d4f: a new pod will replace it.", false},
+		{"StatefulSet", "db", "Running", nil, "Managed by StatefulSet db: a new pod will replace it.", false},
+		{"DaemonSet", "agent", "Pending", nil, "Managed by DaemonSet agent: a new pod will replace it.", false},
+		{"Job", "migrate", "Running", nil, "Owned by Job migrate: it starts a new pod if it hasn't finished.", false},
+		{"Node", "node-1", "Running", nil, "A static pod of node node-1: the kubelet recreates it.", false},
+		{"Rollout", "web", "Running", nil, "Managed by Rollout web, which should replace it.", false},
+		{"", "", "Running", nil, "No controller owns this pod: it won't come back.", true},
+		{"", "", "Running", errors.New("forbidden"), "Couldn't check whether a controller will replace this pod.", true},
+		// A finished pod is never replaced, whatever owns it, and deleting it loses its logs.
+		{"Job", "migrate", "Succeeded", nil, "Owned by Job migrate, but it has finished (Succeeded): nothing replaces it, and its logs are lost.", true},
+		{"Job", "failing", "Failed", nil, "Owned by Job failing, but it has finished (Failed): nothing replaces it, and its logs are lost.", true},
+		{"ReplicaSet", "web-7d4f", "Failed", nil, "Owned by ReplicaSet web-7d4f, but it has finished (Failed): nothing replaces it, and its logs are lost.", true},
+		{"", "", "Succeeded", nil, "No controller owns this pod and it has finished (Succeeded): its logs are lost.", true},
 	} {
-		lines, heavy := podDeleteDetails(tc.kind, tc.name, tc.err)
+		lines, heavy := podDeleteDetails(tc.kind, tc.name, tc.phase, tc.err)
 		got := colourTag.ReplaceAllString(strings.Join(lines, "\n"), "")
 		if got != tc.want || heavy != tc.heavy {
-			t.Errorf("podDeleteDetails(%q, %q, %v) = %q, heavy %v; want %q, heavy %v", tc.kind, tc.name, tc.err, got, heavy, tc.want, tc.heavy)
+			t.Errorf("podDeleteDetails(%q, %q, %q, %v) = %q, heavy %v; want %q, heavy %v", tc.kind, tc.name, tc.phase, tc.err, got, heavy, tc.want, tc.heavy)
 		}
 	}
 }
