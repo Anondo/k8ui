@@ -175,21 +175,23 @@ func (l *liveScreen) stop(w *watcher) {
 	}
 }
 
-// status shows the watches' combined state in the title: reconnecting if any is, else polling if any
-// is, else live once all have loaded.
+// status shows the watches' combined state in the title: no access if none may be listed, else reconnecting if any is, else polling if any
+// is, else live once all have loaded (lists without access say so themselves).
 func (l *liveScreen) status() {
 
 	if l.screen == nil {
 		return
 	}
 
-	reconnecting, polling, loaded := false, false, len(l.watchers) > 0
+	reconnecting, polling, loaded, denied := false, false, len(l.watchers) > 0, 0
 	for _, w := range l.watchers {
 		switch w.state {
 		case domain.WatchReconnecting:
 			reconnecting = true
 		case domain.WatchPolling:
 			polling = true
+		case domain.WatchNoAccess:
+			denied++
 		case 0:
 			loaded = false
 		}
@@ -197,6 +199,8 @@ func (l *liveScreen) status() {
 
 	text := ""
 	switch {
+	case loaded && denied == len(l.watchers):
+		text = "[red]no access[-]"
 	case reconnecting:
 		text = "[yellow]⟳ reconnecting…[-]"
 	case polling && l.poll > 0:

@@ -25,7 +25,7 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 	// Both lists update live while the overview is shown (it's never closed, so it ends with the app).
 	live := newLiveScreen(n, n.Context(), d)
 	live.watch(uc, domain.KindNode, domain.Query{}, showIn(nodes, domain.KindNode, nil))
-	live.watch(uc, domain.KindNamespace, domain.Query{}, showIn(nss, domain.KindNamespace, nil))
+	live.watch(uc, domain.KindNamespace, domain.Query{}, ownNamespaceWhenDenied(nss, d.Namespace, showIn(nss, domain.KindNamespace, nil)))
 	live.ages(nodes, nss)
 
 	// a opens the node actions (cordon, drain) and editing; changes show up through the watches.
@@ -54,4 +54,18 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 		},
 		OnEsc: func() bool { return clearFocusedFilter(nodes, nss) },
 	})
+}
+
+// ownNamespaceWhenDenied wraps a Namespaces apply func: when namespaces may not be listed, it lists ns (from -n or the context) so Enter can still open it.
+func ownNamespaceWhenDenied(t *ResourceTable, ns string, apply func(domain.ListUpdate)) func(domain.ListUpdate) {
+	return func(u domain.ListUpdate) {
+		if u.State != domain.WatchNoAccess || ns == "" {
+			apply(u)
+			return
+		}
+		t.SetData(&domain.Table{
+			Headers: []string{"NAME", "NOTE"},
+			Rows:    []domain.Row{{Name: ns, Cells: []string{ns, "you can't list namespaces; this one is from -n or your context"}}},
+		})
+	}
 }

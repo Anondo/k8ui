@@ -23,6 +23,7 @@ var (
 //   - the server closes the watch (it does every half hour or so): watch again from the last version;
 //   - the version is too old to watch from (410 Gone): list again;
 //   - the cluster doesn't allow watching (403, 405): list every opts.Poll instead;
+//   - the user may not list it (403): report no access and try again, backing off;
 //   - anything else (e.g. the network): report it, wait (backing off), and list again.
 //
 // Every opts.Resync it lists again anyway, so time-based columns (AGE, "5m ago") don't go stale.
@@ -39,7 +40,11 @@ func (r *Resources) Watch(ctx context.Context, kind domain.Kind, query domain.Qu
 			if ctx.Err() != nil {
 				return
 			}
-			w.send(domain.WatchReconnecting, err)
+			state := domain.WatchReconnecting
+			if apierrors.IsForbidden(err) {
+				state = domain.WatchNoAccess
+			}
+			w.send(state, err)
 			sleep(ctx, &backoff)
 			continue
 		}

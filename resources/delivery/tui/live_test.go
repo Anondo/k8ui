@@ -41,6 +41,79 @@ func TestOverviewIsLive(t *testing.T) {
 	h.waitGone("reconnecting", "(refresh failed)")
 }
 
+// waitWatching waits until each resource has an open watch, so pushed updates reach it.
+func waitWatching(t *testing.T, res *fakeResources, resources ...string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for _, r := range resources {
+		for res.watching(r) == 0 {
+			if time.Now().After(deadline) {
+				t.Fatalf("no watch of %s", r)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+}
+
+func TestOverviewWithoutAccess(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	deps.Namespace = "team-a"
+	forbidden := errors.New(`nodes is forbidden: User "dev" cannot list resource "nodes"`)
+	res.set("nodes", nil, forbidden)
+	res.set("namespaces", nil, errors.New(`namespaces is forbidden: User "dev" cannot list resource "namespaces"`))
+	res.set("pods", podTable("web-1"), nil)
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+
+	// Neither list may be read: the title says so instead of reconnecting forever.
+	waitWatching(t, res, "nodes", "namespaces")
+	res.push("nodes", domain.ListUpdate{State: domain.WatchNoAccess, Err: forbidden})
+	res.push("namespaces", domain.ListUpdate{State: domain.WatchNoAccess, Err: errors.New("namespaces is forbidden")})
+	s := h.waitFor("no access", "nodes is forbidden", "team-a", "you can't list namespaces")
+	if strings.Contains(s, "reconnecting") {
+		t.Errorf("no access shown as reconnecting:\n%s", s)
+	}
+
+	// The namespace from -n or the context is listed, so Enter opens it.
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyEnter)
+	h.waitTop("team-a")
+	h.waitFor("K8UI › team-a", "web-1")
+}
+
+func TestNoAccessToOneListKeepsTheScreenLive(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("nodes", nil, errors.New("nodes is forbidden"))
+	res.set("namespaces", namespacesTable(), nil)
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+
+	// Nodes can't be read but namespaces are live: live, and the panel says why nodes are missing.
+	waitWatching(t, res, "nodes")
+	res.push("nodes", domain.ListUpdate{State: domain.WatchNoAccess, Err: errors.New("nodes is forbidden")})
+	s := h.waitFor("●", "failed to load nodes: nodes is forbidden", "kube-system")
+	if strings.Contains(s, "reconnecting") || strings.Contains(s, "no access") {
+		t.Errorf("one list without access should not mark the screen:\n%s", s)
+	}
+}
+
+func TestNamespacesFallbackNeedsANamespace(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps() // no Namespace
+	res.set("nodes", nodesTable(), nil)
+	res.set("namespaces", nil, errors.New("namespaces is forbidden"))
+
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+	waitWatching(t, res, "namespaces")
+	res.push("namespaces", domain.ListUpdate{State: domain.WatchNoAccess, Err: errors.New("namespaces is forbidden")})
+	h.waitFor("failed to load namespaces: namespaces is forbidden")
+}
+
 func TestPollingIsShown(t *testing.T) {
 
 	for name, tc := range map[string]struct {

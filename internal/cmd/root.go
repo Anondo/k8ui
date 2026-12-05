@@ -155,6 +155,7 @@ func runApp(opts service.Options, notice string) (string, error) {
 		Forwards:  forwardUsecase,
 		Shell:     shellUsecase,
 		Context:   clusterInfo.CurrentContext,
+		Namespace: clusterInfo.SelectedNamespace,
 		Poll:      refreshInterval,
 	}
 	if !readOnly {

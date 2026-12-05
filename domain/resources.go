@@ -42,6 +42,7 @@ const (
 	WatchLive         WatchState = iota + 1 // changes arrive as they happen
 	WatchReconnecting                       // the connection dropped; trying again
 	WatchPolling                            // the cluster doesn't allow watching it: listed every WatchOptions.Poll
+	WatchNoAccess                           // the user may not list it (403); tried again now and then in case that changes
 )
 
 // ListUpdate is the latest state of a watched listing.

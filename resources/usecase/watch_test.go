@@ -326,6 +326,29 @@ func TestWatchRetriesAFailedList(t *testing.T) {
 	u.waitFor(t, "the list", func(up domain.ListUpdate) bool { return up.State == domain.WatchLive && names(up.Table) == "a Running" })
 }
 
+func TestWatchReportsNoAccess(t *testing.T) {
+
+	fastWatches(t)
+
+	forbidden := apierrors.NewForbidden(schema.GroupResource{Resource: "namespaces"}, "", errors.New("cannot list"))
+	c := &watchCluster{listErr: forbidden, watches: []func(context.Context, *service.TableData, func(service.TableEvent)) error{block}}
+	u := startWatch(t, c, domain.Query{}, domain.WatchOptions{})
+
+	// A refused list is no access, not a dropped connection.
+	up := u.waitFor(t, "the refusal", func(up domain.ListUpdate) bool { return up.Err != nil })
+	if up.State != domain.WatchNoAccess || !apierrors.IsForbidden(up.Err) {
+		t.Errorf("refused list = %v %v, want no access with the server's error", up.State, up.Err)
+	}
+
+	// It's tried again, so access granted later shows up without a restart.
+	c.mu.Lock()
+	c.listErr, c.rows = nil, []service.TableRowData{row("", "web", "Active")}
+	c.mu.Unlock()
+	u.waitFor(t, "the list", func(up domain.ListUpdate) bool {
+		return up.State == domain.WatchLive && names(up.Table) == "web Active"
+	})
+}
+
 func TestWatchResyncs(t *testing.T) {
 
 	fastWatches(t)
