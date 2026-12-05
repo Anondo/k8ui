@@ -100,7 +100,7 @@ func TestScale(t *testing.T) {
 		t.Errorf("no HPA, but the dialog warns about one:\n%s", s)
 	}
 	h.key(tcell.KeyBackspace2)
-	h.typing("x5") // letters aren't accepted
+	h.typing("5")
 	h.waitFor("Replicas   2 → 5", "New count:  5")
 
 	// Enter scales: typing the count was the confirmation.
@@ -124,6 +124,142 @@ func TestScale(t *testing.T) {
 	h.settle()
 	if got := act.made(); len(got) != 1 {
 		t.Errorf("changes = %v, want only the first scale", got)
+	}
+}
+
+func TestScaleRejectsInvalidCounts(t *testing.T) {
+
+	cases := map[string]string{
+		"-1":             "can't be negative",
+		"1.5":            "not a whole number",
+		"0x10":           "not a whole number",
+		"80 80":          "not a whole number",
+		"abc":            "not a whole number",
+		"2147483648":     "at most 2147483647",
+		"99999999999999": "at most 2147483647",
+		"-99999999999":   "can't be negative",
+	}
+
+	for typed, why := range cases {
+		t.Run(typed, func(t *testing.T) {
+
+			act := &fakeActions{replicas: 3}
+			h, _ := actionsHarness(t, act)
+			h.showKind(deploymentsRow, "api")
+
+			// The typed text is kept as is and the count line says what's wrong with it.
+			h.rune('S')
+			h.waitFor("New count:  3")
+			h.key(tcell.KeyBackspace2)
+			h.typing(typed)
+			h.waitFor("Replicas   3 → ⚠ "+why)
+			if len(typed) <= 11 {
+				h.waitFor("New count:  " + typed) // kept as typed, not filtered
+			}
+
+			// Enter sends nothing and the dialog stays open.
+			h.key(tcell.KeyEnter)
+			h.settle()
+			if got := act.made(); len(got) != 0 {
+				t.Fatalf("changes = %v, want none for %q", got, typed)
+			}
+			h.waitFor("Scale deployment/api", "⚠ "+why)
+		})
+	}
+}
+
+func TestScaleTrimsSpacesAndPlus(t *testing.T) {
+
+	for _, typed := range []string{" 4", "4 ", "+4"} {
+		act := &fakeActions{replicas: 3}
+		h, _ := actionsHarness(t, act)
+		h.showKind(deploymentsRow, "api")
+
+		h.rune('S')
+		h.waitFor("New count:  3")
+		h.key(tcell.KeyBackspace2)
+		h.typing(typed)
+		h.waitFor("Replicas   3 → 4")
+		h.key(tcell.KeyEnter)
+		h.waitFor("✓ scaling deployment/api to 4")
+		if got := act.made(); len(got) != 1 || got[0] != "scale Deployment web/api to 4" {
+			t.Errorf("%q: changes = %v, want the scale to 4", typed, got)
+		}
+	}
+}
+
+func TestScaleBigJumpAsksFirst(t *testing.T) {
+
+	act := &fakeActions{replicas: 3}
+	h, _ := actionsHarness(t, act)
+	h.showKind(deploymentsRow, "api")
+
+	h.rune('S')
+	h.waitFor("New count:  3")
+	h.key(tcell.KeyBackspace2)
+	h.typing("500")
+	h.key(tcell.KeyEnter)
+
+	// 3 → 500 asks first; n backs out without scaling.
+	h.waitFor("Scale deployment/api to 500?", "That's a big jump: 3 → 500 replicas.")
+	h.settle()
+	if got := act.made(); len(got) != 0 {
+		t.Fatalf("scaled before confirming: %v", got)
+	}
+	h.rune('n')
+	h.waitGone("big jump")
+	h.settle()
+	if got := act.made(); len(got) != 0 {
+		t.Fatalf("scaled after n: %v", got)
+	}
+
+	// y goes ahead.
+	h.rune('S')
+	h.waitFor("New count:  3")
+	h.key(tcell.KeyBackspace2)
+	h.typing("500")
+	h.key(tcell.KeyEnter)
+	h.waitFor("That's a big jump")
+	h.rune('y')
+	h.waitFor("✓ scaling deployment/api to 500")
+	if got := act.made(); len(got) != 1 || got[0] != "scale Deployment web/api to 500" {
+		t.Errorf("changes = %v, want the scale to 500", got)
+	}
+}
+
+func TestBigJump(t *testing.T) {
+
+	cases := []struct {
+		current int32
+		want    int
+		big     bool
+	}{
+		{3, 30, false}, // 10× but under 50
+		{3, 49, false},
+		{3, 50, true},
+		{5, 50, false}, // exactly 10×
+		{5, 51, true},
+		{0, 50, true},
+		{0, 10, false},
+		{100, 200, false},
+	}
+	for _, c := range cases {
+		if got := bigJump(c.current, c.want); got != c.big {
+			t.Errorf("bigJump(%d, %d) = %v, want %v", c.current, c.want, got, c.big)
+		}
+	}
+}
+
+func TestParseReplicas(t *testing.T) {
+
+	if _, err := parseReplicas("  "); err == nil {
+		t.Error("empty text parsed as a count")
+	}
+	if v, err := parseReplicas("2147483647"); err != nil || v != 2147483647 {
+		t.Errorf("max int32 = %d, %v; want it accepted", v, err)
+	}
+	if v, err := parseReplicas("0"); err != nil || v != 0 {
+		t.Errorf("0 = %d, %v; want it accepted", v, err)
 	}
 }
 

@@ -2,8 +2,11 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"strconv"
+	"strings"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/nav"
@@ -80,11 +83,7 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	input := tview.NewInputField().
 		SetLabel("New count: ").
 		SetText(strconv.Itoa(int(current))).
-		SetFieldWidth(8).
-		SetAcceptanceFunc(func(text string, _ rune) bool {
-			_, err := strconv.ParseUint(text, 10, 16)
-			return text == "" || err == nil
-		})
+		SetFieldWidth(12)
 	form.AddFormItem(input)
 
 	input.SetChangedFunc(func(text string) {
@@ -92,12 +91,12 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 		info.SetText(joinLines(lines))
 	})
 
-	// submit scales to the typed count; it reports false when there's none.
+	// submit scales to the typed count; it reports false when the count is missing or invalid.
 	submit := func() bool {
 
-		want, err := strconv.Atoi(input.GetText())
+		want, err := parseReplicas(input.GetText())
 		if err != nil {
-			return false // empty
+			return false // empty or invalid: the count line says why
 		}
 
 		n.CloseModal()
@@ -111,6 +110,14 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 		switch {
 		case want == int(current):
 			n.Notify(fmt.Sprintf("[yellow]%s already has %d replicas[-]", tview.Escape(target), current))
+		case bigJump(current, want):
+			showConfirm(n, d, confirmation{
+				title:     "Scale " + target + fmt.Sprintf(" to %d", want),
+				namespace: r.Namespace,
+				details:   []string{fmt.Sprintf("That's a big jump: %d → %d replicas.", current, want)},
+				verb:      "Scale",
+				run:       scale,
+			})
 		case want == 0:
 			showConfirm(n, d, confirmation{
 				title:     "Scale " + target + " to 0",
@@ -135,12 +142,46 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	showDialog(n, "Scale "+target, info, wrappedHeight(lines, confirmWidth-4), form, 1, false)
 }
 
-// scaleLine shows the change being made, e.g. "Replicas   3 → 5".
+// scaleLine shows the change being made, e.g. "Replicas   3 → 5", or why the typed count can't be used.
 func scaleLine(current int32, typed string) string {
 
-	if typed == "" || typed == strconv.Itoa(int(current)) {
+	if strings.TrimSpace(typed) == "" {
 		return fmt.Sprintf("Replicas   %d", current)
 	}
 
-	return fmt.Sprintf("Replicas   %d → [::b]%s[::-]", current, typed)
+	want, err := parseReplicas(typed)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("Replicas   %d → [red]⚠ %s[-]", current, tview.Escape(err.Error()))
+	case want == int(current):
+		return fmt.Sprintf("Replicas   %d", current)
+	}
+
+	return fmt.Sprintf("Replicas   %d → [::b]%d[::-]", current, want)
+}
+
+// parseReplicas reads a typed replica count: a whole number from 0 to the int32 maximum, spaces and a leading + allowed.
+func parseReplicas(text string) (int, error) {
+
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0, errors.New("type a count")
+	}
+
+	v, err := strconv.ParseInt(text, 10, 32)
+	switch {
+	case errors.Is(err, strconv.ErrRange) && strings.HasPrefix(text, "-"), err == nil && v < 0:
+		return 0, errors.New("can't be negative")
+	case errors.Is(err, strconv.ErrRange):
+		return 0, fmt.Errorf("at most %d", math.MaxInt32)
+	case err != nil:
+		return 0, errors.New("not a whole number")
+	}
+
+	return int(v), nil
+}
+
+// bigJump reports whether scaling from current to want is large enough to ask first: over 10× and at least 50 replicas.
+func bigJump(current int32, want int) bool {
+	return want >= 50 && want > 10*int(current)
 }
