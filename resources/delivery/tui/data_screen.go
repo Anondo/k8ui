@@ -218,6 +218,7 @@ func (s *dataView) render() {
 			msg = "[yellow]loading...[-]"
 		}
 		s.table.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
+		setRowsSelectable(s.table, false)
 		s.renderValue()
 		return
 	}
@@ -229,6 +230,7 @@ func (s *dataView) render() {
 
 	if len(s.data.Entries) == 0 {
 		s.table.SetCell(1, 0, newCell("[gray]"+strings.ToLower(s.src.label)+" has no data[-]", tcell.StyleDefault).SetSelectable(false))
+		setRowsSelectable(s.table, false)
 		s.renderValue()
 		return
 	}
@@ -251,6 +253,7 @@ func (s *dataView) render() {
 		s.table.SetCell(row, 2, newCell(val, tcell.StyleDefault).SetExpansion(3))
 	}
 
+	setRowsSelectable(s.table, true)
 	s.table.Select(selectRow, 0)
 	s.renderValue()
 }

@@ -335,9 +335,11 @@ func (t *ResourceTable) render(fallback int) {
 			msg = "[gray]nothing matches /" + tview.Escape(t.filter) + " · Esc clears the filter[-]"
 		}
 		t.view.SetCell(1, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
+		setRowsSelectable(t.view, false)
 		t.view.ScrollToBeginning()
 		return
 	}
+	setRowsSelectable(t.view, true)
 
 	if !hadPrev {
 		// First load (or the filter had hidden everything): select the first row so Enter works without moving first.
@@ -380,6 +382,7 @@ func (t *ResourceTable) SetMessage(msg string) {
 	t.headers, t.all, t.rows = nil, nil, nil
 	t.view.SetTitle(t.titleText())
 	t.view.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
+	setRowsSelectable(t.view, false)
 }
 
 // Selected returns the currently selected row, if any.
@@ -454,6 +457,11 @@ func errorText(prefix string, err error) string {
 var selectedRowStyle = tcell.StyleDefault.
 	Background(tview.Styles.PrimaryTextColor).
 	Foreground(tview.Styles.PrimitiveBackgroundColor)
+
+// setRowsSelectable turns row selection on, or off while a table only shows a message: tview's ↓ loops forever when no cell can be selected.
+func setRowsSelectable(view *tview.Table, on bool) {
+	view.SetSelectable(on, false)
+}
 
 // newSelectableTable returns a borderless, row-selectable table using selectedRowStyle, where double-clicking
 // a row acts like pressing Enter on it.

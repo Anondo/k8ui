@@ -100,6 +100,32 @@ func TestSecretScreenRefreshFailureKeepsValues(t *testing.T) {
 	h.waitGone("(refresh failed)")
 }
 
+func TestSecretScreenTakesKeysWhenItsDataGoes(t *testing.T) {
+
+	deps, _, _, data, _ := testDeps()
+	data.secret = &domain.KeyData{Type: "Opaque", Entries: []domain.DataEntry{
+		{Key: "a", Value: []byte("1")}, {Key: "b", Value: []byte("2")}, {Key: "c", Value: []byte("3")},
+	}}
+
+	h := newHarness(t, deps)
+	h.push(baseScreen)
+	h.push(secretScreen)
+	h.waitFor("Value: a")
+	h.key(tcell.KeyDown)
+	h.key(tcell.KeyDown)
+	h.waitFor("Value: c")
+
+	// The Secret loses its keys while the third is selected: ↓ on the message must not freeze the UI.
+	data.mu.Lock()
+	data.secret = &domain.KeyData{Type: "Opaque"}
+	data.mu.Unlock()
+	h.rune('r')
+	h.waitFor("secret has no data")
+	h.key(tcell.KeyDown)
+	h.key(tcell.KeyEsc)
+	h.waitTop("base")
+}
+
 func TestSecretScreenCopyWithoutClipboardTool(t *testing.T) {
 
 	t.Setenv("PATH", t.TempDir()) // never touch the real clipboard

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
@@ -644,5 +645,57 @@ func TestResourceTableSortOnLongList(t *testing.T) {
 	}
 	if got := line(1); !strings.Contains(got, "AGE ▲") {
 		t.Errorf("header = %q, want AGE ▲", got)
+	}
+}
+
+// pressWithin sends keys to view's own key handler, failing rather than hanging if tview loops on one.
+func pressWithin(t *testing.T, view *tview.Table, keys ...tcell.Key) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, k := range keys {
+			view.InputHandler()(tcell.NewEventKey(k, 0, tcell.ModNone), func(tview.Primitive) {})
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("keys %v never returned: the table loops when nothing can be selected", keys)
+	}
+}
+
+func TestMessageOnlyTableTakesKeys(t *testing.T) {
+
+	moves := []tcell.Key{tcell.KeyDown, tcell.KeyUp, tcell.KeyEnd, tcell.KeyHome, tcell.KeyPgDn, tcell.KeyPgUp}
+
+	// A row below the first was selected, then only a message is left: tview used to spin forever on ↓.
+	for name, empty := range map[string]func(*ResourceTable){
+		"filter matches nothing": func(tbl *ResourceTable) { tbl.setFilter("zzz") },
+		"list became empty":      func(tbl *ResourceTable) { tbl.SetData(podTable()) },
+		"message replaces list":  func(tbl *ResourceTable) { tbl.SetMessage("[red]failed to load pods[-]") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tbl, _ := filterTable(t)
+			tbl.SetData(podTable("a-0", "a-1", "a-2", "a-3"))
+			tbl.View().Select(4, 0)
+
+			empty(tbl)
+			pressWithin(t, tbl.View(), moves...)
+			if _, ok := tbl.Selected(); ok {
+				t.Error("a message-only table has a selection")
+			}
+		})
+	}
+
+	// When rows come back, they're selectable again and the keys move the selection.
+	tbl, _ := filterTable(t)
+	tbl.SetData(podTable("a-0", "a-1", "a-2", "a-3"))
+	tbl.View().Select(4, 0)
+	tbl.setFilter("zzz")
+	tbl.setFilter("")
+	pressWithin(t, tbl.View(), tcell.KeyHome, tcell.KeyDown)
+	if got := selectedName(t, tbl); got != "a-1" {
+		t.Errorf("after the filter is cleared, Home then ↓ selects %q, want a-1", got)
 	}
 }

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -60,6 +61,30 @@ func TestForwardsScreen(t *testing.T) {
 	if n := fwd.subscribers(); n != 0 {
 		t.Errorf("subscribers = %d after closing, want 0", n)
 	}
+}
+
+func TestForwardsScreenTakesKeysWhenTheLastForwardGoes(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+	for id := 1; id <= 3; id++ {
+		fwd.list = append(fwd.list, domain.Forward{ID: id, Status: domain.ForwardActive, Started: time.Now(),
+			ForwardRequest: domain.ForwardRequest{Namespace: "web", Name: fmt.Sprintf("web-%d", id), LocalPort: 8080 + id, RemotePort: 80}})
+	}
+
+	h := newHarness(t, deps)
+	h.push(baseScreen)
+	h.push(ForwardsScreen)
+	h.waitFor("localhost:8083")
+	h.key(tcell.KeyDown)
+	h.key(tcell.KeyDown)
+	h.waitFor("Local:    localhost:8083")
+
+	// The selected (third) forward and the rest go: ↓ on the message must not freeze the UI.
+	fwd.update(nil)
+	h.waitFor("no port-forwards")
+	h.key(tcell.KeyDown)
+	h.key(tcell.KeyEsc)
+	h.waitTop("base")
 }
 
 func TestForwardsScreenEmpty(t *testing.T) {

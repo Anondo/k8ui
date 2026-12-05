@@ -66,6 +66,7 @@ func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 
 		if len(shown) == 0 {
 			table.SetCell(1, 0, newCell("[gray]no port-forwards: press f on a pod or service[-]", tcell.StyleDefault).SetSelectable(false))
+			setRowsSelectable(table, false)
 			showDetail()
 			return
 		}
@@ -90,6 +91,7 @@ func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 			table.SetCell(row, 4, newCell(sinceText(f.Started), tcell.StyleDefault))
 		}
 
+		setRowsSelectable(table, true)
 		table.Select(selectRow, 0)
 		showDetail()
 	}
