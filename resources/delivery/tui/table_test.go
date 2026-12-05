@@ -699,3 +699,84 @@ func TestMessageOnlyTableTakesKeys(t *testing.T) {
 		t.Errorf("after the filter is cleared, Home then ↓ selects %q, want a-1", got)
 	}
 }
+
+func TestAgeText(t *testing.T) {
+
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		ago  time.Duration
+		want string
+	}{
+		{0, "0s"},
+		{90 * time.Second, "90s"},
+		{3*time.Minute + 10*time.Second, "3m10s"},
+		{5*time.Hour + 3*time.Minute, "5h3m"},
+		{-30 * time.Second, "0s"}, // our clock is behind the server's
+	} {
+		if got := ageText(now.Add(-tt.ago), now); got != tt.want {
+			t.Errorf("ageText(%v ago) = %q, want %q", tt.ago, got, tt.want)
+		}
+	}
+}
+
+// agedTable lists pods with an AGE column whose cells say "0s", as a watch sends them, created ago each.
+func agedTable(ago map[string]time.Duration, names ...string) *domain.Table {
+	tbl := &domain.Table{Headers: []string{"NAME", "STATUS", "AGE"}}
+	for _, n := range names {
+		row := domain.Row{Namespace: "web", Name: n, Cells: []string{n, "Running", "0s"}}
+		if d, ok := ago[n]; ok {
+			row.Created = time.Now().Add(-d)
+		}
+		tbl.Rows = append(tbl.Rows, row)
+	}
+	return tbl
+}
+
+func TestResourceTableAgeFromCreationTime(t *testing.T) {
+
+	tbl, _ := focusedTable(t)
+	tbl.SetData(agedTable(map[string]time.Duration{"old": 3 * time.Hour}, "old", "unknown"))
+
+	// AGE comes from the creation time, not the text the server sent; a row without one keeps its text.
+	if got := tbl.View().GetCell(1, 2).Text; got != "3h" {
+		t.Errorf("AGE of a pod created 3h ago = %q, want 3h", got)
+	}
+	if got := tbl.View().GetCell(2, 2).Text; got != "0s" {
+		t.Errorf("AGE without a creation time = %q, want the server's 0s", got)
+	}
+
+	// Ticking rewrites the AGE cells only: the selection stays.
+	tbl.View().Select(2, 0)
+	tbl.refreshAges(time.Now().Add(2 * time.Hour))
+	if got := tbl.View().GetCell(1, 2).Text; got != "5h" {
+		t.Errorf("AGE two hours on = %q, want 5h", got)
+	}
+	if got := selectedName(t, tbl); got != "unknown" {
+		t.Errorf("refreshing ages selected %q, want unknown kept", got)
+	}
+
+	// A table without AGE is left alone.
+	plain, _ := focusedTable(t)
+	plain.SetData(podTable("a"))
+	plain.refreshAges(time.Now())
+	if got := plain.View().GetCell(1, 1).Text; !strings.Contains(got, "Running") {
+		t.Errorf("STATUS = %q after refreshing ages, want it untouched", got)
+	}
+}
+
+func TestResourceTableSortsAgeByCreationTime(t *testing.T) {
+
+	// All three say "0s" (stale watch text), but were created at different times.
+	ago := map[string]time.Duration{"day": 24 * time.Hour, "new": 10 * time.Second, "hour": time.Hour}
+	tbl, _ := focusedTable(t)
+	tbl.SetData(agedTable(ago, "day", "hour", "new"))
+
+	tbl.SetSort(tableSort{col: 2})
+	if got := shownNames(tbl); got != "new,hour,day" {
+		t.Errorf("AGE ascending = %q, want the newest first", got)
+	}
+	tbl.SetSort(tableSort{col: 2, desc: true})
+	if got := shownNames(tbl); got != "day,hour,new" {
+		t.Errorf("AGE descending = %q, want the oldest first", got)
+	}
+}

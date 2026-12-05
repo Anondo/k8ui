@@ -26,6 +26,7 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 	live := newLiveScreen(n, n.Context(), d)
 	live.watch(uc, domain.KindNode, domain.Query{}, showIn(nodes, domain.KindNode, nil))
 	live.watch(uc, domain.KindNamespace, domain.Query{}, showIn(nss, domain.KindNamespace, nil))
+	live.ages(nodes, nss)
 
 	// a opens the node actions (cordon, drain) and editing; changes show up through the watches.
 	bindActions(n, d, nodes, func() domain.Kind { return domain.KindNode }, nil)

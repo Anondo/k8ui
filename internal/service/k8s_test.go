@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -160,7 +161,8 @@ func TestTable(t *testing.T) {
 			{Name: "Age", Priority: 0},
 		},
 		Rows: []metav1.TableRow{
-			{Cells: []interface{}{"api", "2/2", "app", "5d"}, Object: obj("web", "api")},
+			{Cells: []interface{}{"api", "2/2", "app", "5d"}, Object: runtime.RawExtension{Raw: []byte(
+				`{"kind":"PartialObjectMetadata","apiVersion":"meta.k8s.io/v1","metadata":{"namespace":"web","name":"api","creationTimestamp":"2026-12-01T10:00:00Z"}}`)}},
 			{Cells: []interface{}{"worker", "0/1", "w"}, Object: obj("web", "worker")}, // short row
 			{Cells: []interface{}{"no-meta", "1/1", "x", "1h"}},                        // no object metadata
 		},
@@ -174,7 +176,7 @@ func TestTable(t *testing.T) {
 	want := &TableData{
 		Headers: []string{"NAME", "READY", "AGE"},
 		Rows: []TableRowData{
-			{Namespace: "web", Name: "api", Cells: []string{"api", "2/2", "5d"}},
+			{Namespace: "web", Name: "api", Cells: []string{"api", "2/2", "5d"}, Created: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).Local()},
 			{Namespace: "web", Name: "worker", Cells: []string{"worker", "0/1", ""}},
 			{Name: "no-meta", Cells: []string{"no-meta", "1/1", "1h"}},
 		},

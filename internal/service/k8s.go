@@ -72,6 +72,7 @@ type TableRowData struct {
 	Namespace string
 	Name      string
 	Cells     []string
+	Created   time.Time // the object's creationTimestamp, zero if the row didn't carry it
 }
 
 // K8sService ...
@@ -328,7 +329,7 @@ func tableRow(r metav1.TableRow, cols []int) (TableRowData, string) {
 		meta.Name = cells[0]
 	}
 
-	return TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells}, meta.ResourceVersion
+	return TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells, Created: meta.CreationTimestamp.Time}, meta.ResourceVersion
 }
 
 // WatchTable follows changes to a listing made by Table, from its version, calling onEvent with each

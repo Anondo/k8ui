@@ -137,6 +137,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 	// Every kind is watched while the screen is shown, so the counts stay current and switching kinds is
 	// instant.
 	live := newLiveScreen(n, ctx, d)
+	live.ages(items)
 	for i, k := range domain.NamespacedKinds {
 		live.watch(uc, k, domain.Query{Namespace: namespace}, func(u domain.ListUpdate) {
 

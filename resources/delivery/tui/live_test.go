@@ -218,3 +218,17 @@ func TestWorkloadSelectorRetried(t *testing.T) {
 	h.rune('r')
 	h.waitFor("api-0", "●")
 }
+
+func TestAgesTickWhileShown(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("pods", agedTable(map[string]time.Duration{"web-0": 50 * time.Second}, "web-0"), nil)
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+
+	// The watch sent "0s"; the cell shows the real age and keeps counting with no new event.
+	h.waitFor("web-0")
+	h.waitGone(" 0s")
+	h.waitFor("53s")
+}

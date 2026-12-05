@@ -48,7 +48,8 @@ func TestWatchTable(t *testing.T) {
 	from := &TableData{Headers: []string{"NAME", "AGE"}, ResourceVersion: "100", columns: []int{0, 2}}
 
 	api.handle("/api/v1/namespaces/web/pods", streamEvents(
-		tableEvent("ADDED", nil, watchRow("web", "api-1", "101", "api-1", "10.0.0.1", "1s")),
+		tableEvent("ADDED", nil, metav1.TableRow{Cells: []interface{}{"api-1", "10.0.0.1", "1s"}, Object: runtime.RawExtension{Raw: []byte(
+			`{"kind":"PartialObjectMetadata","apiVersion":"meta.k8s.io/v1","metadata":{"namespace":"web","name":"api-1","resourceVersion":"101","creationTimestamp":"2026-12-06T09:00:00Z"}}`)}}),
 		tableEvent("MODIFIED", nil, watchRow("web", "api-0", "102", "api-0", "10.0.0.2", "5d")),
 		map[string]interface{}{"type": "BOOKMARK", "object": map[string]interface{}{}}, // ignored
 		// Column definitions on an event replace the remembered ones.
@@ -65,7 +66,7 @@ func TestWatchTable(t *testing.T) {
 	}
 
 	want := []TableEvent{
-		{Type: "ADDED", Row: TableRowData{Namespace: "web", Name: "api-1", Cells: []string{"api-1", "1s"}}, ResourceVersion: "101"},
+		{Type: "ADDED", Row: TableRowData{Namespace: "web", Name: "api-1", Cells: []string{"api-1", "1s"}, Created: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC).Local()}, ResourceVersion: "101"},
 		{Type: "MODIFIED", Row: TableRowData{Namespace: "web", Name: "api-0", Cells: []string{"api-0", "5d"}}, ResourceVersion: "102"},
 		{Type: "DELETED", Row: TableRowData{Namespace: "web", Name: "api-0", Cells: []string{"api-0", "5d"}}, ResourceVersion: "103"},
 	}

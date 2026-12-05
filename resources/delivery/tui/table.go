@@ -10,6 +10,7 @@ import (
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"k8s.io/apimachinery/pkg/util/duration"
 )
 
 // requestTimeout caps each API call made from the TUI.
@@ -306,7 +307,7 @@ func (t *ResourceTable) render(fallback int) {
 			t.rows = append(t.rows, r)
 		}
 	}
-	sortRows(t.rows, t.all, t.sort)
+	sortRows(t.rows, t.all, t.sort, t.sort.col >= 0 && t.sort.col == t.ageColumn())
 
 	t.view.Clear()
 	t.view.SetTitle(t.titleText())
@@ -323,8 +324,9 @@ func (t *ResourceTable) render(fallback int) {
 		t.view.SetCell(0, col, newCell(text, tcell.StyleDefault.Bold(true)).SetSelectable(false))
 	}
 
+	now := time.Now()
 	for i, row := range t.rows {
-		for col, text := range colorRow(t.headers, row.Cells) {
+		for col, text := range t.cellTexts(row, now) {
 			t.view.SetCell(i+1, col, newCell(text, tcell.StyleDefault))
 		}
 	}
@@ -373,6 +375,53 @@ func (t *ResourceTable) SetError(msg string) {
 	}
 
 	t.view.SetTitle(t.titleText() + "[red](refresh failed)[-] ")
+}
+
+// ageColumn is the index of the AGE column, or -1 if the table has none.
+func (t *ResourceTable) ageColumn() int {
+	for i, h := range t.headers {
+		if h == "AGE" {
+			return i
+		}
+	}
+	return -1
+}
+
+// cellTexts returns row's coloured cells, with AGE worked out from its creation time as of now.
+func (t *ResourceTable) cellTexts(row domain.Row, now time.Time) []string {
+
+	cells := row.Cells
+	if col := t.ageColumn(); col >= 0 && col < len(cells) && !row.Created.IsZero() {
+		cells = append([]string(nil), cells...)
+		cells[col] = ageText(row.Created, now)
+	}
+
+	return colorRow(t.headers, cells)
+}
+
+// refreshAges rewrites the shown AGE cells as of now, leaving everything else (selection, order) alone.
+func (t *ResourceTable) refreshAges(now time.Time) {
+
+	col := t.ageColumn()
+	if col < 0 {
+		return
+	}
+
+	for i, row := range t.rows {
+		if row.Created.IsZero() {
+			continue
+		}
+		if cell := t.view.GetCell(i+1, col); cell != nil {
+			if text := t.cellTexts(row, now)[col]; cell.Text != text {
+				cell.SetText(text)
+			}
+		}
+	}
+}
+
+// ageText is kubectl's AGE for an object created at created; a clock behind the server's shows 0s, not <invalid>.
+func ageText(created, now time.Time) string {
+	return duration.HumanDuration(max(0, now.Sub(created)))
 }
 
 // SetMessage replaces the table contents with a single message row.

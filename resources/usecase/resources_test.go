@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/service"
@@ -108,6 +109,24 @@ func TestListNamespaceColumn(t *testing.T) {
 	// Adding the column must not write into the service's slices (they back the original rows).
 	if namespaced.Headers[0] != "NAME" || namespaced.Rows[0].Cells[0] != "web" {
 		t.Errorf("List() modified the service data: %+v", namespaced)
+	}
+}
+
+func TestListKeepsCreationTimes(t *testing.T) {
+
+	created := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	svc := &fakeK8s{table: func(context.Context, string, string, string, string, string, string) (*service.TableData, error) {
+		return &service.TableData{Headers: []string{"NAME", "AGE"}, Rows: []service.TableRowData{
+			{Namespace: "web", Name: "api", Cells: []string{"api", "5s"}, Created: created},
+		}}, nil
+	}}
+
+	got, err := NewResources(svc).List(context.Background(), deployments, domain.Query{})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(got.Rows) != 1 || !got.Rows[0].Created.Equal(created) {
+		t.Errorf("rows = %+v, want api created at %v (so AGE can stay current)", got.Rows, created)
 	}
 }
 

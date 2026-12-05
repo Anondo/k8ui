@@ -50,7 +50,7 @@ func toTable(headers []string, rows []service.TableRowData, query domain.Query) 
 		if withNamespace {
 			cells = append([]string{row.Namespace}, cells...)
 		}
-		tbl.Rows = append(tbl.Rows, domain.Row{Namespace: row.Namespace, Name: row.Name, Cells: cells})
+		tbl.Rows = append(tbl.Rows, domain.Row{Namespace: row.Namespace, Name: row.Name, Cells: cells, Created: row.Created})
 	}
 
 	return tbl

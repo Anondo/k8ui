@@ -74,6 +74,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 
 	// The pods update live; usage comes from metrics, which can't be watched, so it's polled.
 	live := newLiveScreen(n, ctx, d)
+	live.ages(pods)
 	live.watch(uc, domain.KindPod, domain.Query{FieldSelector: "spec.nodeName=" + node}, showIn(pods, domain.KindPod,
 		func(data *domain.Table) {
 			pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))

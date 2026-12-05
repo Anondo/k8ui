@@ -171,8 +171,8 @@ func cell(r domain.Row, col int) string {
 
 // sortRows sorts rows in place by s. The column's kind is judged from all, so it doesn't change with a
 // filter. Placeholders go last in either direction; ties are broken by name, so the order is stable
-// across refreshes.
-func sortRows(rows, all []domain.Row, s tableSort) {
+// across refreshes. byCreated orders rows that carry creation times by them (the AGE column).
+func sortRows(rows, all []domain.Row, s tableSort, byCreated bool) {
 
 	if s.col < 0 {
 		return
@@ -185,6 +185,10 @@ func sortRows(rows, all []domain.Row, s tableSort) {
 	kind := kindOf(values)
 
 	sort.SliceStable(rows, func(i, j int) bool {
+
+		if ti, tj := rows[i].Created, rows[j].Created; byCreated && !ti.IsZero() && !tj.IsZero() && !ti.Equal(tj) {
+			return ti.After(tj) != s.desc // ascending AGE: the newest first
+		}
 
 		a, b := cell(rows[i], s.col), cell(rows[j], s.col)
 

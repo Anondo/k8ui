@@ -25,6 +25,7 @@ type Row struct {
 	Namespace string
 	Name      string
 	Cells     []string
+	Created   time.Time // creationTimestamp, so AGE can be kept current; zero if unknown
 }
 
 // Query narrows a listing; empty fields mean all namespaces / no filter.

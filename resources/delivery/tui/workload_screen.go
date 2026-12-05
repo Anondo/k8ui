@@ -28,6 +28,7 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 	pods.OnKey('s', func(r domain.Row) { openShell(n, d, r.Namespace, r.Name) })
 
 	live := newLiveScreen(n, ctx, d)
+	live.ages(pods)
 
 	// The pods are found by the workload's label selector, then watched. selGuard is UI goroutine only.
 	var selGuard guard

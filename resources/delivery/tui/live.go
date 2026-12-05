@@ -9,9 +9,11 @@ import (
 	"github.com/Anondo/k8ui/internal/ui/nav"
 )
 
-// watchResync is how often watched lists are listed again anyway, to freshen time-based columns (AGE,
-// RESTARTS "5m ago") that a watch only updates when the object itself changes.
+// watchResync is how often watched lists are listed again anyway, to freshen text like RESTARTS "5m ago" that a watch only updates when the object changes.
 const watchResync = time.Minute
+
+// ageTick is how often a visible screen's AGE cells are worked out again from creation times.
+var ageTick = time.Second
 
 // liveScreen keeps a screen's lists up to date with watches while the screen is visible: they start with
 // the screen, stop when another screen covers it, and start again (listing afresh) when it's shown. Its
@@ -23,6 +25,8 @@ type liveScreen struct {
 	screen   *nav.Screen     // set by attach
 	watchers []*watcher
 	visible  bool
+	aged     []*ResourceTable   // tables whose AGE cells tick while the screen is visible
+	stopTick context.CancelFunc // ends the AGE ticker; nil while it isn't running
 }
 
 // watcher is one watched list.
@@ -64,6 +68,7 @@ func (l *liveScreen) attach(s *nav.Screen) *nav.Screen {
 		for _, w := range l.watchers {
 			l.stop(w)
 		}
+		l.tick(false)
 	}
 
 	s.OnShow = func() {
@@ -71,10 +76,55 @@ func (l *liveScreen) attach(s *nav.Screen) *nav.Screen {
 		for _, w := range l.watchers {
 			l.start(w, nil)
 		}
+		l.tick(true)
 	}
 
 	l.status()
 	return s
+}
+
+// ages keeps tables' AGE cells current while the screen is visible, as a watch only updates a row when its object changes.
+func (l *liveScreen) ages(tables ...*ResourceTable) {
+	l.aged = append(l.aged, tables...)
+	l.tick(l.visible)
+}
+
+// tick starts or stops the AGE ticker.
+func (l *liveScreen) tick(on bool) {
+
+	if !on || len(l.aged) == 0 {
+		if l.stopTick != nil {
+			l.stopTick()
+			l.stopTick = nil
+		}
+		return
+	}
+	if l.stopTick != nil {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(l.ctx)
+	l.stopTick = cancel
+	go func() {
+		ticker := time.NewTicker(ageTick)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				l.n.Queue(func() {
+					if ctx.Err() != nil {
+						return
+					}
+					now := time.Now()
+					for _, t := range l.aged {
+						t.refreshAges(now)
+					}
+				})
+			}
+		}
+	}()
 }
 
 // refresh lists everything again (the r key), tracking it in the title's refresh status.
