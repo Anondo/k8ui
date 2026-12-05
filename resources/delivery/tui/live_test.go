@@ -30,7 +30,7 @@ func TestOverviewIsLive(t *testing.T) {
 	// A dropped connection shows in the title; the rows stay, marked stale.
 	res.push("nodes", domain.ListUpdate{State: domain.WatchReconnecting, Err: errors.New("connection refused"),
 		Table: &domain.Table{Headers: []string{"NAME", "STATUS"}, Rows: []domain.Row{{Name: "node-2", Cells: []string{"node-2", "NotReady"}}}}})
-	s := h.waitFor("⟳ reconnecting…", "(refresh failed)")
+	s := h.waitFor("⟳ reconnecting…", "(refresh failed: connection refused)")
 	if strings.Contains(s, "●") {
 		t.Errorf("reconnecting and live at once:\n%s", s)
 	}
@@ -38,7 +38,7 @@ func TestOverviewIsLive(t *testing.T) {
 	// Back: live again.
 	res.push("nodes", domain.ListUpdate{State: domain.WatchLive, Table: nodesTable()})
 	h.waitFor("●")
-	h.waitGone("reconnecting", "(refresh failed)")
+	h.waitGone("reconnecting", "(refresh failed")
 }
 
 // waitWatching waits until each resource has an open watch, so pushed updates reach it.
@@ -137,6 +137,36 @@ func TestPollingIsShown(t *testing.T) {
 			h.waitFor(tc.want)
 		})
 	}
+}
+
+func TestFailedPollIsShownAsReconnecting(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	deps.Poll = 5 * time.Second
+	res.set("pods", podTable("web-0"), nil)
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor("web-0")
+	h.eventually("every kind watched", func() bool { return res.watching("pods") == 1 && res.watching("secrets") == 1 })
+
+	// Every list is polled (watching isn't allowed).
+	for _, k := range domain.NamespacedKinds {
+		res.push(k.Resource, domain.ListUpdate{State: domain.WatchPolling, Table: podTable("web-0")})
+	}
+	h.waitFor("polling every 5s")
+
+	// The credentials expire: the title stops claiming to poll and the stale list says why.
+	res.push("pods", domain.ListUpdate{State: domain.WatchReconnecting, Err: errors.New("failed to list pods: Unauthorized"), Table: podTable("web-0")})
+	s := h.waitFor("⟳ reconnecting…", "(refresh failed: failed to list pods: Unauthorized)", "web-0")
+	if strings.Contains(s, "polling every") {
+		t.Errorf("still claims to poll after a failed poll:\n%s", s)
+	}
+
+	// A poll that works again brings polling back.
+	res.push("pods", domain.ListUpdate{State: domain.WatchPolling, Table: podTable("web-0")})
+	h.waitFor("polling every 5s")
+	h.waitGone("reconnecting", "refresh failed")
 }
 
 func TestOnlyTheVisibleScreenWatches(t *testing.T) {
@@ -249,7 +279,7 @@ func TestNamespaceCountsAreLive(t *testing.T) {
 	// A kind that fails before ever loading is marked; one that fails later keeps its rows.
 	h.waitUntil("configmaps failed", func(s string) bool { return strings.Contains(lineWith(s, "ConfigMaps"), "!") })
 	res.push("pods", domain.ListUpdate{State: domain.WatchReconnecting, Err: errors.New("connection refused"), Table: podTable("web-0", "web-1")})
-	h.waitFor("web-1", "(refresh failed)", "⟳ reconnecting…")
+	h.waitFor("web-1", "(refresh failed: connection refused)", "⟳ reconnecting…")
 }
 
 func TestWorkloadPodsAreLive(t *testing.T) {

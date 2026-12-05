@@ -22,7 +22,7 @@ var (
 // listing (batched, at most every watchBatch). How it recovers:
 //   - the server closes the watch (it does every half hour or so): watch again from the last version;
 //   - the version is too old to watch from (410 Gone): list again;
-//   - the cluster doesn't allow watching (403, 405): list every opts.Poll instead;
+//   - the cluster doesn't allow watching (403, 405): list every opts.Poll instead, reporting a failed poll like a failed list;
 //   - the user may not list it (403): report no access and try again, backing off;
 //   - anything else (e.g. the network): report it, wait (backing off), and list again.
 //
@@ -40,11 +40,7 @@ func (r *Resources) Watch(ctx context.Context, kind domain.Kind, query domain.Qu
 			if ctx.Err() != nil {
 				return
 			}
-			state := domain.WatchReconnecting
-			if apierrors.IsForbidden(err) {
-				state = domain.WatchNoAccess
-			}
-			w.send(state, err)
+			w.send(failedState(err), err)
 			sleep(ctx, &backoff)
 			continue
 		}
@@ -67,6 +63,14 @@ func (r *Resources) Watch(ctx context.Context, kind domain.Kind, query domain.Qu
 			sleep(ctx, &backoff)
 		}
 	}
+}
+
+// failedState is how a failed list is reported: no access when the server refuses (403), else reconnecting (e.g. network, expired credentials).
+func failedState(err error) domain.WatchState {
+	if apierrors.IsForbidden(err) {
+		return domain.WatchNoAccess
+	}
+	return domain.WatchReconnecting
 }
 
 // listWatch is one watched listing.
@@ -133,10 +137,15 @@ func (w *listWatch) poll(ctx context.Context) {
 		}
 
 		td, err := w.svc.Table(ctx, w.kind.Group, w.kind.Version, w.kind.Resource, w.query.Namespace, w.query.FieldSelector, w.query.LabelSelector)
-		if err == nil {
+		switch {
+		case err == nil:
 			w.replace(td)
+			w.send(domain.WatchPolling, nil)
+		case ctx.Err() != nil:
+			return
+		default:
+			w.send(failedState(err), err)
 		}
-		w.send(domain.WatchPolling, err)
 	}
 }
 

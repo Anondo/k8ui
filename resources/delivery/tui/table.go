@@ -366,16 +366,19 @@ func (t *ResourceTable) render(fallback int) {
 	t.view.Select(max(1, min(fallback, len(t.rows))), 0)
 }
 
-// SetError shows a load failure; existing data stays visible with a stale marker in the title.
-func (t *ResourceTable) SetError(msg string) {
+// SetError shows a load failure as "prefix: err"; existing data stays visible, its title marked stale with the reason.
+func (t *ResourceTable) SetError(prefix string, err error) {
 
 	if len(t.all) == 0 {
-		t.SetMessage(msg)
+		t.SetMessage(errorText(prefix, err))
 		return
 	}
 
-	t.view.SetTitle(t.titleText() + "[red](refresh failed)[-] ")
+	t.view.SetTitle(t.titleText() + "[red]" + tview.Escape("(refresh failed: "+shorten(err.Error(), staleReasonWidth)+")") + "[-] ")
 }
+
+// staleReasonWidth caps the reason shown in a stale list's title.
+const staleReasonWidth = 60
 
 // ageColumn is the index of the AGE column, or -1 if the table has none.
 func (t *ResourceTable) ageColumn() int {

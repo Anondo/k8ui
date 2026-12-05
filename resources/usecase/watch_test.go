@@ -260,14 +260,26 @@ func TestWatchFallsBackToPolling(t *testing.T) {
 		t.Errorf("watched %d times, want once: after a refusal it stops trying", watches)
 	}
 
-	// A failed poll is reported, and the rows stay.
+	// A failed poll (e.g. expired credentials) is reported as reconnecting, with the rows kept.
 	c.mu.Lock()
-	c.listErr = errors.New("connection refused")
+	c.listErr = apierrors.NewUnauthorized("Unauthorized")
 	c.mu.Unlock()
 	up := u.waitFor(t, "a failed poll", func(up domain.ListUpdate) bool { return up.Err != nil })
-	if up.State != domain.WatchPolling || names(up.Table) != "a Running, b Running" {
-		t.Errorf("failed poll = %v %q, want polling with the last rows", up.State, names(up.Table))
+	if up.State != domain.WatchReconnecting || names(up.Table) != "a Running, b Running" {
+		t.Errorf("failed poll = %v %q, want reconnecting with the last rows", up.State, names(up.Table))
 	}
+
+	// A refused poll is no access.
+	c.mu.Lock()
+	c.listErr = apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("cannot list"))
+	c.mu.Unlock()
+	u.waitFor(t, "a refused poll", func(up domain.ListUpdate) bool { return up.State == domain.WatchNoAccess })
+
+	// Once a poll works again it's polling, with no error.
+	c.mu.Lock()
+	c.listErr = nil
+	c.mu.Unlock()
+	u.waitFor(t, "polling again", func(up domain.ListUpdate) bool { return up.State == domain.WatchPolling && up.Err == nil })
 }
 
 func TestWatchWithoutPollingListsOnce(t *testing.T) {

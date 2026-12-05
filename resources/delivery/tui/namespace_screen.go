@@ -60,7 +60,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		case r == nil:
 			items.SetMessage("[yellow]loading...[-]")
 		case r.err != nil:
-			items.SetError(errorText("failed to load "+strings.ToLower(k.Title), r.err))
+			items.SetError("failed to load "+strings.ToLower(k.Title), r.err)
 		default:
 			items.SetData(r.data)
 		}
@@ -153,7 +153,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 				showKind(i)
 				// Rows already shown stay, marked stale.
 				if u.Err != nil && results[i].err == nil {
-					items.SetError(errorText("failed to load "+strings.ToLower(k.Title), u.Err))
+					items.SetError("failed to load "+strings.ToLower(k.Title), u.Err)
 				}
 			}
 		})

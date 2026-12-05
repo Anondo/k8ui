@@ -143,15 +143,15 @@ func TestResourceTableEmpty(t *testing.T) {
 func TestResourceTableError(t *testing.T) {
 
 	tbl := NewResourceTable(" Pods ", nil)
-	tbl.SetError("[red]boom[-]")
-	if got := tbl.View().GetCell(0, 0).Text; got != "[red]boom[-]" {
+	tbl.SetError("failed to load pods", errors.New("boom"))
+	if got := tbl.View().GetCell(0, 0).Text; got != "[red]failed to load pods: boom[-]" {
 		t.Errorf("with no data the error replaces the table, got %q", got)
 	}
 
 	tbl.SetData(podTable("a", "b"))
-	tbl.SetError("[red]boom[-]")
+	tbl.SetError("failed to load pods", errors.New("Unauthorized"))
 
-	if !strings.Contains(tbl.View().GetTitle(), "refresh failed") {
+	if !strings.Contains(tbl.View().GetTitle(), "(refresh failed: Unauthorized)") {
 		t.Errorf("title = %q, want a stale marker", tbl.View().GetTitle())
 	}
 	if got := selectedName(t, tbl); got != "a" {
@@ -358,7 +358,7 @@ func TestResourceTableFilter(t *testing.T) {
 		t.Errorf("after refresh shown = %q, want the filter applied to new data", got)
 	}
 	tbl.input.SetText("nope")
-	tbl.SetError("[red]boom[-]")
+	tbl.SetError("failed to load pods", errors.New("boom"))
 	if len(tbl.all) != 3 || !strings.Contains(tbl.View().GetTitle(), "refresh failed") {
 		t.Errorf("failed refresh while filtered: %d rows kept, title %q", len(tbl.all), tbl.View().GetTitle())
 	}
@@ -778,5 +778,20 @@ func TestResourceTableSortsAgeByCreationTime(t *testing.T) {
 	tbl.SetSort(tableSort{col: 2, desc: true})
 	if got := shownNames(tbl); got != "day,hour,new" {
 		t.Errorf("AGE descending = %q, want the oldest first", got)
+	}
+}
+
+func TestStaleReasonIsShortenedAndEscaped(t *testing.T) {
+
+	tbl := NewResourceTable(" Pods ", nil)
+	tbl.SetData(podTable("a"))
+	tbl.SetError("failed to load pods", errors.New("[red]"+strings.Repeat("x", 100)))
+
+	title := tbl.View().GetTitle()
+	if !strings.Contains(title, "(refresh failed: [red[]xxx") || !strings.Contains(title, "x…)") {
+		t.Errorf("title = %q, want the reason escaped and cut to %d characters", title, staleReasonWidth)
+	}
+	if n := strings.Count(title, "x"); n != staleReasonWidth-1-len("[red]") {
+		t.Errorf("title keeps %d x's, want the reason cut at %d characters", n, staleReasonWidth)
 	}
 }

@@ -225,7 +225,7 @@ func showIn(t *ResourceTable, kind domain.Kind, onLoaded func(*domain.Table)) fu
 			}
 		}
 		if u.Err != nil {
-			t.SetError(errorText("failed to load "+strings.ToLower(kind.Title), u.Err))
+			t.SetError("failed to load "+strings.ToLower(kind.Title), u.Err)
 		}
 	}
 }

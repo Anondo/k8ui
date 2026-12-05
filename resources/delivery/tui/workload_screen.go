@@ -53,7 +53,7 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 			n.Queue(func() {
 				selGuard.finish(loadErr(ctx, err))
 				if err != nil {
-					pods.SetError(errorText("failed to find pods", err))
+					pods.SetError("failed to find pods", err)
 					return
 				}
 				resolved = true
