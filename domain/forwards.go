@@ -60,6 +60,7 @@ type ForwardUsecase interface {
 	PodPorts(ctx context.Context, namespace, pod string) ([]Port, error)
 	ServicePorts(ctx context.Context, namespace, service string) ([]Port, error)
 	Start(req ForwardRequest) (Forward, error)
+	FreeLocalPort(from int) int // the first local port from `from` up that's free to forward
 	Stop(id int)
 	StopAll()
 	List() []Forward

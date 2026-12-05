@@ -202,6 +202,7 @@ type fakeForwards struct {
 	ports    []domain.Port
 	portsErr error
 	startErr error
+	busy     map[int]bool // local ports FreeLocalPort skips
 	started  []domain.ForwardRequest
 	stopped  []int
 	subs     map[int]func(domain.Forward)
@@ -224,6 +225,16 @@ func (f *fakeForwards) Start(req domain.ForwardRequest) (domain.Forward, error) 
 	}
 	f.started = append(f.started, req)
 	return domain.Forward{ID: len(f.started), ForwardRequest: req, Status: domain.ForwardStarting}, nil
+}
+
+func (f *fakeForwards) FreeLocalPort(from int) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := from
+	for f.busy[p] {
+		p++
+	}
+	return p
 }
 
 func (f *fakeForwards) Stop(id int) {

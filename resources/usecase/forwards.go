@@ -15,7 +15,8 @@ const resolveTimeout = 10 * time.Second
 
 // Forwards runs port-forwards in the background; safe for concurrent use.
 type Forwards struct {
-	k8sSvc service.K8sService
+	k8sSvc    service.K8sService
+	checkPort func(port int) error // why a local port can't be listened on; tests replace it
 
 	mu      sync.Mutex
 	nextID  int
@@ -35,9 +36,10 @@ type forwardEntry struct {
 func NewForwards(ksvc service.K8sService) domain.ForwardUsecase {
 
 	m := &Forwards{
-		k8sSvc:  ksvc,
-		entries: map[int]*forwardEntry{},
-		subs:    map[int]func(domain.Forward){},
+		k8sSvc:    ksvc,
+		checkPort: service.CheckLocalPort,
+		entries:   map[int]*forwardEntry{},
+		subs:      map[int]func(domain.Forward){},
 	}
 
 	service.RouteRuntimeErrors(m.connError)
@@ -57,16 +59,18 @@ func (m *Forwards) ServicePorts(ctx context.Context, namespace, svc string) ([]d
 	return toPorts(ps, err)
 }
 
-// Start begins a forward in the background; it fails fast if the local port is already forwarded by k8ui.
+// Start begins a forward in the background; it fails fast if k8ui or another program already uses the local port.
 func (m *Forwards) Start(req domain.ForwardRequest) (domain.Forward, error) {
 
 	m.mu.Lock()
 
-	for _, e := range m.entries {
-		if e.f.LocalPort == req.LocalPort && (e.f.Status == domain.ForwardStarting || e.f.Status == domain.ForwardActive) {
-			m.mu.Unlock()
-			return domain.Forward{}, fmt.Errorf("localhost:%d is already forwarded to %s", req.LocalPort, e.f.Target())
-		}
+	if e := m.forwarding(req.LocalPort); e != nil {
+		m.mu.Unlock()
+		return domain.Forward{}, fmt.Errorf("localhost:%d is already forwarded to %s", req.LocalPort, e.f.Target())
+	}
+	if err := m.checkPort(req.LocalPort); err != nil {
+		m.mu.Unlock()
+		return domain.Forward{}, err
 	}
 
 	m.nextID++
@@ -91,6 +95,30 @@ func (m *Forwards) Start(req domain.ForwardRequest) (domain.Forward, error) {
 	go m.run(ctx, f.ID, req)
 
 	return f, nil
+}
+
+// FreeLocalPort returns the first port from `from` up that k8ui doesn't forward and nothing else listens on; from itself if none of the next 100 is.
+func (m *Forwards) FreeLocalPort(from int) int {
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for p := from; p < from+100 && p <= 65535; p++ {
+		if m.forwarding(p) == nil && m.checkPort(p) == nil {
+			return p
+		}
+	}
+	return from
+}
+
+// forwarding returns the starting or active forward on local port, if any; m.mu must be held.
+func (m *Forwards) forwarding(port int) *forwardEntry {
+	for _, e := range m.entries {
+		if e.f.LocalPort == port && (e.f.Status == domain.ForwardStarting || e.f.Status == domain.ForwardActive) {
+			return e
+		}
+	}
+	return nil
 }
 
 // run resolves the target pod (for services) and forwards until stopped or the connection ends.

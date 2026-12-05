@@ -62,13 +62,13 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 			options[i] = portOption(p)
 		}
 
-		// Picking a port suggests a matching local port.
+		// Picking a port suggests a matching local port that is free.
 		form.AddDropDown("Port", options, 0, func(_ string, i int) {
 			if i < 0 {
 				return
 			}
 			if item := form.GetFormItemByLabel("Local port"); item != nil {
-				item.(*tview.InputField).SetText(strconv.Itoa(suggestLocalPort(int(ports[i].Port))))
+				item.(*tview.InputField).SetText(strconv.Itoa(d.Forwards.FreeLocalPort(suggestLocalPort(int(ports[i].Port)))))
 			}
 		})
 	} else {
@@ -77,7 +77,7 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 
 	local := ""
 	if len(ports) > 0 {
-		local = strconv.Itoa(suggestLocalPort(int(ports[0].Port)))
+		local = strconv.Itoa(d.Forwards.FreeLocalPort(suggestLocalPort(int(ports[0].Port))))
 	}
 	form.AddInputField("Local port", local, 8, nil, nil)
 

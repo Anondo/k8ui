@@ -135,6 +135,27 @@ func TestForwardDialogPickPort(t *testing.T) {
 	}
 }
 
+func TestForwardDialogSuggestsAFreePort(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+	fwd.ports = []domain.Port{
+		{Name: "http", Port: 80, Container: "app"},
+		{Name: "metrics", Port: 9090, Container: "app"},
+	}
+	fwd.busy = map[int]bool{8080: true, 8081: true, 9090: true}
+
+	h := openDialog(t, deps, "web-0", false)
+
+	// 8080 and 8081 are taken, so 80 suggests 8082.
+	h.waitFor("Port-forward pod/web-0", "Local port 8082")
+
+	// Picking another port skips its taken number too.
+	h.key(tcell.KeyEnter)
+	h.key(tcell.KeyDown)
+	h.key(tcell.KeyEnter)
+	h.waitFor("9090 · metrics (app)", "Local port 9091")
+}
+
 func TestForwardDialogTypedPorts(t *testing.T) {
 
 	deps, _, _, _, fwd := testDeps()

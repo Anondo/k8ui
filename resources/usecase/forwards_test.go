@@ -52,6 +52,7 @@ func forwardsWith(t *testing.T, tunnels map[string]*fakeTunnel, calls chan<- str
 	}}
 
 	m := NewForwards(svc).(*Forwards)
+	m.checkPort = func(int) error { return nil } // tests don't depend on what this machine listens on
 	t.Cleanup(m.StopAll)
 
 	return m, svc
@@ -214,6 +215,54 @@ func TestForwardDuplicateLocalPort(t *testing.T) {
 
 	if _, err := m.Start(req); err != nil {
 		t.Errorf("Start() after the first ended error = %v", err)
+	}
+}
+
+func TestForwardLocalPortInUse(t *testing.T) {
+
+	m, _ := forwardsWith(t, map[string]*fakeTunnel{"web-0": newFakeTunnel()}, nil)
+	m.checkPort = func(p int) error { return fmt.Errorf("localhost:%d is already in use by another program", p) }
+
+	_, err := m.Start(domain.ForwardRequest{Name: "web-0", LocalPort: 18082, RemotePort: 80})
+	if err == nil || err.Error() != "localhost:18082 is already in use by another program" {
+		t.Errorf("Start() error = %v, want the port-in-use error", err)
+	}
+	if n := len(m.List()); n != 0 {
+		t.Errorf("List() has %d forwards, want none", n)
+	}
+}
+
+func TestForwardFreeLocalPort(t *testing.T) {
+
+	tun := newFakeTunnel()
+	m, _ := forwardsWith(t, map[string]*fakeTunnel{"web-0": tun}, nil)
+	busy := map[int]bool{8082: true}
+	m.checkPort = func(p int) error {
+		if busy[p] {
+			return errors.New("in use")
+		}
+		return nil
+	}
+
+	if got := m.FreeLocalPort(8080); got != 8080 {
+		t.Errorf("FreeLocalPort(8080) = %d with nothing forwarded, want 8080", got)
+	}
+
+	// Ports k8ui forwards and ports other programs use are skipped.
+	if _, err := m.Start(domain.ForwardRequest{Name: "web-0", LocalPort: 8080, RemotePort: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Start(domain.ForwardRequest{Name: "web-0", LocalPort: 8081, RemotePort: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.FreeLocalPort(8080); got != 8083 {
+		t.Errorf("FreeLocalPort(8080) = %d, want 8083 (8080/8081 forwarded, 8082 busy)", got)
+	}
+
+	// With nothing free nearby it falls back to the asked port.
+	m.checkPort = func(int) error { return errors.New("in use") }
+	if got := m.FreeLocalPort(65530); got != 65530 {
+		t.Errorf("FreeLocalPort(65530) = %d, want 65530 when nothing is free", got)
 	}
 }
 
