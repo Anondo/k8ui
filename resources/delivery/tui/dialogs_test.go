@@ -168,7 +168,7 @@ func TestForwardDialogInvalidPort(t *testing.T) {
 	h.key(tcell.KeyTab)
 	h.key(tcell.KeyEnter)
 
-	h.waitFor("⚠ ports must be between 1 and 65535", "Port-forward pod/db-0") // the dialog stays open
+	h.waitFor("⚠ remote port: type a port", "Port-forward pod/db-0") // the dialog stays open
 	if got := fwd.startedReqs(); len(got) != 0 {
 		t.Errorf("started %+v with invalid ports", got)
 	}
@@ -178,6 +178,68 @@ func TestForwardDialogInvalidPort(t *testing.T) {
 	h.waitGone("Port-forward pod/db-0")
 	if h.topName() != "base" {
 		t.Error("Esc should close the dialog, not the screen")
+	}
+}
+
+func TestForwardDialogRejectsTypedJunk(t *testing.T) {
+
+	cases := map[string]string{
+		"80 80": "local port: not a whole number",
+		"1.5":   "local port: not a whole number",
+		"0x10":  "local port: not a whole number",
+		"0":     "local port: must be between 1 and 65535",
+		"-1":    "local port: must be between 1 and 65535",
+		"65536": "local port: must be between 1 and 65535",
+	}
+
+	for typed, why := range cases {
+		t.Run(typed, func(t *testing.T) {
+
+			deps, _, _, _, fwd := testDeps()
+			fwd.ports = []domain.Port{{Name: "http", Port: 80, Container: "app"}}
+
+			h := openDialog(t, deps, "web-0", false)
+			h.waitFor("Port-forward pod/web-0", "8080")
+
+			// The text stays as typed and the reason shows inside the dialog as you type.
+			h.key(tcell.KeyTab) // Local port
+			for range 4 {
+				h.key(tcell.KeyBackspace2)
+			}
+			h.typing(typed)
+			h.waitFor("⚠ "+why, "Local port "+typed)
+
+			// Forward starts nothing and the dialog stays open with the reason.
+			h.key(tcell.KeyTab)
+			h.key(tcell.KeyEnter)
+			h.settle()
+			if got := fwd.startedReqs(); len(got) != 0 {
+				t.Fatalf("started %+v for %q", got, typed)
+			}
+			h.waitFor("Port-forward pod/web-0", "⚠ "+why)
+		})
+	}
+}
+
+func TestForwardDialogReasonClearsWhenFixed(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+
+	h := openDialog(t, deps, "db-0", false)
+	h.waitFor("Remote port")
+
+	h.typing("54x")
+	h.waitFor("⚠ remote port: not a whole number")
+	h.key(tcell.KeyBackspace2)
+	h.waitGone("not a whole number")
+
+	h.key(tcell.KeyTab)
+	h.typing("15432")
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyEnter)
+	h.waitFor("⇄ starting localhost:15432 → pod/db-0:54")
+	if got := fwd.startedReqs(); len(got) != 1 {
+		t.Errorf("started %+v, want one forward", got)
 	}
 }
 

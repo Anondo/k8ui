@@ -152,7 +152,7 @@ func TestScaleRejectsInvalidCounts(t *testing.T) {
 			h.waitFor("New count:  3")
 			h.key(tcell.KeyBackspace2)
 			h.typing(typed)
-			h.waitFor("Replicas   3 → ⚠ "+why)
+			h.waitFor("Replicas   3 → ⚠ " + why)
 			if len(typed) <= 11 {
 				h.waitFor("New count:  " + typed) // kept as typed, not filtered
 			}

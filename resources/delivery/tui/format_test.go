@@ -40,11 +40,34 @@ func TestSuggestLocalPort(t *testing.T) {
 	}
 }
 
-func TestValidPort(t *testing.T) {
-	for p, want := range map[int]bool{-1: false, 0: false, 1: true, 8080: true, 65535: true, 65536: false} {
-		if got := validPort(p); got != want {
-			t.Errorf("validPort(%d) = %v, want %v", p, got, want)
+func TestParsePort(t *testing.T) {
+
+	ok := map[string]int{"1": 1, "8080": 8080, " 65535 ": 65535, "+80": 80}
+	for text, want := range ok {
+		if got, err := parsePort("local port", text, true); err != nil || got != want {
+			t.Errorf("parsePort(%q) = %d, %v; want %d", text, got, err, want)
 		}
+	}
+
+	bad := map[string]string{
+		"":                     "local port: type a port",
+		"0":                    "local port: must be between 1 and 65535",
+		"-1":                   "local port: must be between 1 and 65535",
+		"65536":                "local port: must be between 1 and 65535",
+		"99999999999999999999": "local port: must be between 1 and 65535",
+		"80 80":                "local port: not a whole number",
+		"1.5":                  "local port: not a whole number",
+		"abc":                  "local port: not a whole number",
+	}
+	for text, want := range bad {
+		if _, err := parsePort("local port", text, true); err == nil || err.Error() != want {
+			t.Errorf("parsePort(%q) error = %v, want %q", text, err, want)
+		}
+	}
+
+	// An empty field isn't a problem until Forward.
+	if p, err := parsePort("local port", " ", false); err != nil || p != 0 {
+		t.Errorf("optional empty port = %d, %v; want 0, nil", p, err)
 	}
 }
 

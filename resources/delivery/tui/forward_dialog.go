@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -47,10 +48,12 @@ func openForwardDialog(n *nav.Navigator, d Deps, namespace, name string, service
 	}()
 }
 
-// showForwardForm shows the port picker (or a remote-port field when a pod declares none) and the local port field.
+// showForwardForm shows the port picker (or a remote-port field when a pod declares none), the local port field and, below them, why the ports can't be used.
 func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label string, ports []domain.Port) {
 
 	form := tview.NewForm()
+	problem := tview.NewTextView().SetDynamicColors(true)
+	problem.SetBorderPadding(0, 0, 1, 1)
 
 	remoteField := "Remote port"
 	if len(ports) > 0 {
@@ -69,31 +72,51 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 			}
 		})
 	} else {
-		form.AddInputField(remoteField, "", 8, tview.InputFieldInteger, nil)
+		form.AddInputField(remoteField, "", 8, nil, nil)
 	}
 
 	local := ""
 	if len(ports) > 0 {
 		local = strconv.Itoa(suggestLocalPort(int(ports[0].Port)))
 	}
-	form.AddInputField("Local port", local, 8, tview.InputFieldInteger, nil)
+	form.AddInputField("Local port", local, 8, nil, nil)
 
-	form.AddButton("Forward", func() {
-
-		remote := 0
+	// typed reads the typed ports; complete also reports empty fields, as on Forward.
+	typed := func(complete bool) (remote, localPort int, err error) {
 		if len(ports) > 0 {
 			i, _ := form.GetFormItemByLabel("Port").(*tview.DropDown).GetCurrentOption()
 			if i >= 0 {
 				remote = int(ports[i].Port)
 			}
-		} else {
-			remote, _ = strconv.Atoi(form.GetFormItemByLabel(remoteField).(*tview.InputField).GetText())
+		} else if remote, err = parsePort("remote port", form.GetFormItemByLabel(remoteField).(*tview.InputField).GetText(), complete); err != nil {
+			return 0, 0, err
 		}
+		localPort, err = parsePort("local port", form.GetFormItemByLabel("Local port").(*tview.InputField).GetText(), complete)
+		return remote, localPort, err
+	}
 
-		localPort, _ := strconv.Atoi(form.GetFormItemByLabel("Local port").(*tview.InputField).GetText())
+	show := func(err error) {
+		problem.SetText("")
+		if err != nil {
+			problem.SetText("[red]⚠ " + tview.Escape(err.Error()) + "[-]")
+		}
+	}
 
-		if !validPort(remote) || !validPort(localPort) {
-			n.Notify("[red]⚠ ports must be between 1 and 65535[-]")
+	// The reason shows as you type; an empty field only counts on Forward.
+	for _, field := range []string{remoteField, "Local port"} {
+		if item, ok := form.GetFormItemByLabel(field).(*tview.InputField); ok {
+			item.SetChangedFunc(func(string) {
+				_, _, err := typed(false)
+				show(err)
+			})
+		}
+	}
+
+	form.AddButton("Forward", func() {
+
+		remote, localPort, err := typed(true)
+		if err != nil {
+			show(err)
 			return
 		}
 
@@ -101,7 +124,7 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 
 		f, err := d.Forwards.Start(req)
 		if err != nil {
-			n.Notify("[red]⚠ " + tview.Escape(err.Error()) + "[-]")
+			show(err)
 			return
 		}
 
@@ -112,11 +135,14 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 	form.AddButton("Cancel", n.CloseModal)
 	form.SetCancelFunc(n.CloseModal)
 
-	form.
+	box := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(form, 0, 1, true).
+		AddItem(problem, 2, 0, false)
+	box.
 		SetBorder(true).
 		SetTitle(" Port-forward " + tview.Escape(label) + " ")
 
-	n.ShowModal(nav.Centered(form, 60, 9), form)
+	n.ShowModal(nav.Centered(box, 60, 11), form)
 }
 
 // portOption renders a port for the picker, e.g. "8080 · http (app)" or "80 · http → web".
@@ -146,7 +172,24 @@ func suggestLocalPort(remote int) int {
 	return remote
 }
 
-// validPort reports whether p is a usable TCP port number.
-func validPort(p int) bool {
-	return p >= 1 && p <= 65535
+// parsePort reads a typed port number for field; an empty one is an error only when required.
+func parsePort(field, text string, required bool) (int, error) {
+
+	text = strings.TrimSpace(text)
+	if text == "" {
+		if required {
+			return 0, fmt.Errorf("%s: type a port", field)
+		}
+		return 0, nil
+	}
+
+	p, err := strconv.ParseInt(text, 10, 64)
+	switch {
+	case err != nil && !errors.Is(err, strconv.ErrRange):
+		return 0, fmt.Errorf("%s: not a whole number", field)
+	case err != nil, p < 1, p > 65535:
+		return 0, fmt.Errorf("%s: must be between 1 and 65535", field)
+	}
+
+	return int(p), nil
 }
