@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"runtime"
@@ -112,7 +113,7 @@ func (e *editSession) open(text, note string) {
 
 	edited, err := e.edit(noteComment(note) + text)
 	if err != nil {
-		e.n.Notify("[red]✗ couldn't run your editor: " + tview.Escape(shorten(err.Error(), 90)) + "[-]")
+		e.n.Notify("[red]✗ couldn't run your editor: " + tview.Escape(shorten(err.Error(), 90)+editorHint(err)) + "[-]")
 		return
 	}
 	edited = stripNote(edited)
@@ -392,4 +393,12 @@ func diffDetails(a, b string) []string {
 	}
 
 	return out
+}
+
+// editorHint says how to pick an editor when err shows the editor couldn't be started at all (not found, not runnable).
+func editorHint(err error) string {
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		return " · set $KUBE_EDITOR or $EDITOR to one you have"
+	}
+	return ""
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,6 +103,46 @@ type K8sService interface {
 	Exec(ctx context.Context, namespace, pod, container string, cmd []string, stdin io.Reader, stdout io.Writer, sizes <-chan TerminalSize) error
 }
 
+// kubeconfigFiles lists the kubeconfig files that were read: --kubeconfig, else those of $KUBECONFIG or ~/.kube/config that exist.
+func kubeconfigFiles(rules *clientcmd.ClientConfigLoadingRules) []string {
+
+	if rules.ExplicitPath != "" {
+		return []string{rules.ExplicitPath}
+	}
+
+	var found []string
+	for _, f := range rules.Precedence {
+		if _, err := os.Stat(f); err == nil {
+			found = append(found, f)
+		}
+	}
+	return found
+}
+
+// noContextsError says that no context was found: in which files, or that there's no kubeconfig at all and how to get one.
+func noContextsError(rules *clientcmd.ClientConfigLoadingRules) error {
+
+	if files := kubeconfigFiles(rules); len(files) > 0 {
+		return fmt.Errorf("no contexts in %s: add one, or point --kubeconfig or $KUBECONFIG at a kubeconfig that has one", strings.Join(files, ", "))
+	}
+
+	return fmt.Errorf("no kubeconfig found (looked in $KUBECONFIG and %s): create one, e.g. with your cloud's get-credentials command or kind create cluster, or point --kubeconfig at one", clientcmd.RecommendedHomeFile)
+}
+
+// contextNames is the kubeconfig's context names for a hint, e.g. "<dev|prod>"; long lists are cut.
+func contextNames(cfg api.Config) string {
+
+	names := make([]string, 0, len(cfg.Contexts))
+	for name := range cfg.Contexts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if len(names) > 5 {
+		names = append(names[:5], "…")
+	}
+	return "<" + strings.Join(names, "|") + ">"
+}
+
 // NewK8s ...
 func NewK8s(opts Options) (K8sService, error) {
 
@@ -126,7 +167,7 @@ func NewK8s(opts Options) (K8sService, error) {
 	}
 
 	if len(rawCfg.Contexts) == 0 {
-		return nil, fmt.Errorf("no kubeconfig contexts found (looked in --kubeconfig, $KUBECONFIG, %s)", clientcmd.RecommendedHomeFile)
+		return nil, noContextsError(loadingRules)
 	}
 
 	ks.rawCfg = rawCfg
@@ -135,6 +176,10 @@ func NewK8s(opts Options) (K8sService, error) {
 	ks.currentContext = rawCfg.CurrentContext
 	if opts.Context != "" {
 		ks.currentContext = opts.Context
+	}
+	if ks.currentContext == "" {
+		return nil, fmt.Errorf("%s sets no current context: pick one with --context %s, or run kubectl config use-context %s",
+			strings.Join(kubeconfigFiles(loadingRules), ", "), contextNames(rawCfg), contextNames(rawCfg))
 	}
 
 	// client-go reports a context with a missing cluster/user only as "no configuration has been provided";

@@ -39,7 +39,7 @@ var k8sOpts service.Options
 // refreshInterval is how often to poll what can't be watched, like node usage (0 disables); lists are live.
 var refreshInterval time.Duration
 
-// readOnly hides every action that changes the cluster (delete, restart, scale, node actions).
+// readOnly hides every action that changes the cluster (edit, delete, restart, scale, node actions).
 var readOnly bool
 
 // quietKlog silences klog once.
@@ -58,7 +58,12 @@ func init() {
 	f.StringVar(&k8sOpts.Kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")
 	f.StringVar(&k8sOpts.Context, "context", "", "kubeconfig context to use (default: current-context)")
 	f.StringVarP(&k8sOpts.Namespace, "namespace", "n", "", "namespace to use (default: the context's namespace)")
-	f.BoolVar(&readOnly, "read-only", false, "only look: no deleting, restarting, scaling or node actions")
+	// A mistyped flag points to --help, which lists them.
+	rootCMD.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return fmt.Errorf("%w\nrun 'k8ui --help' to see the flags", err)
+	})
+
+	f.BoolVar(&readOnly, "read-only", false, "only look: no editing, deleting, restarting, scaling or node actions")
 }
 
 func k8ui(cmd *cobra.Command, args []string) error {

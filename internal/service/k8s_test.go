@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	clientapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 func TestNewK8sResolvesContextAndNamespace(t *testing.T) {
@@ -77,6 +80,22 @@ func TestNewK8sErrors(t *testing.T) {
 	api := newFakeAPI(t)
 	t.Setenv("KUBECONFIG", "")
 	path := writeKubeconfig(t, api.URL)
+	empty := writeFile(t, "empty", "apiVersion: v1\nkind: Config\n")
+	blank := writeFile(t, "blank", "")
+	noCurrent := writeFile(t, "no-current", `apiVersion: v1
+kind: Config
+clusters:
+- name: c
+  cluster: {server: "https://127.0.0.1:1"}
+users:
+- name: u
+  user: {token: x}
+contexts:
+- name: b
+  context: {cluster: c, user: u}
+- name: a
+  context: {cluster: c, user: u}
+`)
 
 	tests := []struct {
 		name string
@@ -86,7 +105,9 @@ func TestNewK8sErrors(t *testing.T) {
 		{"context with missing cluster", Options{Kubeconfig: path, Context: "no-cluster"}, `context "no-cluster" refers to cluster "gone", which isn't in the kubeconfig`},
 		{"context with missing user", Options{Kubeconfig: path, Context: "no-user"}, `context "no-user" refers to user "gone", which isn't in the kubeconfig`},
 		{"unknown context", Options{Kubeconfig: path, Context: "nope"}, "nope"},
-		{"no contexts", Options{Kubeconfig: writeFile(t, "empty", "apiVersion: v1\nkind: Config\n")}, "no kubeconfig contexts found"},
+		{"no contexts", Options{Kubeconfig: empty}, "no contexts in " + empty + ": add one, or point --kubeconfig or $KUBECONFIG at a kubeconfig that has one"},
+		{"empty file", Options{Kubeconfig: blank}, "no contexts in " + blank + ":"},
+		{"no current context", Options{Kubeconfig: noCurrent}, noCurrent + " sets no current context: pick one with --context <a|b>, or run kubectl config use-context <a|b>"},
 		{"missing file", Options{Kubeconfig: "/does/not/exist"}, "failed to load raw kubeconfig"},
 	}
 
@@ -95,6 +116,36 @@ func TestNewK8sErrors(t *testing.T) {
 			_, err := NewK8s(tt.opts)
 			mustContain(t, err, tt.want)
 		})
+	}
+}
+
+func TestNewK8sWithoutAnyKubeconfig(t *testing.T) {
+
+	// $KUBECONFIG names only files that don't exist: there's no kubeconfig at all.
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
+
+	_, err := NewK8s(Options{})
+	mustContain(t, err, "no kubeconfig found (looked in $KUBECONFIG and ")
+	mustContain(t, err, "create one, e.g. with your cloud's get-credentials command or kind create cluster, or point --kubeconfig at one")
+}
+
+func TestNewK8sNamesTheKUBECONFIGFilesWithoutContexts(t *testing.T) {
+
+	empty := writeFile(t, "empty", "apiVersion: v1\nkind: Config\n")
+	t.Setenv("KUBECONFIG", empty+string(os.PathListSeparator)+filepath.Join(t.TempDir(), "missing"))
+
+	_, err := NewK8s(Options{})
+	mustContain(t, err, "no contexts in "+empty+": ") // only the file that exists
+}
+
+func TestContextNamesAreCut(t *testing.T) {
+
+	cfg := clientapi.Config{Contexts: map[string]*clientapi.Context{}}
+	for _, n := range []string{"g", "f", "e", "d", "c", "b", "a"} {
+		cfg.Contexts[n] = &clientapi.Context{}
+	}
+	if got := contextNames(cfg); got != "<a|b|c|d|e|…>" {
+		t.Errorf("contextNames() = %q, want the first five and …", got)
 	}
 }
 

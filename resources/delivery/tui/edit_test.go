@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -275,6 +277,39 @@ func TestEditFailures(t *testing.T) {
 	t.Cleanup(func() { runEditor = saved })
 	h.rune('e')
 	h.waitFor(`✗ couldn't run your editor: exec: "nano": executable file not found`)
+}
+
+func TestEditorHint(t *testing.T) {
+
+	missing := exec.Command(filepath.Join(t.TempDir(), "no-such-editor")).Run()
+	notFound := exec.Command("k8ui-no-such-editor-on-path").Run()
+	failed := exec.Command("sh", "-c", "exit 1").Run()
+
+	for name, tc := range map[string]struct {
+		err  error
+		hint bool
+	}{
+		"path that doesn't exist": {missing, true},
+		"not on $PATH":            {notFound, true},
+		"editor exits with 1":     {failed, false},
+	} {
+		if got := editorHint(tc.err) != ""; got != tc.hint {
+			t.Errorf("%s (%v): hint = %v, want %v", name, tc.err, got, tc.hint)
+		}
+	}
+}
+
+func TestMissingEditorSaysHowToSetOne(t *testing.T) {
+
+	act := &fakeActions{yamls: []string{deployYAML}}
+	h, _ := yamlHarness(t, act)
+
+	saved := runEditor
+	runEditor = func(string) error { return exec.Command("/nonexistent/editor").Run() }
+	t.Cleanup(func() { runEditor = saved })
+
+	h.rune('e')
+	h.waitFor("✗ couldn't run your editor: fork/exec /nonexistent/editor", "set $KUBE_EDITOR or $EDITOR to one you have")
 }
 
 func TestEditFromAList(t *testing.T) {

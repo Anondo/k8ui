@@ -115,3 +115,22 @@ func TestFlags(t *testing.T) {
 		t.Error("-n should be shorthand for --namespace")
 	}
 }
+
+func TestUnknownFlagPointsToHelp(t *testing.T) {
+
+	for _, args := range [][]string{{"--bogus"}, {"-x"}} {
+		rootCMD.SetArgs(args)
+		err := rootCMD.Execute()
+		rootCMD.SetArgs(nil)
+
+		if err == nil || !strings.HasSuffix(err.Error(), "\nrun 'k8ui --help' to see the flags") {
+			t.Errorf("%v: error = %v, want a pointer to --help", args, err)
+		}
+	}
+}
+
+func TestReadOnlyHelpMentionsEditing(t *testing.T) {
+	if usage := rootCMD.PersistentFlags().Lookup("read-only").Usage; !strings.Contains(usage, "no editing, deleting") {
+		t.Errorf("--read-only help = %q, want editing listed", usage)
+	}
+}
