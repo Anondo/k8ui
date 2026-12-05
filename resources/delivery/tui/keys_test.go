@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/rivo/tview"
 )
 
 // colourTag matches tview colour tags like [yellow] and [-].
@@ -38,6 +39,30 @@ func TestHelpTextsFitThePopup(t *testing.T) {
 		for _, line := range strings.Split(colourTag.ReplaceAllString(help, ""), "\n") {
 			if n := len([]rune(line)); n > nav.HelpWidth {
 				t.Errorf("%s help line is %d columns, over %d: %q", name, n, nav.HelpWidth, line)
+			}
+		}
+	}
+}
+
+func TestKeysBoxesFitAt80x24(t *testing.T) {
+
+	// At 80x24 the Keys box has 9 rows and may take half of the 78 inner columns, borders included.
+	const rows, columns = 9, 78/2 - 2
+
+	for _, actions := range []bool{true, false} {
+		all := map[string]string{
+			"main": mainKeys(actions), "namespace": namespaceKeys(actions), "pod list": podListKeys(actions),
+			"logs": logsKeys, "values": dataKeys, "yaml": yamlKeys(actions), "forwards": forwardsKeys,
+		}
+		for name, text := range all {
+			lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+			if len(lines) > rows {
+				t.Errorf("%s keys (actions %v): %d lines, only %d fit", name, actions, len(lines), rows)
+			}
+			for _, l := range lines {
+				if w := tview.TaggedStringWidth(l); w > columns {
+					t.Errorf("%s keys (actions %v): %q is %d columns, only %d fit", name, actions, l, w, columns)
+				}
 			}
 		}
 	}

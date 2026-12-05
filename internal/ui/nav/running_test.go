@@ -191,3 +191,78 @@ func TestQuitKeyStopsApp(t *testing.T) {
 		t.Fatal("q did not stop the app")
 	}
 }
+
+// screenText reads the simulated screen as lines of text.
+func screenText(n *Navigator, screen tcell.SimulationScreen) []string {
+	var lines []string
+	n.Queue(func() {
+		cells, w, h := screen.GetContents()
+		for y := range h {
+			var b strings.Builder
+			for x := range w {
+				if r := cells[y*w+x].Runes; len(r) > 0 {
+					b.WriteString(string(r))
+				}
+			}
+			lines = append(lines, b.String())
+		}
+	})
+	return lines
+}
+
+func TestKeysBoxFitsItsLinesAt80x24(t *testing.T) {
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	app := tview.NewApplication().SetScreen(screen)
+	screen.SetSize(80, 24)
+
+	n := New(app, tview.NewTextView().SetText("Context   : kind-k8ui-qa"), 0)
+	app.SetRoot(n.Root(), true)
+	done := make(chan struct{})
+	go func() { _ = app.Run(); close(done) }()
+	t.Cleanup(func() { n.Stop(); <-done; n.Close() })
+
+	keys := []string{
+		"  ↑/↓ Enter Select / open",
+		"  f / x     Port-forward / Values",
+		"  p         Previous instance",
+		"  w / t     Wrap / Timestamps",
+		"  Esc / r   Back / Refresh",
+		"  ?         All keys",
+	}
+	n.Queue(func() { n.Push(&Screen{Name: "pods", View: tview.NewBox(), Keys: strings.Join(keys, "\n") + "\n"}) })
+	n.Queue(func() {}) // let it draw
+
+	// Every key line shows whole on one row, inside the box, and the header still shows.
+	var s string
+	eventually(t, "the keys to draw", func() bool {
+		s = strings.Join(screenText(n, screen), "\n")
+		return strings.Contains(s, "Previous instance")
+	})
+	for _, k := range keys {
+		if !strings.Contains(s, k+" ") && !strings.Contains(s, k+"│") {
+			t.Errorf("key line %q is cut or wrapped at 80x24:\n%s", k, s)
+		}
+	}
+	if !strings.Contains(s, "Context   : kind-k8ui-qa") {
+		t.Errorf("the header is gone at 80x24:\n%s", s)
+	}
+}
+
+func TestKeysBoxWidth(t *testing.T) {
+
+	text := "  f / x     Port-forward / Values\n  [yellow]?         All keys[-]\n" // longest line: 33 columns
+	cases := []struct{ width, want int }{
+		{80, 35},  // grows past 1/4 (20) to fit
+		{200, 50}, // 1/4 is already wide enough
+		{60, 30},  // never more than half the row
+	}
+	for _, c := range cases {
+		if got := keysBoxWidth(text, c.width); got != c.want {
+			t.Errorf("keysBoxWidth(_, %d) = %d, want %d", c.width, got, c.want)
+		}
+	}
+	if got := keysBoxWidth("", 100); got != 25 {
+		t.Errorf("keysBoxWidth(empty, 100) = %d, want 25", got)
+	}
+}

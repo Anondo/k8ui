@@ -92,9 +92,10 @@ func New(app *tview.Application, header tview.Primitive, interval time.Duration)
 	// Keys and their names can be clicked (see keyclick.go).
 	n.keys.SetMouseCapture(n.keysMouse)
 
-	top := tview.NewFlex().SetDirection(tview.FlexColumn).
-		AddItem(header, 0, 3, false). // 3/4 width
-		AddItem(n.keys, 0, 1, false)  // 1/4 width
+	top := &headerRow{Flex: tview.NewFlex().SetDirection(tview.FlexColumn), keys: n.keys}
+	top.
+		AddItem(header, 0, 1, false).
+		AddItem(n.keys, 0, 0, false) // sized by headerRow.Draw
 
 	n.frame = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(top, 11, 1, false). // ~fixed height row for top
@@ -511,6 +512,28 @@ func (n *Navigator) renderTitle() {
 	}
 
 	n.frame.SetTitle(title + " ")
+}
+
+// headerRow lays out the header and the Keys box: the box is as wide as its longest line, at least 1/4 and at most 1/2 of the row.
+type headerRow struct {
+	*tview.Flex
+	keys *tview.TextView
+}
+
+// Draw sizes the Keys box for its current text, then draws the row.
+func (r *headerRow) Draw(screen tcell.Screen) {
+	_, _, width, _ := r.GetRect()
+	r.ResizeItem(r.keys, keysBoxWidth(r.keys.GetText(false), width), 0)
+	r.Flex.Draw(screen)
+}
+
+// keysBoxWidth is how wide the Keys box is in a row of width columns for text: its longest line plus borders, between 1/4 and 1/2 of the row.
+func keysBoxWidth(text string, width int) int {
+	need := 0
+	for _, line := range strings.Split(text, "\n") {
+		need = max(need, tview.TaggedStringWidth(line))
+	}
+	return min(max(need+2, width/4), width/2)
 }
 
 // handleKey implements the global keys: Tab/Shift+Tab, Esc, r and q, plus keys added with BindKey.
