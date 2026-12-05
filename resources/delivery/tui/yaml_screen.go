@@ -10,6 +10,7 @@ import (
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 var (
@@ -31,6 +32,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 	// UI goroutine only.
 	revealed, wrap := false, true
 	raw := ""
+	stale := "" // marker while the shown text is from an earlier load
 
 	view := tview.NewTextView().
 		SetDynamicColors(true).
@@ -51,6 +53,9 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 		}
 		if !wrap {
 			title += " · no wrap"
+		}
+		if stale != "" {
+			title += " " + stale
 		}
 		view.SetTitle(title + " ")
 	}
@@ -81,13 +86,15 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 				if err != nil {
 					if raw == "" {
 						view.SetText(errorText("failed to load YAML", err))
-					} else {
-						view.SetTitle(" YAML: " + tview.Escape(ref) + " [red](reload failed)[-] ")
+						return
 					}
+					notifyGone(n, ref, stale, err)
+					stale = staleMarker(err)
+					renderTitle()
 					return
 				}
 
-				raw = text
+				raw, stale = text, ""
 				view.SetText(highlightYAML(text))
 				renderTitle()
 
@@ -211,5 +218,12 @@ func yamlValue(v string) string {
 		return "[gray]" + v + "[-]"
 	default:
 		return tview.Escape(v)
+	}
+}
+
+// notifyGone says in the title that ref was deleted, when err first shows it (marker is the stale marker shown until now).
+func notifyGone(n *nav.Navigator, ref, marker string, err error) {
+	if apierrors.IsNotFound(err) && marker != staleMarker(err) {
+		n.Notify("[red]⚠ " + tview.Escape(ref) + " was deleted[-]")
 	}
 }

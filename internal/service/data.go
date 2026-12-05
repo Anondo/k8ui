@@ -25,7 +25,7 @@ func (ks *K8sSvc) Secret(ctx context.Context, namespace, name string) (*KeyData,
 
 	s, err := ks.clientSet.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to get secret: %v", err)
+		return nil, fmt.Errorf("failed to get secret: %w", err)
 	}
 
 	kd := &KeyData{Type: string(s.Type)}
@@ -41,7 +41,7 @@ func (ks *K8sSvc) ConfigMap(ctx context.Context, namespace, name string) (*KeyDa
 
 	cm, err := ks.clientSet.CoreV1().ConfigMaps(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to get configmap: %v", err)
+		return nil, fmt.Errorf("failed to get configmap: %w", err)
 	}
 
 	// Keys are unique across data and binaryData (the API server enforces it).

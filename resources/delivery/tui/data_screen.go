@@ -37,7 +37,7 @@ type dataView struct {
 	revealed  map[string]bool // explicit per-key choices; missing keys use the source default
 	shownKey  string          // key whose value the pane shows, to keep its scroll across re-renders
 	errorText string
-	stale     bool // the last refresh failed; the shown values are from an earlier load
+	stale     string // marker while the shown values are from an earlier load (the last refresh failed)
 }
 
 // SecretScreen shows a secret's decoded values, masked until revealed; nothing is kept after it closes.
@@ -104,13 +104,14 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 					if s.data == nil {
 						s.errorText = errorText("failed to load "+strings.ToLower(src.label), err)
 					} else {
-						s.stale = true
+						notifyGone(n, strings.ToLower(src.label)+"/"+name, s.stale, err)
+						s.stale = staleMarker(err)
 					}
 					s.render()
 					return
 				}
 
-				s.stale = false
+				s.stale = ""
 
 				// Unchanged data: skip re-rendering so the value pane keeps its scroll position.
 				if s.data != nil && sameData(s.data, kd) {
@@ -340,8 +341,8 @@ func (s *dataView) title() string {
 	if c := s.revealedCount(); c > 0 && s.src.sensitive {
 		title += fmt.Sprintf(" · [yellow]%d revealed[-]", c)
 	}
-	if s.stale {
-		title += " [red](refresh failed)[-]"
+	if s.stale != "" {
+		title += " " + s.stale
 	}
 
 	return title + " "

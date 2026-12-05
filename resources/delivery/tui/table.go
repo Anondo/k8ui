@@ -10,6 +10,7 @@ import (
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/duration"
 )
 
@@ -374,7 +375,20 @@ func (t *ResourceTable) SetError(prefix string, err error) {
 		return
 	}
 
-	t.view.SetTitle(t.titleText() + "[red]" + tview.Escape("(refresh failed: "+shorten(err.Error(), staleReasonWidth)+")") + "[-] ")
+	t.view.SetTitle(t.titleText() + refreshFailed(err) + " ")
+}
+
+// refreshFailed is the red title marker for content kept after a failed reload, with the reason.
+func refreshFailed(err error) string {
+	return "[red]" + tview.Escape("(refresh failed: "+shorten(err.Error(), staleReasonWidth)+")") + "[-]"
+}
+
+// staleMarker is refreshFailed, except when the object no longer exists: then it says it was deleted.
+func staleMarker(err error) string {
+	if apierrors.IsNotFound(err) {
+		return "[red](deleted: showing the last copy)[-]"
+	}
+	return refreshFailed(err)
 }
 
 // staleReasonWidth caps the reason shown in a stale list's title.

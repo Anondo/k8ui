@@ -2,10 +2,14 @@ package tui
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func secretScreen(n *navT, d Deps) *screenT    { return SecretScreen(n, d, "web", "db") }
@@ -88,16 +92,39 @@ func TestSecretScreenRefreshFailureKeepsValues(t *testing.T) {
 	h.rune('r')
 
 	// The values stay on screen, marked stale.
-	h.waitFor("Secret: db (Opaque) (refresh failed)", "password", "user")
+	h.waitFor("Secret: db (Opaque) (refresh failed: connection refused)", "password", "user")
 
 	// The marker survives re-renders (revealing a value) until a refresh succeeds.
 	h.key(tcell.KeyEnter)
-	h.waitFor("Secret: db (Opaque) · 1 revealed (refresh failed)", "hunter2")
+	h.waitFor("Secret: db (Opaque) · 1 revealed (refresh failed: connection refused)", "hunter2")
 
 	data.setErr(nil)
 	h.rune('r')
 	h.waitFor("Secret: db (Opaque) · 1 revealed ")
-	h.waitGone("(refresh failed)")
+	h.waitGone("(refresh failed")
+}
+
+func TestConfigMapScreenSaysWhenItWasDeleted(t *testing.T) {
+
+	deps, _, _, data, _ := testDeps()
+	data.configMap = &domain.KeyData{Entries: []domain.DataEntry{{Key: "big", Value: []byte("value")}}}
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return ConfigMapScreen(n, d, "web", "big-value") })
+	h.waitFor("big")
+
+	data.setErr(fmt.Errorf("failed to get configmap: %w", apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "big-value")))
+	h.rune('r')
+
+	// The last values stay, marked deleted; the notice comes once, not on every refresh.
+	h.waitFor("ConfigMap: big-value (deleted: showing the last copy)", "big", "⚠ configmap/big-value was deleted")
+	h.waitGone("was deleted")
+	h.rune('r')
+	h.settle()
+	if s := h.text(); strings.Contains(s, "was deleted") {
+		t.Errorf("the deleted notice came again on the next refresh:\n%s", s)
+	}
+	h.waitFor("ConfigMap: big-value (deleted: showing the last copy)")
 }
 
 func TestSecretScreenTakesKeysWhenItsDataGoes(t *testing.T) {

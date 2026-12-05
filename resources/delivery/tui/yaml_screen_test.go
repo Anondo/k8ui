@@ -2,10 +2,13 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
 	"github.com/Anondo/k8ui/domain"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestYAMLScreen(t *testing.T) {
@@ -83,7 +86,35 @@ func TestYAMLScreenReloadFailureKeepsText(t *testing.T) {
 	res.mu.Unlock()
 
 	h.rune('r')
-	h.waitFor("YAML: deployment/api (reload failed)", "kind: Deployment")
+	h.waitFor("YAML: deployment/api (refresh failed: timeout)", "kind: Deployment")
+
+	// The marker survives other title changes until a reload works.
+	h.rune('w')
+	h.waitFor("YAML: deployment/api · no wrap (refresh failed: timeout)")
+	res.mu.Lock()
+	res.yamlErr = nil
+	res.mu.Unlock()
+	h.rune('r')
+	h.waitFor("YAML: deployment/api · no wrap ")
+	h.waitGone("refresh failed")
+}
+
+func TestYAMLScreenSaysWhenTheObjectWasDeleted(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.yaml = "kind: ConfigMap\n"
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return YAMLScreen(n, d, domain.KindConfigMap, "web", "odd-keys") })
+	h.waitFor("kind: ConfigMap")
+
+	res.mu.Lock()
+	res.yamlErr = fmt.Errorf("failed to get configmaps odd-keys: %w", apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "odd-keys"))
+	res.mu.Unlock()
+
+	// The last copy stays, marked deleted, and the title says so.
+	h.rune('r')
+	h.waitFor("YAML: configmap/odd-keys (deleted: showing the last copy)", "kind: ConfigMap", "⚠ configmap/odd-keys was deleted")
 }
 
 func TestYAMLScreenCopyWithoutClipboardTool(t *testing.T) {

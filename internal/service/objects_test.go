@@ -7,6 +7,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -38,6 +39,9 @@ func TestSecret(t *testing.T) {
 
 	_, err = svc.Secret(context.Background(), "web", "missing")
 	mustContain(t, err, "failed to get secret")
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("Secret(missing) error = %v, want it to stay a NotFound", err)
+	}
 }
 
 func TestConfigMapMergesBinaryData(t *testing.T) {
@@ -65,6 +69,9 @@ func TestConfigMapMergesBinaryData(t *testing.T) {
 
 	_, err = svc.ConfigMap(context.Background(), "web", "missing")
 	mustContain(t, err, "failed to get configmap")
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("ConfigMap(missing) error = %v, want it to stay a NotFound", err)
+	}
 }
 
 func TestPodContainers(t *testing.T) {
