@@ -486,3 +486,30 @@ func TestNodeScreenUsageError(t *testing.T) {
 
 	h.waitFor(`failed to load node usage: nodes "node-1" not found`)
 }
+
+func TestLOnAWorkloadListsItsPodsAsTheHelpSays(t *testing.T) {
+
+	// The help says what l does on a workload: it lists the pods to pick one from, it doesn't stream logs.
+	if help := namespaceHelp(true); !strings.Contains(help, "l              Logs of a pod; on a workload, its pods to pick one") {
+		t.Errorf("namespace help doesn't say l on a workload lists its pods:\n%s", help)
+	}
+
+	deps, res, logs, _, _ := testDeps()
+	res.set("pods", podTable("web-0", "web-1"), nil)
+	res.set("deployments", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
+		{Namespace: "web", Name: "api", Cells: []string{"api", "2/2"}},
+	}}, nil)
+	logs.selector = "app=api"
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor(" Pods ", "web-0")
+	h.key(tcell.KeyDown)
+	h.waitFor(" Deployments ", "api")
+	h.key(tcell.KeyEnter)
+	h.waitFor("Described Deployment web/api")
+
+	h.rune('l')
+	h.waitTop("deployment/api")
+	h.waitFor("Pods of deployment/api (2)", "web-0")
+}

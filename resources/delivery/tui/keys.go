@@ -110,7 +110,7 @@ func namespaceHelp(actions bool) string {
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  Enter          Pods of a workload: Deployment, StatefulSet,\n" +
 		"                 DaemonSet, ReplicaSet, Job\n" +
-		"  l              Logs of a pod, or a workload's pods\n" +
+		"  l              Logs of a pod; on a workload, its pods to pick one\n" +
 		"  s              Shell into a pod\n" +
 		"  f              Port-forward a pod or service\n" +
 		"  x              Values of a Secret (masked) or ConfigMap\n" +

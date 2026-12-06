@@ -134,7 +134,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 
 1. The first screen lists **nodes** and **namespaces**. Use ↑/↓ to select and the description below follows. Press **Enter** to open one.
 2. In a namespace, pick a resource type on the left and press **Enter** to move to its items.
-3. On a pod, press **l** for logs, **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
+3. On a pod, press **l** for logs (on a workload, **l** lists its pods to pick one), **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
 4. Press **Esc** to go back.
 
 Every screen shows its main keys in the Keys box. Press **?** to see them all.
