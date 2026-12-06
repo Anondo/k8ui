@@ -9,6 +9,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 )
 
 // nodeActionsHarness opens the overview with actions on, the Nodes panel focused on node-1.
@@ -370,5 +371,50 @@ func TestWrappedHeightWrapsWords(t *testing.T) {
 	}
 	if got := wrappedHeight([]string{"", "[red]short[-]"}, 30); got != 2 {
 		t.Errorf("empty and tagged lines: %d rows, want 2", got)
+	}
+}
+
+func TestDrainDialogOnAShortScreen(t *testing.T) {
+
+	plan := &domain.DrainPlan{}
+	for i := 1; i <= 12; i++ {
+		plan.Pods = append(plan.Pods, domain.DrainPod{Namespace: "web", Name: fmt.Sprintf("pod-%02d", i), Unmanaged: true})
+	}
+	act := &fakeActions{plan: plan}
+	h, _ := nodeActionsHarness(t, act)
+	h.screen.SetSize(80, 24)
+	h.settle() // laid out at the new size before the dialog measures the screen
+
+	// The prompt and fields lose their blank rows, so four rows of the plan show next to Name, Force and the buttons.
+	h.rune('D')
+	h.waitFor("PgUp/PgDn to scroll", "Context    prod-cluster", "Cordons it", "No controller, so 12 pods", "Type node-1 to confirm:", "Name:", "Force:", "Cancel", "Drain ")
+
+	// PgDn pages through the plan to its last pod, PgUp back to the top.
+	for range 12 {
+		h.key(tcell.KeyPgDn)
+	}
+	h.waitFor("web/pod-12")
+	for range 12 {
+		h.key(tcell.KeyPgUp)
+	}
+	h.waitFor("Context")
+	h.waitGone("web/pod-12")
+}
+
+func TestDialogPagesWhenOneRowShows(t *testing.T) {
+
+	info := tview.NewTextView().SetText("a\nb\nc").ScrollTo(0, 0) // at the top, as once drawn
+	form := tview.NewForm()
+	s := newDialogScroll(info, form)
+	s.total, s.shown = 3, 1
+
+	// With one row shown, PgDn and PgUp still move a row.
+	form.GetInputCapture()(tcell.NewEventKey(tcell.KeyPgDn, 0, tcell.ModNone))
+	if row, _ := info.GetScrollOffset(); row != 1 {
+		t.Errorf("after PgDn row = %d, want 1", row)
+	}
+	form.GetInputCapture()(tcell.NewEventKey(tcell.KeyPgUp, 0, tcell.ModNone))
+	if row, _ := info.GetScrollOffset(); row != 0 {
+		t.Errorf("after PgUp row = %d, want 0", row)
 	}
 }

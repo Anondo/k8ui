@@ -201,17 +201,29 @@ func fitWidth(n *nav.Navigator, want int) int {
 func showDialog(n *nav.Navigator, title string, info *tview.TextView, prompt []string, width, infoHeight int, form *tview.Form, fields int, red bool) {
 
 	formHeight := 2 + 2*fields // padding + each field and its gap + buttons
+	promptGap := []string{""}  // a blank row above the prompt
 	promptHeight := 0
 	if prompt != nil {
-		promptHeight = 1 + wrappedHeight(prompt, width-4) // a gap above it
+		promptHeight = len(promptGap) + wrappedHeight(prompt, width-4)
 	}
 	scroll := newDialogScroll(info, form)
-	infoHeight = scroll.fit(n, infoHeight, formHeight+promptHeight)
+	total := infoHeight
+	infoHeight = scroll.fit(n, total, formHeight+promptHeight)
+	if infoHeight < total && fields > 0 {
+		// Too short for all the text: drop the blank rows above the prompt and between the fields so more of it shows.
+		form.SetItemPadding(0)
+		form.SetBorderPadding(0, 0, 1, 1)
+		formHeight = fields + 2 // tview keeps a blank row above the buttons
+		if prompt != nil {
+			promptGap, promptHeight = nil, promptHeight-1
+		}
+		infoHeight = scroll.fit(n, total, formHeight+promptHeight)
+	}
 
 	box := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(info, infoHeight, 0, false)
 	if prompt != nil {
-		box.AddItem(newDialogText(append([]string{""}, prompt...)), promptHeight, 0, false)
+		box.AddItem(newDialogText(append(promptGap, prompt...)), promptHeight, 0, false)
 	}
 	box.AddItem(form, formHeight, 0, true)
 	box.
@@ -245,9 +257,9 @@ func newDialogScroll(info *tview.TextView, form *tview.Form) *dialogScroll {
 		case tcell.KeyDown:
 			step = 1
 		case tcell.KeyPgUp:
-			step = -(s.shown - 1)
+			step = -max(1, s.shown-1)
 		case tcell.KeyPgDn:
-			step = s.shown - 1
+			step = max(1, s.shown-1)
 		}
 		if step == 0 || s.shown >= s.total {
 			if keys != nil {
