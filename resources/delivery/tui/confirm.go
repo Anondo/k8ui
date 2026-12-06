@@ -30,8 +30,11 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 	heavy := c.typed != ""
 
 	lines := dialogLines(d, c.namespace, c.details)
+	width := confirmWidth
+	var prompt []string
 	if heavy {
 		lines = append(lines, "", "[red]This can't be undone.[-]")
+		width, prompt = typedPrompt(n, c.title, c.typed)
 	} else {
 		lines = append(lines, "", "[gray]y confirms · Esc or n cancels[-]")
 	}
@@ -51,7 +54,7 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 	fields := 0
 	if heavy {
 		input = tview.NewInputField().
-			SetLabel("Type " + tview.Escape(c.typed) + " to confirm: ").
+			SetLabel("Name: ").
 			SetFieldWidth(0)
 		form.AddFormItem(input)
 		fields++
@@ -113,7 +116,7 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 
 	info := newDialogText(lines)
 	form.SetFocus(0) // Cancel, or the name field
-	showDialog(n, c.title+"?", info, wrappedHeight(lines, confirmWidth-4), form, fields, heavy)
+	showDialog(n, c.title+"?", info, prompt, width, wrappedHeight(lines, width-4), form, fields, heavy)
 	if c.onCancel != nil {
 		n.OnModalEsc(c.onCancel)
 	}
@@ -172,16 +175,45 @@ func newDialogForm() *tview.Form {
 	return form
 }
 
-// showDialog frames info (infoHeight rows) above form and its fields, centred and focused; red marks a change that can't be undone.
-func showDialog(n *nav.Navigator, title string, info *tview.TextView, infoHeight int, form *tview.Form, fields int, red bool) {
+// typedPrompt returns the dialog width and the always-shown lines asking for name: "Type <name> to confirm:" if that fits on one line, else the name alone on its own line, so it's never cut or split.
+func typedPrompt(n *nav.Navigator, title, name string) (int, []string) {
+
+	bold := "[::b]" + tview.Escape(name) + "[::-]"
+	line := len([]rune("Type " + name + " to confirm:"))
+	width := fitWidth(n, max(line, len([]rune(title))+1)) // +1: the "?"
+
+	if line <= width-4 {
+		return width, []string{"Type " + bold + " to confirm:"}
+	}
+	return width, []string{"Type this name to confirm:", bold}
+}
+
+// fitWidth is a dialog width that fits want columns of text: at least confirmWidth, at most the screen's width.
+func fitWidth(n *nav.Navigator, want int) int {
+	width := max(confirmWidth, want+4) // 4: border and padding
+	if room := n.DialogWidth() - 2; room > confirmWidth && width > room {
+		width = room
+	}
+	return width
+}
+
+// showDialog frames info (infoHeight rows, scrolling if the screen is short) above prompt (always shown; nil for none) and form, width columns wide, centred and focused; red marks a change that can't be undone.
+func showDialog(n *nav.Navigator, title string, info *tview.TextView, prompt []string, width, infoHeight int, form *tview.Form, fields int, red bool) {
 
 	formHeight := 2 + 2*fields // padding + each field and its gap + buttons
+	promptHeight := 0
+	if prompt != nil {
+		promptHeight = 1 + wrappedHeight(prompt, width-4) // a gap above it
+	}
 	scroll := newDialogScroll(info, form)
-	infoHeight = scroll.fit(n, infoHeight, formHeight)
+	infoHeight = scroll.fit(n, infoHeight, formHeight+promptHeight)
 
 	box := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(info, infoHeight, 0, false).
-		AddItem(form, formHeight, 0, true)
+		AddItem(info, infoHeight, 0, false)
+	if prompt != nil {
+		box.AddItem(newDialogText(append([]string{""}, prompt...)), promptHeight, 0, false)
+	}
+	box.AddItem(form, formHeight, 0, true)
 	box.
 		SetBorder(true).
 		SetTitle(" " + tview.Escape(title) + scroll.hint() + " ")
@@ -190,7 +222,7 @@ func showDialog(n *nav.Navigator, title string, info *tview.TextView, infoHeight
 		box.SetBorderColor(tcell.ColorRed).SetTitleColor(tcell.ColorRed)
 	}
 
-	n.ShowModal(nav.Centered(box, confirmWidth, infoHeight+formHeight+2), form)
+	n.ShowModal(nav.Centered(box, width, infoHeight+promptHeight+formHeight+2), form)
 }
 
 // dialogScroll scrolls a dialog's text with ↑/↓ and PgUp/PgDn when the text is cut to fit the screen.

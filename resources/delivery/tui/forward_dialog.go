@@ -102,17 +102,8 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 		}
 	}
 
-	// The reason shows as you type; an empty field only counts on Forward.
-	for _, field := range []string{remoteField, "Local port"} {
-		if item, ok := form.GetFormItemByLabel(field).(*tview.InputField); ok {
-			item.SetChangedFunc(func(string) {
-				_, _, err := typed(false)
-				show(err)
-			})
-		}
-	}
-
-	form.AddButton("Forward", func() {
+	// forward starts the forward, or shows why it can't, keeping the dialog open.
+	forward := func() {
 
 		remote, localPort, err := typed(true)
 		if err != nil {
@@ -130,8 +121,20 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 
 		n.CloseModal()
 		n.Notify(fmt.Sprintf("[yellow]⇄ starting localhost:%d → %s[-]", f.LocalPort, tview.Escape(f.Target())))
-	})
+	}
 
+	// The reason shows as you type (an empty field only counts on Forward); Enter in a port field forwards, staying in the field if it can't.
+	for _, field := range []string{remoteField, "Local port"} {
+		if item, ok := form.GetFormItemByLabel(field).(*tview.InputField); ok {
+			item.SetChangedFunc(func(string) {
+				_, _, err := typed(false)
+				show(err)
+			})
+			onEnter(item, func() bool { forward(); return true })
+		}
+	}
+
+	form.AddButton("Forward", forward)
 	form.AddButton("Cancel", n.CloseModal)
 	form.SetCancelFunc(n.CloseModal)
 

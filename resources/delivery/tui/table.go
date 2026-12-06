@@ -378,9 +378,19 @@ func (t *ResourceTable) SetError(prefix string, err error) {
 	t.view.SetTitle(t.titleText() + refreshFailed(err) + " ")
 }
 
-// refreshFailed is the red title marker for content kept after a failed reload, with the reason.
+// refreshFailed is the red title marker for content kept after a failed reload, with the reason shortened in the middle so its cause at the end stays readable.
 func refreshFailed(err error) string {
-	return "[red]" + tview.Escape("(refresh failed: "+shorten(err.Error(), staleReasonWidth)+")") + "[-]"
+	return "[red]" + tview.Escape("(refresh failed: "+shortenMiddle(err.Error(), staleReasonWidth)+")") + "[-]"
+}
+
+// shortenMiddle cuts s to at most max runes by replacing its middle with "…", keeping the start and the longer end.
+func shortenMiddle(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	head := max / 3
+	return string(r[:head]) + "…" + string(r[len(r)-(max-head-1):])
 }
 
 // staleMarker is refreshFailed, except when the object no longer exists: then it says it was deleted.
@@ -392,7 +402,7 @@ func staleMarker(err error) string {
 }
 
 // staleReasonWidth caps the reason shown in a stale list's title.
-const staleReasonWidth = 60
+const staleReasonWidth = 72
 
 // ageColumn is the index of the AGE column, or -1 if the table has none.
 func (t *ResourceTable) ageColumn() int {

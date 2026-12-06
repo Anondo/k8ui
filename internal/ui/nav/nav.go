@@ -367,6 +367,12 @@ func (n *Navigator) DialogRoom() int {
 	return h
 }
 
+// DialogWidth returns the columns a dialog can use: the screen area's width as last drawn (0 before the first draw).
+func (n *Navigator) DialogWidth() int {
+	_, _, w, _ := n.pages.GetRect()
+	return w
+}
+
 // OnModalEsc makes Esc run f instead of closing the open dialog, until it closes (UI goroutine only).
 func (n *Navigator) OnModalEsc(f func()) {
 	n.modalEsc = f

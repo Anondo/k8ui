@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anondo/k8ui/domain"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -130,4 +132,89 @@ func TestYAMLScreenCopyWithoutClipboardTool(t *testing.T) {
 
 	h.rune('c')
 	h.waitFor("⚠ copy failed: no clipboard tool found")
+}
+
+// fastReloads makes failed reloads retry quickly.
+func fastReloads(t *testing.T) {
+	t.Helper()
+	b, m := reloadBackoff, reloadBackoffMax
+	reloadBackoff, reloadBackoffMax = 10*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { reloadBackoff, reloadBackoffMax = b, m })
+}
+
+func TestYAMLScreenReconnectsAfterAFailedReload(t *testing.T) {
+
+	fastReloads(t)
+	deps, res, _, _, _ := testDeps()
+	res.yaml = "kind: ConfigMap\ndata: {a: '1'}\n"
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return YAMLScreen(n, d, domain.KindConfigMap, "qa-shop", "app-config") })
+	h.waitFor("kind: ConfigMap")
+	if s := h.text(); strings.Contains(s, "reconnecting") {
+		t.Fatalf("reconnecting while healthy:\n%s", s)
+	}
+
+	// The API goes away: r fails, the title says reconnecting, and it keeps trying without r.
+	res.mu.Lock()
+	res.yamlErr = errors.New(`failed to get configmaps app-config: Get "https://127.0.0.1:63876/api/v1/namespaces/qa-shop/configmaps/app-config": dial tcp 127.0.0.1:63876: connect: connection refused`)
+	res.mu.Unlock()
+	h.rune('r')
+	h.waitFor("⟳ reconnecting…", "connect: connection refused)", "kind: ConfigMap")
+	calls := len(res.yamlRedacts())
+	h.eventually("retries without r", func() bool { return len(res.yamlRedacts()) >= calls+2 })
+
+	// It's back: the reload completes on its own and the markers go.
+	res.mu.Lock()
+	res.yamlErr, res.yaml = nil, "kind: ConfigMap\ndata: {a: '2'}\n"
+	res.mu.Unlock()
+	h.waitFor("'2'")
+	h.waitGone("reconnecting", "refresh failed")
+
+	// Healthy again: no more background reloads.
+	calls = len(res.yamlRedacts())
+	time.Sleep(100 * time.Millisecond)
+	if got := len(res.yamlRedacts()); got != calls {
+		t.Errorf("%d reloads after recovering, want none until r", got-calls)
+	}
+}
+
+func TestYAMLScreenDoesntReconnectToADeletedObject(t *testing.T) {
+
+	fastReloads(t)
+	deps, res, _, _, _ := testDeps()
+	res.yaml = "kind: ConfigMap\n"
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return YAMLScreen(n, d, domain.KindConfigMap, "web", "odd-keys") })
+	h.waitFor("kind: ConfigMap")
+
+	res.mu.Lock()
+	res.yamlErr = apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "odd-keys")
+	res.mu.Unlock()
+	h.rune('r')
+	h.waitFor("(deleted: showing the last copy)")
+
+	calls := len(res.yamlRedacts())
+	time.Sleep(100 * time.Millisecond)
+	if s := h.text(); strings.Contains(s, "reconnecting") || len(res.yamlRedacts()) != calls {
+		t.Errorf("a deleted object should not be retried (%d more loads):\n%s", len(res.yamlRedacts())-calls, s)
+	}
+}
+
+func TestYAMLScreenRetriesAFailedFirstLoad(t *testing.T) {
+
+	fastReloads(t)
+	deps, res, _, _, _ := testDeps()
+	res.yamlErr = errors.New("connection refused")
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return YAMLScreen(n, d, domain.KindConfigMap, "web", "cfg") })
+	h.waitFor("failed to load YAML: connection refused", "⟳ reconnecting…")
+
+	res.mu.Lock()
+	res.yamlErr, res.yaml = nil, "kind: ConfigMap\n"
+	res.mu.Unlock()
+	h.waitFor("kind: ConfigMap")
+	h.waitGone("reconnecting")
 }

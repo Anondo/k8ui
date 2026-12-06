@@ -264,6 +264,52 @@ func TestForwardDialogReasonClearsWhenFixed(t *testing.T) {
 	}
 }
 
+func TestForwardDialogEnterForwards(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+	fwd.ports = []domain.Port{{Name: "http", Port: 80, Container: "app"}}
+
+	h := openDialog(t, deps, "web-0", false)
+	h.waitFor("Port-forward pod/web-0", "Local port 8080")
+
+	// Enter in the Local port field forwards, no Tab to the button needed.
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyEnter)
+	h.waitFor("⇄ starting localhost:8080 → pod/web-0:80")
+	h.waitGone("Port-forward pod/web-0")
+	if got := fwd.startedReqs(); len(got) != 1 || got[0].LocalPort != 8080 {
+		t.Fatalf("started %+v, want one forward on 8080", got)
+	}
+
+	// The Enter that closed the dialog didn't strand the focus in it.
+	h.rune('?')
+	h.waitFor("Global", "q  Quit")
+}
+
+func TestForwardDialogEnterWithABadPortStaysInTheField(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+
+	h := openDialog(t, deps, "db-0", false)
+	h.waitFor("Remote port")
+
+	// Enter in Remote port with no local port: the reason shows and typing goes on in place.
+	h.typing("5432")
+	h.key(tcell.KeyEnter)
+	h.waitFor("⚠ local port: type a port", "Port-forward pod/db-0")
+	h.typing("1")
+	h.waitFor("Remote port 54321")
+	if got := fwd.startedReqs(); len(got) != 0 {
+		t.Fatalf("started %+v before the ports were valid", got)
+	}
+
+	// Fix it and Enter from the Local port field.
+	h.key(tcell.KeyTab)
+	h.typing("15432")
+	h.key(tcell.KeyEnter)
+	h.waitFor("⇄ starting localhost:15432 → pod/db-0:54321")
+}
+
 func TestForwardDialogStartError(t *testing.T) {
 
 	deps, _, _, _, fwd := testDeps()

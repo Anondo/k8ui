@@ -153,7 +153,7 @@ func TestScaleRejectsInvalidCounts(t *testing.T) {
 			h.key(tcell.KeyBackspace2)
 			h.typing(typed)
 			h.waitFor("Replicas   3 → ⚠ " + why)
-			if len(typed) <= 11 {
+			if len(typed) <= 15 {
 				h.waitFor("New count:  " + typed) // kept as typed, not filtered
 			}
 
@@ -166,6 +166,57 @@ func TestScaleRejectsInvalidCounts(t *testing.T) {
 			h.waitFor("Scale deployment/api", "⚠ "+why)
 		})
 	}
+}
+
+func TestScaleEmptyCountSaysWhyAndKeepsTyping(t *testing.T) {
+
+	act := &fakeActions{replicas: 3}
+	h, _ := actionsHarness(t, act)
+	h.showKind(deploymentsRow, "api")
+
+	// Empty + Enter: the reason shows and nothing is sent.
+	h.rune('S')
+	h.waitFor("New count:  3")
+	h.key(tcell.KeyBackspace2)
+	h.waitFor("Replicas   3 ")
+	h.key(tcell.KeyEnter)
+	h.waitFor("Replicas   3 → ⚠ type a count", "Scale deployment/api")
+	h.settle()
+	if got := act.made(); len(got) != 0 {
+		t.Fatalf("changes = %v, want none for an empty count", got)
+	}
+
+	// Focus stays on the field, so typing goes on and Enter scales.
+	h.typing("5")
+	h.waitFor("Replicas   3 → 5", "New count:  5")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✓ scaling deployment/api to 5")
+	if got := act.made(); len(got) != 1 || got[0] != "scale Deployment web/api to 5" {
+		t.Errorf("changes = %v, want the scale to 5", got)
+	}
+}
+
+func TestScaleRejectedEnterKeepsFocus(t *testing.T) {
+
+	act := &fakeActions{replicas: 3}
+	h, _ := actionsHarness(t, act)
+	h.showKind(deploymentsRow, "api")
+
+	h.rune('S')
+	h.waitFor("New count:  3")
+	h.key(tcell.KeyBackspace2)
+	h.typing("abc")
+	h.key(tcell.KeyEnter)
+	h.waitFor("⚠ not a whole number")
+
+	// Still typing in the field: fix it in place and scale.
+	for range 3 {
+		h.key(tcell.KeyBackspace2)
+	}
+	h.typing("4")
+	h.waitFor("Replicas   3 → 4")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✓ scaling deployment/api to 4")
 }
 
 func TestScaleTrimsSpacesAndPlus(t *testing.T) {

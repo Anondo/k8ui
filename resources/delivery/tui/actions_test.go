@@ -459,3 +459,52 @@ func TestEveryNamespacedKindCanBeDeleted(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedNameDialogShowsALongNameWhole(t *testing.T) {
+
+	long := "a-very-long-pod-name-that-hits-the-sixty-three-character-limitx" // 63 characters
+	for _, size := range [][2]int{{160, 50}, {80, 24}} {
+
+		h := newHarness(t, Deps{Context: "kind-k8ui-qa"})
+		h.screen.SetSize(size[0], size[1])
+		h.push(baseScreen)
+		h.waitFor("K8UI › base")
+		h.settle() // laid out at the new size before the dialog measures the screen
+
+		ran := false
+		h.ui(func() {
+			showConfirm(h.nav, h.deps, confirmation{title: "Delete pod/" + long, namespace: "qa-edge", verb: "Delete", typed: long, run: func() { ran = true }})
+		})
+
+		// Wide enough: one line. At 80x24 the name gets a line of its own. Never cut or split.
+		want := []string{"Type " + long + " to confirm:", "Name:"}
+		if size[0] < 160 {
+			want = []string{"Type this name to confirm:", long, "Name:"}
+		}
+		h.waitFor(want...)
+
+		// Typing it confirms.
+		h.typing(long)
+		h.key(tcell.KeyEnter)
+		h.eventually("the delete to run", func() bool {
+			var done bool
+			h.ui(func() { done = ran })
+			return done
+		})
+	}
+}
+
+func TestFitWidth(t *testing.T) {
+
+	h := newHarness(t, Deps{})
+	h.push(baseScreen)
+
+	cases := []struct{ want, got int }{{10, confirmWidth}, {63, 67}, {300, 156}} // 160-column screen: 158 for dialogs, less a margin
+	for _, c := range cases {
+		var w int
+		h.ui(func() { w = fitWidth(h.nav, c.want) })
+		if w != c.got {
+			t.Errorf("fitWidth(%d) = %d, want %d", c.want, w, c.got)
+		}
+	}
+}

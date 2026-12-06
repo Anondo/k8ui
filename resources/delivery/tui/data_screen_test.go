@@ -192,3 +192,25 @@ func TestConfigMapScreen(t *testing.T) {
 	h.rune('x')
 	h.waitGone("mode=prod")
 }
+
+func TestValuesScreenReconnectsAfterAFailedRefresh(t *testing.T) {
+
+	fastReloads(t)
+	deps, _, _, data, _ := testDeps()
+	data.configMap = &domain.KeyData{Entries: []domain.DataEntry{{Key: "greeting", Value: []byte("hello")}}}
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return ConfigMapScreen(n, d, "qa-shop", "app-config") })
+	h.waitFor("greeting")
+
+	data.setErr(errors.New("dial tcp 127.0.0.1:63876: connect: connection refused"))
+	h.rune('r')
+	h.waitFor("⟳ reconnecting…", "(refresh failed: dial tcp", "greeting")
+
+	// Back: it refreshes on its own and the markers go.
+	data.mu.Lock()
+	data.err, data.configMap = nil, &domain.KeyData{Entries: []domain.DataEntry{{Key: "farewell", Value: []byte("bye")}}}
+	data.mu.Unlock()
+	h.waitFor("farewell")
+	h.waitGone("reconnecting", "refresh failed")
+}

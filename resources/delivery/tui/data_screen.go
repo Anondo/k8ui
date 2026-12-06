@@ -12,6 +12,7 @@ import (
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 const (
@@ -83,6 +84,7 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 	s.render()
 
 	var g guard
+	var rc *reconnector // retries a failed refresh; set below
 
 	refresh := func(manual bool) {
 
@@ -100,6 +102,14 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 				g.finish(loadErr(ctx, err))
 
 				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					if apierrors.IsNotFound(err) {
+						rc.done()
+					} else {
+						rc.failed()
+					}
 					// Keep showing the last good values, marked stale (the title keeps the marker across re-renders).
 					if s.data == nil {
 						s.errorText = errorText("failed to load "+strings.ToLower(src.label), err)
@@ -111,6 +121,7 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 					return
 				}
 
+				rc.done()
 				s.stale = ""
 
 				// Unchanged data: skip re-rendering so the value pane keeps its scroll position.
@@ -132,7 +143,8 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 		AddItem(s.table, 0, 2, true).
 		AddItem(s.value, 0, 3, false)
 
-	return &nav.Screen{
+	rc = newReconnector(n, ctx, func() { refresh(false) })
+	rc.screen = &nav.Screen{
 		Name:      strings.ToLower(src.label) + " " + name,
 		Namespace: namespace,
 		View:      view,
@@ -147,6 +159,7 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 			s.revealed = nil
 		},
 	}
+	return rc.screen
 }
 
 // handleKey implements x (reveal/hide all) and c (copy) on both panels.

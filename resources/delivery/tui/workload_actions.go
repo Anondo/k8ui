@@ -83,7 +83,7 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	input := tview.NewInputField().
 		SetLabel("New count: ").
 		SetText(strconv.Itoa(int(current))).
-		SetFieldWidth(12)
+		SetFieldWidth(16)
 	form.AddFormItem(input)
 
 	input.SetChangedFunc(func(text string) {
@@ -91,12 +91,14 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 		info.SetText(joinLines(lines))
 	})
 
-	// submit scales to the typed count; it reports false when the count is missing or invalid.
+	// submit scales to the typed count; a missing or invalid one shows why and keeps the dialog (and focus) on the field.
 	submit := func() bool {
 
 		want, err := parseReplicas(input.GetText())
 		if err != nil {
-			return false // empty or invalid: the count line says why
+			lines[countLine] = rejectedLine(current, err)
+			info.SetText(joinLines(lines))
+			return true
 		}
 
 		n.CloseModal()
@@ -139,7 +141,7 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	form.AddButton("Scale", func() { submit() })
 
 	form.SetFocus(0) // the count
-	showDialog(n, "Scale "+target, info, wrappedHeight(lines, confirmWidth-4), form, 1, false)
+	showDialog(n, "Scale "+target, info, nil, confirmWidth, wrappedHeight(lines, confirmWidth-4), form, 1, false)
 }
 
 // scaleLine shows the change being made, e.g. "Replicas   3 → 5", or why the typed count can't be used.
@@ -152,12 +154,17 @@ func scaleLine(current int32, typed string) string {
 	want, err := parseReplicas(typed)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("Replicas   %d → [red]⚠ %s[-]", current, tview.Escape(err.Error()))
+		return rejectedLine(current, err)
 	case want == int(current):
 		return fmt.Sprintf("Replicas   %d", current)
 	}
 
 	return fmt.Sprintf("Replicas   %d → [::b]%d[::-]", current, want)
+}
+
+// rejectedLine shows why a typed count can't be used, e.g. "Replicas   3 → ⚠ not a whole number".
+func rejectedLine(current int32, err error) string {
+	return fmt.Sprintf("Replicas   %d → [red]⚠ %s[-]", current, tview.Escape(err.Error()))
 }
 
 // parseReplicas reads a typed replica count: a whole number from 0 to the int32 maximum, spaces and a leading + allowed.

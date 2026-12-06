@@ -783,15 +783,24 @@ func TestResourceTableSortsAgeByCreationTime(t *testing.T) {
 
 func TestStaleReasonIsShortenedAndEscaped(t *testing.T) {
 
-	tbl := NewResourceTable(" Pods ", nil)
+	tbl := NewResourceTable(" YAML ", nil)
 	tbl.SetData(podTable("a"))
-	tbl.SetError("failed to load pods", errors.New("[red]"+strings.Repeat("x", 100)))
+	reason := `[red]failed to get configmaps app-config: Get "https://127.0.0.1:63876/api/v1/namespaces/qa-shop/configmaps/app-config": dial tcp 127.0.0.1:63876: connect: connection refused`
+	tbl.SetError("failed to load configmaps", errors.New(reason))
 
+	// Escaped, and cut in the middle so the cause at the end stays readable.
 	title := tbl.View().GetTitle()
-	if !strings.Contains(title, "(refresh failed: [red[]xxx") || !strings.Contains(title, "x…)") {
-		t.Errorf("title = %q, want the reason escaped and cut to %d characters", title, staleReasonWidth)
+	if !strings.Contains(title, "(refresh failed: [red[]failed to get confi") || !strings.Contains(title, "…") || !strings.HasSuffix(strings.TrimSpace(title), "connect: connection refused)[-]") {
+		t.Errorf("title = %q, want the escaped start, an … and the cause at the end", title)
 	}
-	if n := strings.Count(title, "x"); n != staleReasonWidth-1-len("[red]") {
-		t.Errorf("title keeps %d x's, want the reason cut at %d characters", n, staleReasonWidth)
+}
+
+func TestShortenMiddle(t *testing.T) {
+	if got := shortenMiddle("short", 10); got != "short" {
+		t.Errorf("shortenMiddle(short) = %q, want it unchanged", got)
+	}
+	got := shortenMiddle("abcdefghijklmnopqrstuvwxyz", 10)
+	if got != "abc…uvwxyz" || len([]rune(got)) != 10 {
+		t.Errorf("shortenMiddle(alphabet, 10) = %q, want abc…uvwxyz", got)
 	}
 }

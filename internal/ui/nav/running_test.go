@@ -266,3 +266,19 @@ func TestKeysBoxWidth(t *testing.T) {
 		t.Errorf("keysBoxWidth(empty, 100) = %d, want 25", got)
 	}
 }
+
+func TestDialogRoomAndWidth(t *testing.T) {
+
+	n, _ := runningNav(t, 0) // 100x30
+	n.Queue(func() { n.Push(&Screen{Name: "main", View: tview.NewBox()}) })
+	n.Queue(func() {})
+
+	var w, h int
+	eventually(t, "the screen area to be laid out", func() bool {
+		n.Queue(func() { w, h = n.DialogWidth(), n.DialogRoom() })
+		return w > 0
+	})
+	if w != 98 || h != 17 { // inside the frame border, below the 11-row header
+		t.Errorf("DialogWidth, DialogRoom = %d, %d; want 98, 17", w, h)
+	}
+}

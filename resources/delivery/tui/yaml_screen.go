@@ -62,6 +62,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 	renderTitle()
 
 	var g guard
+	var rc *reconnector // retries a failed reload; set below
 
 	// load fetches the YAML; keepScroll preserves the reading position (reloads, reveal toggles).
 	load := func(manual, keepScroll bool) {
@@ -84,6 +85,14 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 				row, col := view.GetScrollOffset()
 
 				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					if apierrors.IsNotFound(err) {
+						rc.done()
+					} else {
+						rc.failed()
+					}
 					if raw == "" {
 						view.SetText(errorText("failed to load YAML", err))
 						return
@@ -94,6 +103,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 					return
 				}
 
+				rc.done()
 				raw, stale = text, ""
 				view.SetText(highlightYAML(text))
 				renderTitle()
@@ -152,9 +162,10 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 		return event
 	})
 
+	rc = newReconnector(n, ctx, func() { load(false, raw != "") })
 	load(false, false)
 
-	return &nav.Screen{
+	rc.screen = &nav.Screen{
 		Name:      "yaml " + name,
 		Namespace: namespace,
 		View:      view,
@@ -172,6 +183,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 			raw = ""
 		},
 	}
+	return rc.screen
 }
 
 // highlightYAML colours keys, list markers, literals and comments, escaping everything else for tview.
