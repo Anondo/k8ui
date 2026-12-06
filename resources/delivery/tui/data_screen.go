@@ -38,7 +38,9 @@ type dataView struct {
 	revealed  map[string]bool // explicit per-key choices; missing keys use the source default
 	shownKey  string          // key whose value the pane shows, to keep its scroll across re-renders
 	errorText string
-	stale     string // marker while the shown values are from an earlier load (the last refresh failed)
+	stale     string      // deleted marker while the shown values are from an earlier load
+	reason    string      // why the last refresh failed, while the shown values are from an earlier load
+	frame     *titleFrame // fits the table title, with any reason, to its width
 }
 
 // SecretScreen shows a secret's decoded values, masked until revealed; nothing is kept after it closes.
@@ -69,6 +71,8 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 	}
 
 	s.table.SetBorder(true)
+	s.frame = newTitleFrame(s.table.Box)
+	s.frame.AddItem(s.table, 0, 1, true)
 	s.value.SetBorder(true)
 
 	s.table.SetSelectionChangedFunc(func(row, column int) { s.renderValue() })
@@ -115,18 +119,18 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 						s.errorText = errorText("failed to load "+strings.ToLower(src.label), err)
 					} else {
 						notifyGone(n, strings.ToLower(src.label)+"/"+name, s.stale, err)
-						s.stale = staleMarker(err)
+						s.stale, s.reason = staleMarker(err)
 					}
 					s.render()
 					return
 				}
 
 				rc.done()
-				s.stale = ""
+				s.stale, s.reason = "", ""
 
 				// Unchanged data: skip re-rendering so the value pane keeps its scroll position.
 				if s.data != nil && sameData(s.data, kd) {
-					s.table.SetTitle(s.title())
+					s.frame.setTitle(s.title(), s.reason)
 					return
 				}
 
@@ -140,7 +144,7 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 	refresh(false)
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(s.table, 0, 2, true).
+		AddItem(s.frame, 0, 2, true).
 		AddItem(s.value, 0, 3, false)
 
 	rc = newReconnector(n, ctx, func() { refresh(false) })
@@ -224,7 +228,7 @@ func (s *dataView) render() {
 	prev, hadPrev := s.selected()
 
 	s.table.Clear()
-	s.table.SetTitle(s.title())
+	s.frame.setTitle(s.title(), s.reason)
 
 	if s.data == nil {
 		msg := s.errorText

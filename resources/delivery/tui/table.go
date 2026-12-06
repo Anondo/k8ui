@@ -10,7 +10,6 @@ import (
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/duration"
 )
 
@@ -32,7 +31,7 @@ type ResourceTable struct {
 
 	filter string                // case-insensitive substring a row must contain in one of its cells
 	input  *tview.InputField     // filter box under the table, shown while editing
-	layout *tview.Flex           // the table, plus the filter box while editing
+	layout *titleFrame           // the table, plus the filter box while editing; fits the title to its width
 	focus  func(tview.Primitive) // moves focus between table and filter box; nil disables /
 }
 
@@ -59,7 +58,8 @@ func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable 
 		return rowClicks(action, event)
 	})
 
-	t.layout = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(t.view, 0, 1, true)
+	t.layout = newTitleFrame(t.view.Box)
+	t.layout.AddItem(t.view, 0, 1, true)
 
 	t.input = tview.NewInputField().
 		SetLabel("Filter: ").
@@ -148,7 +148,7 @@ func (t *ResourceTable) Layout() tview.Primitive {
 // SetTitle changes the table's border title (and clears any stale marker).
 func (t *ResourceTable) SetTitle(title string) {
 	t.title = title
-	t.view.SetTitle(t.titleText())
+	t.layout.setTitle(t.titleText(), "")
 }
 
 // titleText is the title plus, while filtering, the match count and the filter.
@@ -195,7 +195,7 @@ func (t *ResourceTable) setFilter(text string) {
 	}
 	t.filter = text
 	if t.headers == nil {
-		t.view.SetTitle(t.titleText()) // nothing loaded yet: just show the filter
+		t.layout.setTitle(t.titleText(), "") // nothing loaded yet: just show the filter
 		return
 	}
 	t.render(1)
@@ -311,7 +311,7 @@ func (t *ResourceTable) render(fallback int) {
 	sortRows(t.rows, t.all, t.sort, t.sort.col >= 0 && t.sort.col == t.ageColumn())
 
 	t.view.Clear()
-	t.view.SetTitle(t.titleText())
+	t.layout.setTitle(t.titleText(), "")
 
 	for col, h := range t.headers {
 		text := tview.Escape(h)
@@ -375,34 +375,8 @@ func (t *ResourceTable) SetError(prefix string, err error) {
 		return
 	}
 
-	t.view.SetTitle(t.titleText() + refreshFailed(err) + " ")
+	t.layout.setTitle(t.titleText(), err.Error())
 }
-
-// refreshFailed is the red title marker for content kept after a failed reload, with the reason shortened in the middle so its cause at the end stays readable.
-func refreshFailed(err error) string {
-	return "[red]" + tview.Escape("(refresh failed: "+shortenMiddle(err.Error(), staleReasonWidth)+")") + "[-]"
-}
-
-// shortenMiddle cuts s to at most max runes by replacing its middle with "…", keeping the start and the longer end.
-func shortenMiddle(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	head := max / 3
-	return string(r[:head]) + "…" + string(r[len(r)-(max-head-1):])
-}
-
-// staleMarker is refreshFailed, except when the object no longer exists: then it says it was deleted.
-func staleMarker(err error) string {
-	if apierrors.IsNotFound(err) {
-		return "[red](deleted: showing the last copy)[-]"
-	}
-	return refreshFailed(err)
-}
-
-// staleReasonWidth caps the reason shown in a stale list's title.
-const staleReasonWidth = 72
 
 // ageColumn is the index of the AGE column, or -1 if the table has none.
 func (t *ResourceTable) ageColumn() int {
@@ -456,7 +430,7 @@ func (t *ResourceTable) SetMessage(msg string) {
 
 	t.view.Clear()
 	t.headers, t.all, t.rows = nil, nil, nil
-	t.view.SetTitle(t.titleText())
+	t.layout.setTitle(t.titleText(), "")
 	t.view.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 	setRowsSelectable(t.view, false)
 }

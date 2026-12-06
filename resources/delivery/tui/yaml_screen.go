@@ -32,7 +32,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 	// UI goroutine only.
 	revealed, wrap := false, true
 	raw := ""
-	stale := "" // marker while the shown text is from an earlier load
+	stale, reason := "", "" // deleted marker or failure reason while the shown text is from an earlier load
 
 	view := tview.NewTextView().
 		SetDynamicColors(true).
@@ -40,6 +40,8 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 		SetWrap(true)
 	view.SetBorder(true)
 	view.SetText("[yellow]loading...[-]")
+	frame := newTitleFrame(view.Box)
+	frame.AddItem(view, 0, 1, true)
 
 	ref := strings.ToLower(kind.Kind) + "/" + name
 
@@ -57,7 +59,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 		if stale != "" {
 			title += " " + stale
 		}
-		view.SetTitle(title + " ")
+		frame.setTitle(title+" ", reason)
 	}
 	renderTitle()
 
@@ -98,13 +100,13 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 						return
 					}
 					notifyGone(n, ref, stale, err)
-					stale = staleMarker(err)
+					stale, reason = staleMarker(err)
 					renderTitle()
 					return
 				}
 
 				rc.done()
-				raw, stale = text, ""
+				raw, stale, reason = text, "", ""
 				view.SetText(highlightYAML(text))
 				renderTitle()
 
@@ -168,7 +170,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 	rc.screen = &nav.Screen{
 		Name:      "yaml " + name,
 		Namespace: namespace,
-		View:      view,
+		View:      frame,
 		Focus:     []tview.Primitive{view},
 		Keys:      yamlKeys(d.Actions != nil),
 		Help:      yamlHelp(d.Actions != nil),
@@ -235,7 +237,7 @@ func yamlValue(v string) string {
 
 // notifyGone says in the title that ref was deleted, when err first shows it (marker is the stale marker shown until now).
 func notifyGone(n *nav.Navigator, ref, marker string, err error) {
-	if apierrors.IsNotFound(err) && marker != staleMarker(err) {
+	if apierrors.IsNotFound(err) && marker != deletedMarker {
 		n.Notify("[red]⚠ " + tview.Escape(ref) + " was deleted[-]")
 	}
 }
