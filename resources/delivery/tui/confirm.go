@@ -11,6 +11,9 @@ import (
 // confirmWidth is the width of action dialogs, border included.
 const confirmWidth = 66
 
+// numberFieldWidth fits a long mistyped number whole in the scale and port fields, so its reason matches what's shown.
+const numberFieldWidth = 16
+
 // confirmation describes a change to ask about before making it.
 type confirmation struct {
 	title     string   // e.g. "Delete pod/web-0"

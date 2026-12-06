@@ -211,6 +211,8 @@ func TestForwardDialogRejectsTypedJunk(t *testing.T) {
 		"0":     "local port: must be between 1 and 65535",
 		"-1":    "local port: must be between 1 and 65535",
 		"65536": "local port: must be between 1 and 65535",
+		// Shown whole, not just its last characters.
+		"12345678901": "local port: must be between 1 and 65535",
 	}
 
 	for typed, why := range cases {
@@ -410,4 +412,14 @@ func TestShellContainerPicker(t *testing.T) {
 	// Esc cancels without starting a shell (which would take over the terminal).
 	h.key(tcell.KeyEsc)
 	h.waitGone("Shell: pick a container")
+}
+
+func TestForwardDialogShowsALongRemotePortWhole(t *testing.T) {
+
+	deps, _, _, _, _ := testDeps()
+	h := openDialog(t, deps, "db-0", false)
+	h.waitFor("Remote port")
+
+	h.typing("12345678901")
+	h.waitFor("Remote port 12345678901", "⚠ remote port: must be between 1 and 65535")
 }

@@ -72,14 +72,14 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 			}
 		})
 	} else {
-		form.AddInputField(remoteField, "", 8, nil, nil)
+		form.AddInputField(remoteField, "", numberFieldWidth, nil, nil)
 	}
 
 	local := ""
 	if len(ports) > 0 {
 		local = strconv.Itoa(d.Forwards.FreeLocalPort(suggestLocalPort(int(ports[0].Port))))
 	}
-	form.AddInputField("Local port", local, 8, nil, nil)
+	form.AddInputField("Local port", local, numberFieldWidth, nil, nil)
 
 	// typed reads the typed ports; complete also reports empty fields, as on Forward.
 	typed := func(complete bool) (remote, localPort int, err error) {

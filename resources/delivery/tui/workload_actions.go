@@ -83,7 +83,7 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	input := tview.NewInputField().
 		SetLabel("New count: ").
 		SetText(strconv.Itoa(int(current))).
-		SetFieldWidth(16)
+		SetFieldWidth(numberFieldWidth)
 	form.AddFormItem(input)
 
 	input.SetChangedFunc(func(text string) {
