@@ -324,3 +324,35 @@ func TestRunStartupError(t *testing.T) {
 	default:
 	}
 }
+
+func TestRunReadOnlySaysSoInTheTitle(t *testing.T) {
+
+	saved := readOnly
+	t.Cleanup(func() { readOnly = saved })
+
+	// Without --read-only the title doesn't say it.
+	readOnly = false
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+	a := next(t, apps)
+	a.waitFor("Context   : dev", " K8UI · ● ")
+	if strings.Contains(a.text(), "read-only") {
+		t.Fatalf("title says read-only without --read-only:\n%s", a.text())
+	}
+	a.rune('q')
+	wantExit(t, done, "")
+
+	// With it, the title says read-only right after the breadcrumb, and still does after a context switch.
+	readOnly = true
+	apps, done = runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+	a = next(t, apps)
+	a.waitFor("Context   : dev", " K8UI · read-only · ● ")
+	a.rune('K')
+	a.waitFor("Switch context", "prod")
+	a.key(tcell.KeyDown)
+	a.key(tcell.KeyEnter)
+	b := next(t, apps)
+	b.waitFor("Context   : prod", " K8UI · read-only")
+	b.rune('q')
+	wantExit(t, done, "")
+}

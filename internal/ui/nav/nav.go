@@ -56,6 +56,7 @@ type Navigator struct {
 	noticeSeq int    // bumped per notice, so an old notice's clear timer is ignored
 
 	badge      string          // persistent title suffix, e.g. active port-forwards (UI goroutine only)
+	mode       string          // persistent marker right after the breadcrumb, e.g. read-only (UI goroutine only)
 	globalKeys map[rune]func() // extra global keys
 
 	globalHelp string // global keys appended to every screen's help
@@ -320,6 +321,12 @@ func (n *Navigator) showHelp() {
 	n.ShowModal(Centered(view, HelpWidth+2, h), view) // +2 for the border
 }
 
+// SetMode sets a persistent, pre-formatted marker right after the breadcrumb, where a narrow title can't cut it off; "" clears it (UI goroutine only).
+func (n *Navigator) SetMode(mode string) {
+	n.mode = mode
+	n.renderTitle()
+}
+
 // SetBadge sets a persistent, pre-formatted title suffix; "" clears it (UI goroutine only).
 func (n *Navigator) SetBadge(badge string) {
 	n.badge = badge
@@ -496,6 +503,10 @@ func (n *Navigator) renderTitle() {
 	}
 
 	title := " " + tview.Escape(strings.Join(crumbs, " › "))
+
+	if n.mode != "" {
+		title += " · " + n.mode
+	}
 
 	if top := n.top(); top != nil && top.live != "" {
 		title += " · " + top.live

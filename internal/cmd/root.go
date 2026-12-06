@@ -163,7 +163,9 @@ func runApp(opts service.Options, notice string) (string, error) {
 		Namespace: clusterInfo.SelectedNamespace,
 		Poll:      refreshInterval,
 	}
-	if !readOnly {
+	if readOnly {
+		navigator.SetMode("[yellow]read-only[-]")
+	} else {
 		deps.Actions = rusecase.NewActions(k8sService)
 	}
 

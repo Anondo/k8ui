@@ -473,3 +473,21 @@ func TestDialogRoom(t *testing.T) {
 		t.Errorf("DialogRoom = %d, want the screen area's 37 rows", got)
 	}
 }
+
+func TestModeFollowsTheBreadcrumb(t *testing.T) {
+
+	n, _ := newTestNav(t)
+	n.Push(&Screen{Name: "web", View: tview.NewBox()})
+	n.SetBadge("[green]⇄ 1 forward[-]")
+
+	// Right after the breadcrumb, before the badge, so a narrow title can't cut it off.
+	n.SetMode("[yellow]read-only[-]")
+	if got := title(n); !strings.HasPrefix(got, " K8UI › web · [yellow]read-only[-] · ") || strings.Index(got, "read-only") > strings.Index(got, "forward") {
+		t.Errorf("title = %q, want read-only right after the breadcrumb", got)
+	}
+
+	n.SetMode("")
+	if strings.Contains(title(n), "read-only") {
+		t.Errorf("title = %q after clearing the mode", title(n))
+	}
+}
