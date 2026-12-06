@@ -118,7 +118,7 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 					if s.data == nil {
 						s.errorText = errorText("failed to load "+strings.ToLower(src.label), err)
 					} else {
-						notifyGone(n, strings.ToLower(src.label)+"/"+name, s.stale, err)
+						notifyGone(n, strings.ToLower(src.label)+"/"+name, s.stale, err, manual)
 						s.stale, s.reason = staleMarker(err)
 					}
 					s.render()

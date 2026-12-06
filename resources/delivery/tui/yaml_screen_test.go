@@ -117,6 +117,17 @@ func TestYAMLScreenSaysWhenTheObjectWasDeleted(t *testing.T) {
 	// The last copy stays, marked deleted, and the title says so.
 	h.rune('r')
 	h.waitFor("YAML: configmap/odd-keys (deleted: showing the last copy)", "kind: ConfigMap", "⚠ configmap/odd-keys was deleted")
+	h.waitGone("was deleted")
+
+	// Each further r answers with the same notice, never a generic refresh failure.
+	for range 2 {
+		h.rune('r')
+		h.waitFor("⚠ configmap/odd-keys was deleted", "(deleted: showing the last copy)")
+		h.waitGone("was deleted")
+		if s := h.text(); strings.Contains(s, "refresh failed") {
+			t.Errorf("r on a deleted object gave a generic refresh failure:\n%s", s)
+		}
+	}
 }
 
 func TestYAMLScreenCopyWithoutClipboardTool(t *testing.T) {

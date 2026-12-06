@@ -110,21 +110,33 @@ func TestConfigMapScreenSaysWhenItWasDeleted(t *testing.T) {
 	data.configMap = &domain.KeyData{Entries: []domain.DataEntry{{Key: "big", Value: []byte("value")}}}
 
 	h := newHarness(t, deps)
-	h.push(func(n *navT, d Deps) *screenT { return ConfigMapScreen(n, d, "web", "big-value") })
+	scr := h.push(func(n *navT, d Deps) *screenT { return ConfigMapScreen(n, d, "web", "big-value") })
 	h.waitFor("big")
 
 	data.setErr(fmt.Errorf("failed to get configmap: %w", apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "big-value")))
 	h.rune('r')
 
-	// The last values stay, marked deleted; the notice comes once, not on every refresh.
+	// The last values stay, marked deleted, with the notice and never a generic refresh failure.
 	h.waitFor("ConfigMap: big-value (deleted: showing the last copy)", "big", "⚠ configmap/big-value was deleted")
 	h.waitGone("was deleted")
-	h.rune('r')
+	if s := h.text(); strings.Contains(s, "refresh failed") {
+		t.Errorf("a generic refresh failure after the deleted notice:\n%s", s)
+	}
+
+	// Automatic polls don't repeat the notice.
+	h.ui(func() { scr.Refresh(false) })
 	h.settle()
 	if s := h.text(); strings.Contains(s, "was deleted") {
-		t.Errorf("the deleted notice came again on the next refresh:\n%s", s)
+		t.Errorf("a poll repeated the deleted notice:\n%s", s)
 	}
-	h.waitFor("ConfigMap: big-value (deleted: showing the last copy)")
+
+	// Each r answers with the same notice, not "refresh failed".
+	h.rune('r')
+	h.waitFor("⚠ configmap/big-value was deleted", "ConfigMap: big-value (deleted: showing the last copy)")
+	h.waitGone("was deleted")
+	if s := h.text(); strings.Contains(s, "refresh failed") {
+		t.Errorf("r on a deleted object gave a generic refresh failure:\n%s", s)
+	}
 }
 
 func TestSecretScreenTakesKeysWhenItsDataGoes(t *testing.T) {

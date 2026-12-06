@@ -99,7 +99,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 						view.SetText(errorText("failed to load YAML", err))
 						return
 					}
-					notifyGone(n, ref, stale, err)
+					notifyGone(n, ref, stale, err, manual)
 					stale, reason = staleMarker(err)
 					renderTitle()
 					return
@@ -235,9 +235,9 @@ func yamlValue(v string) string {
 	}
 }
 
-// notifyGone says in the title that ref was deleted, when err first shows it (marker is the stale marker shown until now).
-func notifyGone(n *nav.Navigator, ref, marker string, err error) {
-	if apierrors.IsNotFound(err) && marker != deletedMarker {
+// notifyGone says in the title that ref was deleted, when err first shows it or a manual reload finds it again (marker is the stale marker shown until now).
+func notifyGone(n *nav.Navigator, ref, marker string, err error, manual bool) {
+	if apierrors.IsNotFound(err) && (marker != deletedMarker || manual) {
 		n.Notify("[red]⚠ " + tview.Escape(ref) + " was deleted[-]")
 	}
 }
