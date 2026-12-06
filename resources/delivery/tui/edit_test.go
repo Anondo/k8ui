@@ -309,7 +309,7 @@ func TestMissingEditorSaysHowToSetOne(t *testing.T) {
 	t.Cleanup(func() { runEditor = saved })
 
 	h.rune('e')
-	h.waitFor("✗ couldn't run your editor: fork/exec /nonexistent/editor", "set $KUBE_EDITOR or $EDITOR to one you have")
+	h.waitFor("✗ couldn't run your editor: ", "/nonexistent/editor", "set $KUBE_EDITOR or $EDITOR to one you have")
 }
 
 func TestEditFromAList(t *testing.T) {

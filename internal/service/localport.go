@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"strconv"
-	"syscall"
 )
 
 // CheckLocalPort reports why localhost:port can't be forwarded: it must be free on 127.0.0.1 and, where the machine has it, on ::1.
@@ -17,7 +16,7 @@ func CheckLocalPort(port int) error {
 		switch {
 		case err == nil:
 			_ = l.Close()
-		case errors.Is(err, syscall.EADDRINUSE):
+		case errors.Is(err, addrInUse):
 			return fmt.Errorf("localhost:%d is already in use by another program", port)
 		case a.network == "tcp4":
 			return fmt.Errorf("can't listen on localhost:%d: %v", port, err)
