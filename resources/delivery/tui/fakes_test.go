@@ -19,6 +19,9 @@ type fakeResources struct {
 	yamlErr   error
 	yamlCalls []bool // redact flag per YAML call
 	watchers  map[string][]chan domain.ListUpdate
+	descErr   error         // returned by Describe while set
+	descBlock chan struct{} // while set, Describe waits for it to close
+	descCalls int
 }
 
 func newFakeResources() *fakeResources {
@@ -109,7 +112,33 @@ func (f *fakeResources) lastQuery(resource string) (domain.Query, int) {
 }
 
 func (f *fakeResources) Describe(_ context.Context, kind domain.Kind, namespace, name string) (string, error) {
+	f.mu.Lock()
+	block := f.descBlock
+	f.descCalls++
+	f.mu.Unlock()
+	if block != nil {
+		<-block
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.descErr != nil {
+		return "", f.descErr
+	}
 	return "Described " + kind.Kind + " " + namespace + "/" + name, nil
+}
+
+// setDescribeErr makes Describe fail with err (nil: succeed), returning the calls so far.
+func (f *fakeResources) setDescribeErr(err error) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.descErr = err
+	return f.descCalls
+}
+
+func (f *fakeResources) describeCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.descCalls
 }
 
 func (f *fakeResources) YAML(_ context.Context, _ domain.Kind, _, _ string, redact bool) (string, error) {

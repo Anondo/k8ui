@@ -76,6 +76,8 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 		}
 		if manual {
 			desc.Refresh()
+		} else {
+			desc.RetryFailed()
 		}
 	}
 

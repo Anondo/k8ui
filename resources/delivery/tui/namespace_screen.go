@@ -179,10 +179,12 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		Keys:      namespaceKeys(d.Actions != nil),
 		Help:      namespaceHelp(d.Actions != nil),
 		Refresh: func(manual bool) {
-			// The lists are live; r lists them again and reloads the description.
+			// The lists are live; r lists them again and reloads the description, and each poll retries a failed one.
 			if manual {
 				live.refresh()
 				desc.Refresh()
+			} else {
+				desc.RetryFailed()
 			}
 		},
 		OnEsc: func() bool { return clearFocusedFilter(items) },

@@ -19,7 +19,9 @@ type DescribePane struct {
 	usecase domain.ResourceUsecase
 	nav     *nav.Navigator
 
-	last *describeTarget // object currently shown, for Refresh (UI goroutine only)
+	last     *describeTarget // object currently shown, for Refresh (UI goroutine only)
+	failed   bool            // the shown text is a failed fetch's error (UI goroutine only)
+	retrying bool            // a RetryFailed fetch is in flight (UI goroutine only)
 
 	mu     sync.Mutex
 	seq    uint64             // bumped per request; results for older seqs are dropped
@@ -82,6 +84,18 @@ func (d *DescribePane) Refresh() {
 
 	seq := d.supersede()
 	go d.fetch(seq, *d.last, true, d.nav.Track())
+}
+
+// RetryFailed refetches the shown object, keeping the scroll position, only when its last fetch failed; for automatic refreshes (UI goroutine only).
+func (d *DescribePane) RetryFailed() {
+
+	if d.last == nil || !d.failed || d.retrying {
+		return
+	}
+
+	d.retrying = true
+	seq := d.supersede()
+	go d.fetch(seq, *d.last, true, func(error) { d.retrying = false })
 }
 
 // SetMessage cancels any pending request and shows msg (UI goroutine only).
@@ -162,6 +176,7 @@ func (d *DescribePane) fetch(seq uint64, target describeTarget, keepScroll bool,
 		if done != nil {
 			done(err)
 		}
+		d.failed = err != nil
 
 		// Read the offset now, not at request time, so scrolling during the fetch is kept.
 		row, col := d.view.GetScrollOffset()

@@ -86,6 +86,8 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 		if manual {
 			live.refresh()
 			desc.Refresh()
+		} else {
+			desc.RetryFailed()
 		}
 	}
 
