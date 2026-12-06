@@ -89,7 +89,7 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 			confirm()
 			return true
 		}
-		onEnter(input, submit)
+		onEnter(input, func() bool { submit(); return true }) // a wrong name keeps focus in the field, as in the scale and port fields
 		if force != nil {
 			// Space ticks Force; Enter confirms, as in the name field, rather than unticking it.
 			force.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {

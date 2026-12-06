@@ -10,6 +10,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 )
 
 // fakeActions records the changes made; what it reports (a pod's owner, replicas, an HPA) is set per test.
@@ -506,5 +507,29 @@ func TestFitWidth(t *testing.T) {
 		if w != c.got {
 			t.Errorf("fitWidth(%d) = %d, want %d", c.want, w, c.got)
 		}
+	}
+}
+
+func TestWrongTypedNameKeepsFocusInTheField(t *testing.T) {
+
+	act := &fakeActions{} // no controller: the name must be typed
+	h, _ := actionsHarness(t, act)
+
+	h.rune('d')
+	h.waitFor("Type web-0 to confirm:")
+
+	// A wrong name and Enter: nothing is deleted, and the field keeps focus, so Ctrl+U and typing still go there.
+	h.typing("web-")
+	h.key(tcell.KeyEnter)
+	h.settle()
+	if _, ok := h.focus().(*tview.InputField); !ok {
+		t.Fatalf("focus after a wrong name = %T, want the name field", h.focus())
+	}
+	h.key(tcell.KeyCtrlU)
+	h.typing("web-0")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✓ deleted pod/web-0")
+	if got := act.deletes(); len(got) != 1 {
+		t.Errorf("deleted %v, want one delete", got)
 	}
 }
