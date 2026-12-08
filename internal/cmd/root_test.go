@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -132,5 +133,30 @@ func TestUnknownFlagPointsToHelp(t *testing.T) {
 func TestReadOnlyHelpMentionsEditing(t *testing.T) {
 	if usage := rootCMD.PersistentFlags().Lookup("read-only").Usage; !strings.Contains(usage, "no editing, deleting") {
 		t.Errorf("--read-only help = %q, want editing listed", usage)
+	}
+}
+
+func TestRefreshBelowOneSecondIsRefused(t *testing.T) {
+
+	t.Cleanup(func() { refreshInterval, k8sOpts.Kubeconfig = 5*time.Second, "" })
+	for value, ok := range map[string]bool{"1ns": false, "999ms": false, "-1s": false, "0": true, "1s": true, "100000h": true} {
+		if err := rootCMD.PersistentFlags().Set("refresh", value); err != nil {
+			t.Fatalf("set --refresh %s: %v", value, err)
+		}
+		err := checkFlags(rootCMD, nil)
+		if ok != (err == nil) {
+			t.Errorf("--refresh %s: error = %v, want ok %v", value, err, ok)
+		}
+		if err != nil && !strings.Contains(err.Error(), "must be 0 (off) or at least 1s\nrun 'k8ui --help' to see the flags") {
+			t.Errorf("--refresh %s: error = %q, want the limit and a pointer to --help", value, err)
+		}
+	}
+
+	// Before any UI starts: Execute stops at the check (a missing kubeconfig keeps a regression off the real one).
+	rootCMD.SetArgs([]string{"--kubeconfig", filepath.Join(t.TempDir(), "none"), "--refresh", "1ns"})
+	err := rootCMD.Execute()
+	rootCMD.SetArgs(nil)
+	if err == nil || !strings.Contains(err.Error(), `invalid argument "1ns" for "--refresh" flag`) {
+		t.Errorf("Execute with --refresh 1ns: error = %v", err)
 	}
 }

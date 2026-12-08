@@ -126,7 +126,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `--kubeconfig` | `$KUBECONFIG` or `~/.kube/config` | Kubeconfig file to use |
 | `--context` | current context | Kubeconfig context to use |
 | `-n`, `--namespace` | the context's namespace | Namespace to use |
-| `--refresh` | `5s` | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch (`0`: only on `r`) |
+| `--refresh` | `5s` | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch; at least `1s` (`0`: only on `r`) |
 | `--read-only` | off | Only look: no editing, deleting, restarting, scaling or node actions |
 | `-v`, `--version` | | Print the version and exit |
 

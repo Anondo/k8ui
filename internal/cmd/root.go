@@ -30,7 +30,19 @@ var rootCMD = &cobra.Command{
 	Long:          logo + "\n\nDashboard for your k8s cluster",
 	SilenceUsage:  true, // don't dump usage on runtime errors
 	SilenceErrors: true, // Execute prints the error once
+	PreRunE:       checkFlags,
 	RunE:          k8ui,
+}
+
+// minRefresh is the shortest --refresh allowed, so polling can't flood the API server; 0 turns it off.
+const minRefresh = time.Second
+
+// checkFlags rejects flag values that parse but can't be used, before any UI starts.
+func checkFlags(*cobra.Command, []string) error {
+	if refreshInterval != 0 && refreshInterval < minRefresh {
+		return fmt.Errorf("invalid argument %q for \"--refresh\" flag: must be 0 (off) or at least %s\nrun 'k8ui --help' to see the flags", refreshInterval, minRefresh)
+	}
+	return nil
 }
 
 // k8sOpts holds the kubeconfig flag values.
@@ -54,7 +66,7 @@ func init() {
 	rootCMD.SetVersionTemplate("k8ui {{.Version}}\n")
 
 	f := rootCMD.PersistentFlags()
-	f.DurationVar(&refreshInterval, "refresh", 5*time.Second, "how often to poll what can't be watched live, like node usage, e.g. 2s or 1m (0 disables)")
+	f.DurationVar(&refreshInterval, "refresh", 5*time.Second, "how often to poll what can't be watched live, like node usage, e.g. 2s or 1m; at least 1s (0 disables)")
 	f.StringVar(&k8sOpts.Kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")
 	f.StringVar(&k8sOpts.Context, "context", "", "kubeconfig context to use (default: current-context)")
 	f.StringVarP(&k8sOpts.Namespace, "namespace", "n", "", "namespace to use (default: the context's namespace)")
