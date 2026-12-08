@@ -244,6 +244,7 @@ const (
 	forwardsKeys = "" +
 		"  ↑/↓       Select\n" +
 		"  d         Stop / remove\n" +
+		"  /         Filter\n" +
 		"  Esc / q   Back / Quit\n" +
 		"  [yellow]?         All keys[-]\n" +
 		"\n" +
@@ -254,6 +255,7 @@ const (
 		"[yellow]Port-forwards[-]\n" +
 		"  ↑/↓            Select (details below)\n" +
 		"  d              Stop a running forward, or remove an ended one\n" +
+		"  /              Filter the forwards\n" +
 		"\n" +
 		"  Start one with f on a pod or service. Forwards keep running\n" +
 		"  while you navigate; quitting k8ui stops them.\n"

@@ -423,3 +423,50 @@ func TestForwardDialogShowsALongRemotePortWhole(t *testing.T) {
 	h.typing("12345678901")
 	h.waitFor("Remote port 12345678901", "⚠ remote port: must be between 1 and 65535")
 }
+
+func TestForwardsScreenFilters(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+	fwd.list = []domain.Forward{
+		{ID: 1, ForwardRequest: domain.ForwardRequest{Namespace: "web", Name: "web-0", LocalPort: 8080, RemotePort: 80},
+			Pod: "web-0", PodPort: 80, Status: domain.ForwardActive, Started: time.Now()},
+		{ID: 2, ForwardRequest: domain.ForwardRequest{Namespace: "web", Service: true, Name: "api", LocalPort: 9000, RemotePort: 80},
+			Status: domain.ForwardFailed, Err: "service api has no ready pods", Started: time.Now()},
+	}
+
+	h := newHarness(t, deps)
+	h.push(baseScreen)
+	h.push(ForwardsScreen)
+	h.waitFor("localhost:8080", "localhost:9000", "/         Filter")
+
+	// / opens the box; typed letters, d included, go to it and narrow the list.
+	h.rune('/')
+	h.waitFor("Filter:")
+	h.typing("dead")
+	h.waitFor("(0 of 2) /dead", "nothing matches · Esc clears the filter")
+	h.key(tcell.KeyEsc)
+	h.waitFor("localhost:8080", "localhost:9000")
+	h.waitGone("Filter:", "of 2)")
+	if got := fwd.stoppedIDs(); len(got) != 0 {
+		t.Fatalf("typing in the filter stopped forwards %v", got)
+	}
+
+	// Enter keeps the filter on the list, where d acts on the forward listed.
+	h.rune('/')
+	h.typing("no ready")
+	h.key(tcell.KeyEnter)
+	h.waitFor("(1 of 2) /no ready", "web/svc/api:80", "Local:    localhost:9000")
+	h.waitGone("localhost:8080", "Filter:")
+	h.rune('d')
+	h.eventually("Stop(2)", func() bool { return reflect.DeepEqual(fwd.stoppedIDs(), []int{2}) })
+
+	// Esc clears the filter before it leaves the screen.
+	h.key(tcell.KeyEsc)
+	h.waitFor("localhost:8080", "localhost:9000")
+	h.waitGone("of 2)")
+	if top := h.topName(); top != ForwardsScreenName {
+		t.Fatalf("Esc with a filter left the screen for %q", top)
+	}
+	h.key(tcell.KeyEsc)
+	h.waitTop("base")
+}
