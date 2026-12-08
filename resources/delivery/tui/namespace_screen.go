@@ -125,6 +125,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 	kinds.SetSelectedFunc(func(row, column int) { n.SetFocus(items.View()) })
 
 	items.OnChange(func(r domain.Row) { desc.Show(domain.NamespacedKinds[current], namespace, r.Name) })
+	items.OnNone(func() { desc.SetMessage("No Resource Selected") })
 
 	// Enter on a workload (Deployment, StatefulSet, DaemonSet, ReplicaSet, Job) opens its pods.
 	items.OnEnter(func(r domain.Row) {

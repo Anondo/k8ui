@@ -804,3 +804,29 @@ func TestShortenMiddle(t *testing.T) {
 		t.Errorf("shortenMiddle(alphabet, 10) = %q, want abc…uvwxyz", got)
 	}
 }
+
+func TestOnNoneOnlyWhileFocused(t *testing.T) {
+
+	tbl := NewResourceTable(" Pods ", func(tview.Primitive) {})
+	nones, changes := 0, 0
+	tbl.OnNone(func() { nones++ })
+	tbl.OnChange(func(domain.Row) { changes++ })
+
+	// Unfocused: emptying the table says nothing, as selection changes don't.
+	tbl.SetData(podTable("web-0"))
+	tbl.SetData(podTable())
+	if nones != 0 {
+		t.Fatalf("OnNone called %d times while unfocused", nones)
+	}
+
+	// Gaining focus with no rows reports none; with a row, the row.
+	tbl.View().Focus(func(tview.Primitive) {})
+	if nones != 1 || changes != 0 {
+		t.Fatalf("focus on an empty table: %d nones, %d changes; want 1, 0", nones, changes)
+	}
+	tbl.SetData(podTable("web-0"))
+	tbl.SetData(podTable())
+	if nones != 2 || changes != 1 {
+		t.Errorf("focused, a row came and went: %d nones, %d changes; want 2, 1", nones, changes)
+	}
+}

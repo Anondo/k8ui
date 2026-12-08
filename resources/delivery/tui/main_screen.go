@@ -16,8 +16,10 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 	nss := NewResourceTable(" Namespaces (Enter to open) ", n.SetFocus)
 
 	nodes.OnChange(func(r domain.Row) { desc.Show(domain.KindNode, "", r.Name) })
+	nodes.OnNone(func() { desc.SetMessage("No Resource Selected") })
 	nodes.OnEnter(func(r domain.Row) { n.Push(NodeScreen(n, d, r.Name)) })
 	nss.OnChange(func(r domain.Row) { desc.Show(domain.KindNamespace, "", r.Name) })
+	nss.OnNone(func() { desc.SetMessage("No Resource Selected") })
 	nss.OnEnter(func(r domain.Row) { n.Push(NamespaceScreen(n, d, r.Name)) })
 	nodes.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindNode, "", r.Name)) })
 	nss.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindNamespace, "", r.Name)) })

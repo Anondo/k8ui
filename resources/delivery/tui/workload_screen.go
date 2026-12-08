@@ -22,6 +22,7 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 	title := " Pods of " + tview.Escape(ref) + " "
 	pods := NewResourceTable(title, n.SetFocus)
 	pods.OnChange(func(r domain.Row) { desc.Show(domain.KindPod, r.Namespace, r.Name) })
+	pods.OnNone(func() { desc.SetMessage("No Resource Selected") })
 	pods.OnKey('l', func(r domain.Row) { n.Push(LogsScreen(n, d, r.Namespace, r.Name)) })
 	pods.OnKey('f', func(r domain.Row) { openForwardDialog(n, d, r.Namespace, r.Name, false) })
 	pods.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindPod, r.Namespace, r.Name)) })

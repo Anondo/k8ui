@@ -27,6 +27,7 @@ type ResourceTable struct {
 	sort     tableSort
 	quiet    bool // suppresses onChange while a refresh re-selects the same row
 	onChange func(domain.Row)
+	onNone   func() // the focused table has no row to select
 	onEnter  func(domain.Row)
 	keys     map[rune]func(domain.Row)
 
@@ -266,6 +267,11 @@ func (t *ResourceTable) OnChange(f func(domain.Row)) {
 	t.onChange = f
 }
 
+// OnNone sets the callback for the focused table losing its last row, or gaining focus with none.
+func (t *ResourceTable) OnNone(f func()) {
+	t.onNone = f
+}
+
 // OnKey binds a rune key to act on the selected row.
 func (t *ResourceTable) OnKey(key rune, f func(domain.Row)) {
 	if t.keys == nil {
@@ -335,6 +341,9 @@ func (t *ResourceTable) render(fallback int) {
 		t.view.SetCell(1, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 		setRowsSelectable(t.view, false)
 		t.view.ScrollToBeginning()
+		if t.view.HasFocus() {
+			t.notifyChange()
+		}
 		return
 	}
 	setRowsSelectable(t.view, true)
@@ -441,10 +450,14 @@ func (t *ResourceTable) Selected() (domain.Row, bool) {
 	return t.rows[row-1], true
 }
 
-// notifyChange calls onChange with the current selection, if any.
+// notifyChange calls onChange with the current selection, or onNone when there is none.
 func (t *ResourceTable) notifyChange() {
-	if r, ok := t.Selected(); ok && t.onChange != nil {
+	r, ok := t.Selected()
+	switch {
+	case ok && t.onChange != nil:
 		t.onChange(r)
+	case !ok && t.onNone != nil:
+		t.onNone()
 	}
 }
 

@@ -549,3 +549,33 @@ func TestNamespaceScreenFiltersResourceTypes(t *testing.T) {
 	h.key(tcell.KeyEsc)
 	h.waitTop("root")
 }
+
+func TestDescriptionClearsWhenTheListEmpties(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("pods", podTable("web-0", "api-0"), nil)
+
+	h := newHarness(t, deps)
+	h.push(func(*navT, Deps) *screenT { return &screenT{Name: "root", View: tview.NewBox()} })
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor("web-0", "api-0")
+	h.key(tcell.KeyEnter)
+
+	// Filtered to api-0, which is then deleted: the pane stops describing it.
+	h.rune('/')
+	h.typing("api")
+	h.key(tcell.KeyEnter)
+	h.waitFor("(1 of 2) /api", "Described Pod web/api-0")
+	res.set("pods", podTable("web-0"), nil)
+	h.rune('r')
+	h.waitFor("nothing matches /api", "No Resource Selected")
+	h.waitGone("Described Pod web/api-0", "Description: api-0")
+
+	// Unfiltered, the last pod going does the same.
+	h.key(tcell.KeyEsc)
+	h.waitFor("Described Pod web/web-0")
+	res.set("pods", podTable(), nil)
+	h.rune('r')
+	h.waitFor("No Resource Selected")
+	h.waitGone("Described Pod web/web-0")
+}
