@@ -189,7 +189,8 @@ func pickerFixture(t *testing.T, contexts []domain.ContextInfo, warning string) 
 
 	n := nav.New(app, box, 0)
 	t.Cleanup(n.Close)
-	n.Push(&nav.Screen{Name: "main", View: tview.NewBox()})
+	main := tview.NewBox()
+	n.Push(&nav.Screen{Name: "main", View: main, Focus: []tview.Primitive{main}}) // the picker gives focus back to it
 
 	picked := &[]string{}
 	c.ContextPicker(n, warning, func(name string) { *picked = append(*picked, name) })
@@ -258,5 +259,56 @@ func TestContextPickerEmpty(t *testing.T) {
 	list, _, _ := pickerFixture(t, nil, "")
 	if list != nil {
 		t.Error("no contexts: the picker should not open")
+	}
+}
+
+func TestContextPickerFilters(t *testing.T) {
+
+	list, app, picked := pickerFixture(t, []domain.ContextInfo{
+		{Name: "dev", Cluster: "dev-cluster", User: "dev-user"},
+		{Name: "qa-viewer", Cluster: "kind", User: "viewer"},
+		{Name: "prod", Cluster: "prod-cluster", User: "admin", Current: true},
+	}, "")
+
+	send := func(p tview.Primitive, k tcell.Key, r rune) {
+		p.InputHandler()(tcell.NewEventKey(k, r, tcell.ModNone), func(p tview.Primitive) { app.SetFocus(p) })
+	}
+	esc := func() { app.GetInputCapture()(tcell.NewEventKey(tcell.KeyEsc, 0, tcell.ModNone)) }
+
+	// / opens the box; typing narrows by name, cluster or user, and letters aren't taken as keys.
+	send(list, tcell.KeyRune, '/')
+	box, ok := app.GetFocus().(*tview.InputField)
+	if !ok {
+		t.Fatalf("/ focused %T, want the filter box", app.GetFocus())
+	}
+	for _, r := range "view" {
+		send(box, tcell.KeyRune, r)
+	}
+	if main, _ := list.GetItemText(0); list.GetItemCount() != 1 || !strings.Contains(main, "qa-viewer") || !strings.Contains(list.GetTitle(), "(1 of 3) [yellow]/view") {
+		t.Fatalf("filtered list: %d items, first %q, title %q", list.GetItemCount(), main, list.GetTitle())
+	}
+
+	// Esc in the box clears the filter and returns to the list, the current context selected again.
+	esc()
+	if app.GetFocus() != list || list.GetItemCount() != 3 || list.GetCurrentItem() != 2 {
+		t.Fatalf("after Esc in the box: focus %T, %d items, current %d", app.GetFocus(), list.GetItemCount(), list.GetCurrentItem())
+	}
+
+	// Enter keeps the filter; then Esc clears it, a second Esc closes the picker, and nothing was picked.
+	send(list, tcell.KeyRune, '/')
+	box = app.GetFocus().(*tview.InputField)
+	send(box, tcell.KeyRune, 'd')
+	send(box, tcell.KeyRune, 'e')
+	send(box, tcell.KeyEnter, 0)
+	if app.GetFocus() != list || list.GetItemCount() != 1 {
+		t.Fatalf("after Enter: focus %T, %d items; want the list with the filter kept", app.GetFocus(), list.GetItemCount())
+	}
+	esc()
+	if list.GetItemCount() != 3 || app.GetFocus() != list {
+		t.Fatalf("Esc on a filtered list: %d items, focus %T; want the filter cleared and the picker open", list.GetItemCount(), app.GetFocus())
+	}
+	esc()
+	if _, back := app.GetFocus().(*tview.Box); !back || len(*picked) != 0 {
+		t.Errorf("second Esc: focus %T, picked %q; want the picker closed and nothing picked", app.GetFocus(), *picked)
 	}
 }

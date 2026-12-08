@@ -9,6 +9,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/clipboard"
+	"github.com/Anondo/k8ui/internal/ui/filter"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -38,9 +39,11 @@ type dataView struct {
 	revealed  map[string]bool // explicit per-key choices; missing keys use the source default
 	shownKey  string          // key whose value the pane shows, to keep its scroll across re-renders
 	errorText string
-	stale     string      // deleted marker while the shown values are from an earlier load
-	reason    string      // why the last refresh failed, while the shown values are from an earlier load
-	frame     *titleFrame // fits the table title, with any reason, to its width
+	stale     string             // deleted marker while the shown values are from an earlier load
+	reason    string             // why the last refresh failed, while the shown values are from an earlier load
+	frame     *titleFrame        // fits the table title, with any reason, to its width
+	filter    *filter.List       // / narrows the keys
+	rows      []domain.DataEntry // the entries listed: all, or those the filter matches
 }
 
 // SecretScreen shows a secret's decoded values, masked until revealed; nothing is kept after it closes.
@@ -82,7 +85,8 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 			s.render()
 		}
 	})
-	s.table.SetInputCapture(s.handleKey)
+	s.filter = filter.NewList(s.frame.Flex, s.table, n.SetFocus, s.render)
+	s.table.SetInputCapture(s.filter.Keys(s.handleKey))
 	s.value.SetInputCapture(s.handleKey)
 
 	s.render()
@@ -156,10 +160,12 @@ func dataScreen(n *nav.Navigator, src dataSource, namespace, name string) *nav.S
 		Keys:      dataKeys,
 		Help:      dataHelp,
 		Refresh:   refresh,
+		OnEsc:     func() bool { return s.table.HasFocus() && s.filter.Clear() },
 		OnClose: func() {
 			cancel()
 			// Drop decoded values as soon as the screen closes.
 			s.data = nil
+			s.rows = nil
 			s.revealed = nil
 		},
 	}
@@ -185,15 +191,18 @@ func (s *dataView) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	return event
 }
 
-// toggleAll reveals every key if any is hidden, otherwise hides them all.
+// toggleAll reveals every listed key if any of them is hidden, otherwise hides them all; a filter's hidden keys are left alone.
 func (s *dataView) toggleAll() {
 
 	if s.data == nil {
 		return
 	}
 
-	reveal := s.revealedCount() < len(s.data.Entries)
-	for _, e := range s.data.Entries {
+	reveal := false
+	for _, e := range s.rows {
+		reveal = reveal || !s.isRevealed(e.Key)
+	}
+	for _, e := range s.rows {
 		s.revealed[e.Key] = reveal
 	}
 
@@ -227,6 +236,15 @@ func (s *dataView) render() {
 
 	prev, hadPrev := s.selected()
 
+	s.rows = nil
+	if s.data != nil {
+		for _, e := range s.data.Entries {
+			if s.filter.Matches(e.Key) {
+				s.rows = append(s.rows, e)
+			}
+		}
+	}
+
 	s.table.Clear()
 	s.frame.setTitle(s.title(), s.reason)
 
@@ -254,7 +272,7 @@ func (s *dataView) render() {
 	}
 
 	selectRow := 1
-	for i, e := range s.data.Entries {
+	for i, e := range s.rows {
 
 		row := i + 1
 		if hadPrev && e.Key == prev.Key {
@@ -317,11 +335,11 @@ func (s *dataView) selected() (domain.DataEntry, bool) {
 	}
 
 	row, _ := s.table.GetSelection()
-	if row < 1 || row > len(s.data.Entries) {
+	if row < 1 || row > len(s.rows) {
 		return domain.DataEntry{}, false
 	}
 
-	return s.data.Entries[row-1], true
+	return s.rows[row-1], true
 }
 
 // revealedCount returns how many keys are currently revealed.
@@ -361,8 +379,12 @@ func (s *dataView) title() string {
 	if s.stale != "" {
 		title += " " + s.stale
 	}
+	title += " "
 
-	return title + " "
+	if s.data == nil {
+		return title
+	}
+	return s.filter.Title(title, len(s.rows), len(s.data.Entries))
 }
 
 // previewValue renders a revealed value on one table line: first line, truncated.

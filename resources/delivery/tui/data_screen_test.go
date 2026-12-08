@@ -8,6 +8,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -225,4 +226,59 @@ func TestValuesScreenReconnectsAfterAFailedRefresh(t *testing.T) {
 	data.mu.Unlock()
 	h.waitFor("farewell")
 	h.waitGone("reconnecting", "refresh failed")
+}
+
+func TestSecretScreenFilterNeverRevealsWhileTyping(t *testing.T) {
+
+	deps, _, _, data, _ := testDeps()
+	data.secret = &domain.KeyData{Type: "Opaque", Entries: []domain.DataEntry{
+		{Key: "api-token", Value: []byte("QA-CANARY")},
+		{Key: "binary-blob", Value: []byte("blob-value")},
+		{Key: "user", Value: []byte("admin")},
+	}}
+
+	h := newHarness(t, deps)
+	h.push(func(*navT, Deps) *screenT { return &screenT{Name: "root", View: tview.NewBox()} })
+	h.push(secretScreen)
+	h.waitFor("api-token", "binary-blob", "Value: api-token")
+
+	// / narrows the keys; typed letters and Enter go to the box, so nothing is revealed or copied.
+	h.rune('/')
+	h.waitFor("Filter:")
+	h.typing("binary")
+	h.key(tcell.KeyEnter)
+	s := h.waitFor("(1 of 3) /binary", "binary-blob", "Value: binary-blob")
+	h.waitGone("Filter:", "api-token")
+	if containsAny(s, []string{"QA-CANARY", "blob-value", "revealed"}) {
+		t.Fatalf("filtering revealed a value:\n%s", s)
+	}
+
+	// Back on the list, Enter reveals the listed key; x reveals only the keys listed.
+	h.key(tcell.KeyEnter)
+	h.waitFor("blob-value", "· 1 revealed")
+	h.key(tcell.KeyEnter)
+	h.waitGone("blob-value")
+	h.rune('x')
+	h.waitFor("blob-value", "· 1 revealed")
+	h.rune('x')
+	h.waitGone("revealed")
+
+	// No key matches: nothing to reveal or copy.
+	h.rune('/')
+	h.typing("zz")
+	h.key(tcell.KeyEnter)
+	h.waitFor("(0 of 3)")
+	h.key(tcell.KeyEnter)
+	h.rune('x')
+	h.settle()
+	if s := h.text(); containsAny(s, []string{"revealed", "QA-CANARY", "blob-value", "admin"}) {
+		t.Fatalf("revealed with nothing listed:\n%s", s)
+	}
+
+	// Esc clears the filter and stays; a second Esc goes back.
+	h.key(tcell.KeyEsc)
+	h.waitFor("api-token", "binary-blob", "user")
+	h.waitGone("of 3)")
+	h.key(tcell.KeyEsc)
+	h.waitTop("root")
 }

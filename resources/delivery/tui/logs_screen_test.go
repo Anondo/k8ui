@@ -8,6 +8,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 )
 
 // pipeStreams makes every log stream a pipe whose writer is sent on the returned channel.
@@ -226,4 +227,44 @@ func TestLogsScreenMessages(t *testing.T) {
 			h.waitFor(tt.want)
 		})
 	}
+}
+
+func TestLogsScreenFiltersContainers(t *testing.T) {
+
+	deps, _, logs, _, _ := testDeps()
+	logs.containers = []domain.Container{
+		{Name: "migrate", Init: true, State: "Terminated: Completed (exit 0)"},
+		{Name: "app", State: "Running", Default: true},
+		{Name: "sidecar", State: "Waiting: CrashLoopBackOff", Restarts: 3},
+	}
+	logs.stream = func(o domain.LogOptions) (io.ReadCloser, error) {
+		return readCloser("output of " + o.Container + "\n"), nil
+	}
+
+	h := newHarness(t, deps)
+	h.push(func(*navT, Deps) *screenT { return &screenT{Name: "root", View: tview.NewBox()} })
+	h.push(logsScreen)
+	h.waitFor("init:migrate", "output of app")
+
+	// / on the picker narrows it and streams the first match; typed letters don't act as keys.
+	h.key(tcell.KeyTab)
+	h.rune('/')
+	h.waitFor("Filter:")
+	h.typing("side")
+	h.waitFor("(1 of 3) /side", "Logs: web-0 › sidecar", "output of sidecar")
+	h.waitGone("init:migrate")
+
+	// A filter matching the shown container keeps it.
+	h.key(tcell.KeyCtrlU)
+	h.typing("crash")
+	h.waitFor("(1 of 3) /crash", "Logs: web-0 › sidecar")
+
+	// Enter keeps it; Esc clears it and stays; a second Esc goes back.
+	h.key(tcell.KeyEnter)
+	h.waitGone("Filter:")
+	h.key(tcell.KeyEsc)
+	h.waitFor("init:migrate", "Logs: web-0 › sidecar")
+	h.waitGone("of 3)")
+	h.key(tcell.KeyEsc)
+	h.waitTop("root")
 }

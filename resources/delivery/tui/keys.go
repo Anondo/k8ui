@@ -3,7 +3,7 @@ package tui
 // Each screen has a short Keys box (the essentials) and a full help text shown by ?.
 // The help texts list only screen-specific keys; the global keys are appended by the navigator.
 
-// filterHelp describes the / filter of resource tables.
+// filterHelp describes the / filter every list has.
 const filterHelp = "" +
 	"  /              Filter the list: any column, any case\n" +
 	"                 Enter keeps it · Esc clears it (Esc again goes back)\n"
@@ -105,6 +105,7 @@ func namespaceHelp(actions bool) string {
 		"[yellow]Resources (left)[-]\n" +
 		"  ↑/↓            Pick a resource type (counts refresh live)\n" +
 		"  Enter          Go to its items\n" +
+		"  /              Filter the resource types\n" +
 		"\n" +
 		"[yellow]Items[-]\n" +
 		"  ↑/↓ j/k        Select (the description follows)\n" +
@@ -186,7 +187,8 @@ const (
 		"\n" +
 		"[yellow]Containers (left, when the pod has several)[-]\n" +
 		"  ↑/↓            Switch container (restarts the stream)\n" +
-		"  Enter          Back to the logs\n"
+		"  Enter          Back to the logs\n" +
+		"  /              Filter the containers\n"
 )
 
 const (
@@ -204,6 +206,7 @@ const (
 		"  Enter          Reveal or hide the selected value\n" +
 		"  x              Reveal or hide all values\n" +
 		"  c              Copy the selected value (works while masked)\n" +
+		"  /              Filter the keys (x then acts on the keys listed)\n" +
 		"\n" +
 		"[yellow]Value (bottom)[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n" +

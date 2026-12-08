@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/ui/filter"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -66,14 +67,57 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		}
 	}
 
-	for i, k := range domain.NamespacedKinds {
-		kinds.SetCell(i, 0, newCell(k.Title, tcell.StyleDefault))
-		kinds.SetCell(i, 1, newCell("[yellow]…[-]", tcell.StyleDefault).SetAlign(tview.AlignRight))
+	// The kinds listed, by index: all, or those the / filter matches; quiet while they're listed again.
+	var listed []int
+	quiet := false
+	kindsBox := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(kinds, 0, 1, true)
+	var kindFilter *filter.List
+
+	// countCell returns kind i's count cell, nil if the filter hides it.
+	countCell := func(i int) *tview.TableCell {
+		for row, k := range listed {
+			if k == i {
+				return kinds.GetCell(row, 1)
+			}
+		}
+		return nil
 	}
 
+	// listKinds lists the kinds the filter matches, keeping the shown kind selected if it's listed, else showing the first.
+	listKinds := func() {
+		quiet = true
+		kinds.Clear()
+		listed = listed[:0]
+		selected := 0
+		for i, k := range domain.NamespacedKinds {
+			if !kindFilter.Matches(k.Title) {
+				continue
+			}
+			if i == current {
+				selected = len(listed)
+			}
+			count := "[yellow]…[-]"
+			if results[i] != nil {
+				count = countText(results[i])
+			}
+			kinds.SetCell(len(listed), 0, newCell(k.Title, tcell.StyleDefault))
+			kinds.SetCell(len(listed), 1, newCell(count, tcell.StyleDefault).SetAlign(tview.AlignRight))
+			listed = append(listed, i)
+		}
+		kinds.SetTitle(kindFilter.Title(" Resources ", len(listed), len(domain.NamespacedKinds)))
+		kinds.Select(selected, 0)
+		quiet = false
+		if len(listed) > 0 && listed[selected] != current {
+			showKind(listed[selected])
+			desc.SetMessage("No Resource Selected")
+		}
+	}
+	kindFilter = filter.NewList(kindsBox, kinds, n.SetFocus, listKinds)
+	kinds.SetInputCapture(kindFilter.Keys(nil))
+
 	kinds.SetSelectionChangedFunc(func(row, column int) {
-		if row >= 0 && row < len(domain.NamespacedKinds) {
-			showKind(row)
+		if !quiet && row >= 0 && row < len(listed) {
+			showKind(listed[row])
 			desc.SetMessage("No Resource Selected")
 		}
 	})
@@ -132,7 +176,8 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		}
 	})
 
-	kinds.Select(0, 0)
+	listKinds()
+	showKind(current)
 
 	// Every kind is watched while the screen is shown, so the counts stay current and switching kinds is
 	// instant.
@@ -147,7 +192,9 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			case results[i] == nil || results[i].err != nil:
 				results[i] = &kindResult{err: u.Err} // nothing listed yet
 			}
-			kinds.GetCell(i, 1).SetText(countText(results[i]))
+			if c := countCell(i); c != nil {
+				c.SetText(countText(results[i]))
+			}
 
 			if current == i {
 				showKind(i)
@@ -164,7 +211,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 	bindActions(n, d, items, func() domain.Kind { return domain.NamespacedKinds[current] }, nil)
 
 	content := tview.NewFlex().SetDirection(tview.FlexColumn).
-		AddItem(kinds, 22, 0, true).
+		AddItem(kindsBox, 22, 0, true).
 		AddItem(items.Layout(), 0, 1, false)
 
 	view := tview.NewFlex().SetDirection(tview.FlexRow).
@@ -187,7 +234,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 				desc.RetryFailed()
 			}
 		},
-		OnEsc: func() bool { return clearFocusedFilter(items) },
+		OnEsc: func() bool { return clearFocusedFilter(items) || kinds.HasFocus() && kindFilter.Clear() },
 		OnClose: func() {
 			cancel()
 			desc.Stop()

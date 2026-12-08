@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/ui/filter"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -35,6 +36,9 @@ type logsView struct {
 
 	view       *tview.TextView
 	list       *tview.Table
+	listBox    *tview.Flex // the picker, with the filter box under it while editing
+	filter     *filter.List
+	listed     []int // the containers listed, by index: all, or those the filter matches
 	containers []domain.Container
 	container  string
 
@@ -82,6 +86,9 @@ func LogsScreen(n *nav.Navigator, d Deps, namespace, pod string) *nav.Screen {
 	l.list.
 		SetBorder(true).
 		SetTitle(" Containers ")
+	l.listBox = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(l.list, 0, 1, true)
+	l.filter = filter.NewList(l.listBox, l.list, n.SetFocus, l.filterChanged)
+	l.list.SetInputCapture(l.filter.Keys(nil))
 
 	content := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(l.view, 0, 1, true)
@@ -100,6 +107,7 @@ func LogsScreen(n *nav.Navigator, d Deps, namespace, pod string) *nav.Screen {
 				l.start(true)
 			}
 		},
+		OnEsc:   func() bool { return l.list.HasFocus() && l.filter.Clear() },
 		OnClose: cancel,
 	}
 
@@ -143,17 +151,15 @@ func (l *logsView) loadContainers(content *tview.Flex, screen *nav.Screen) {
 
 			// Switching containers (while the picker is focused) restarts the stream.
 			l.list.SetSelectionChangedFunc(func(row, column int) {
-				if l.list.HasFocus() && row >= 0 && row < len(l.containers) && l.containers[row].Name != l.container {
-					l.container = l.containers[row].Name
-					l.previous = false
-					l.start(false)
+				if l.list.HasFocus() && row >= 0 && row < len(l.listed) {
+					l.show(l.containers[l.listed[row]].Name)
 				}
 			})
 			l.list.SetSelectedFunc(func(row, column int) { l.n.SetFocus(l.view) })
 
 			content.Clear()
 			content.
-				AddItem(l.list, l.pickerWidth(), 0, false).
+				AddItem(l.listBox, l.pickerWidth(), 0, false).
 				AddItem(l.view, 0, 1, true)
 			screen.Focus = []tview.Primitive{l.view, l.list}
 		}
@@ -197,24 +203,56 @@ func (l *logsView) pickerWidth() int {
 	return max(logPickerMinWidth, name+state+restarts+4)
 }
 
-// fillList writes the container picker rows: name, state and restarts.
+// show streams container name's logs, unless it's the one shown.
+func (l *logsView) show(name string) {
+	if name != l.container {
+		l.container = name
+		l.previous = false
+		l.start(false)
+	}
+}
+
+// filterChanged lists the containers the filter matches, keeping the shown one selected if listed, else showing the first.
+func (l *logsView) filterChanged() {
+	l.fillList()
+	for row, i := range l.listed {
+		if l.containers[i].Name == l.container {
+			l.list.Select(row, 0)
+			return
+		}
+	}
+	if len(l.listed) > 0 {
+		l.list.Select(0, 0)
+		l.show(l.containers[l.listed[0]].Name)
+	}
+}
+
+// fillList writes the picker rows the filter matches: name, state and restarts.
 func (l *logsView) fillList() {
 
 	l.list.Clear()
+	l.listed = l.listed[:0]
 
 	nameW, stateW, _ := l.pickerColumns()
 
 	for i, c := range l.containers {
+
+		if !l.filter.Matches(c.Name, c.State) {
+			continue
+		}
+		row := len(l.listed)
+		l.listed = append(l.listed, i)
 
 		name := tview.Escape(c.Name)
 		if c.Init {
 			name = "[gray]init:[-]" + name
 		}
 
-		l.list.SetCell(i, 0, newCell(name, tcell.StyleDefault).SetMaxWidth(nameW))
-		l.list.SetCell(i, 1, newCell(stateText(c.State), tcell.StyleDefault).SetMaxWidth(stateW))
-		l.list.SetCell(i, 2, newCell(restartsText(c), tcell.StyleDefault).SetAlign(tview.AlignRight).SetExpansion(0))
+		l.list.SetCell(row, 0, newCell(name, tcell.StyleDefault).SetMaxWidth(nameW))
+		l.list.SetCell(row, 1, newCell(stateText(c.State), tcell.StyleDefault).SetMaxWidth(stateW))
+		l.list.SetCell(row, 2, newCell(restartsText(c), tcell.StyleDefault).SetAlign(tview.AlignRight).SetExpansion(0))
 	}
+	l.list.SetTitle(l.filter.Title(" Containers ", len(l.listed), len(l.containers)))
 }
 
 // restartsText renders a container's restart count for the picker.

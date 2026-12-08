@@ -513,3 +513,39 @@ func TestLOnAWorkloadListsItsPodsAsTheHelpSays(t *testing.T) {
 	h.waitTop("deployment/api")
 	h.waitFor("Pods of deployment/api (2)", "web-0")
 }
+
+func TestNamespaceScreenFiltersResourceTypes(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("pods", podTable("web-0"), nil)
+	res.set("deployments", &domain.Table{Headers: []string{"NAME", "READY"}, Rows: []domain.Row{
+		{Namespace: "web", Name: "api", Cells: []string{"api", "2/2"}},
+	}}, nil)
+
+	h := newHarness(t, deps)
+	h.push(func(*navT, Deps) *screenT { return &screenT{Name: "root", View: tview.NewBox()} })
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor(" Pods ", "web-0", "ConfigMaps")
+
+	// / on the Resources list narrows the kinds and shows the first match; q is typed, not quit.
+	h.rune('/')
+	h.waitFor("Filter:")
+	h.typing("q")
+	h.waitFor("(0 of")
+	h.key(tcell.KeyBackspace2)
+	h.typing("deploy")
+	h.waitFor(" Deployments ", "2/2", "(1 of")
+	h.waitGone("ConfigMaps", "web-0")
+
+	// Enter keeps it and returns to the list; Esc clears it and stays, the shown kind still selected.
+	h.key(tcell.KeyEnter)
+	h.waitGone("Filter:")
+	h.key(tcell.KeyEsc)
+	h.waitFor("ConfigMaps", " Deployments ", "2/2")
+	h.waitGone("(1 of")
+	if top := h.topName(); top != "web" {
+		t.Fatalf("Esc on a filtered list went back to %q", top)
+	}
+	h.key(tcell.KeyEsc)
+	h.waitTop("root")
+}

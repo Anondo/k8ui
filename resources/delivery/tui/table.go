@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/ui/filter"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -61,13 +62,7 @@ func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable 
 	t.layout = newTitleFrame(t.view.Box)
 	t.layout.AddItem(t.view, 0, 1, true)
 
-	t.input = tview.NewInputField().
-		SetLabel("Filter: ").
-		SetLabelColor(tcell.ColorYellow).
-		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor).
-		SetPlaceholder("type to narrow the list · Enter keep · Esc clear").
-		SetPlaceholderTextColor(tcell.ColorGray).
-		SetChangedFunc(t.setFilter)
+	t.input = filter.NewInput(t.setFilter)
 
 	// Enter (or Tab) keeps the filter and returns to the table; Esc clears it first.
 	t.input.SetDoneFunc(func(key tcell.Key) {
