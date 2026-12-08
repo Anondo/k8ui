@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/ui/filter"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/rivo/tview"
 	"golang.org/x/term"
@@ -53,29 +54,61 @@ func openShell(n *nav.Navigator, d Deps, namespace, pod string) {
 	}()
 }
 
-// pickContainer shows a container list in a dialog and calls onPick with the chosen name (UI goroutine only).
+// pickContainer shows a container list in a dialog, filtered with /, and calls onPick with the chosen name (UI goroutine only).
 func pickContainer(n *nav.Navigator, pod string, cs []domain.Container, def int, onPick func(string)) {
 
 	list := tview.NewList().ShowSecondaryText(false)
+	list.SetBorder(true)
+	host := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(list, 0, 1, true)
 
-	width := 30
+	width := 44 // room for the title with a filter's count and text
 	for _, c := range cs {
-		name := c.Name
-		list.AddItem(tview.Escape(name)+"  "+stateText(c.State), "", 0, func() {
-			n.CloseModal()
-			onPick(name)
-		})
 		if w := len(c.Name) + len(c.State) + 8; w > width {
 			width = w
 		}
 	}
-	list.SetCurrentItem(def)
 
-	list.
-		SetBorder(true).
-		SetTitle(" Shell: pick a container ")
+	// fill lists the containers the / filter matches, the default one selected if it's listed.
+	var f *filter.List
+	fill := func() {
+		list.Clear()
+		shown, current := 0, -1
+		for i, c := range cs {
+			if !f.Matches(c.Name, c.State) {
+				continue
+			}
+			if i == def {
+				current = shown
+			}
+			name := c.Name
+			list.AddItem(tview.Escape(name)+"  "+stateText(c.State), "", 0, func() {
+				n.CloseModal()
+				onPick(name)
+			})
+			shown++
+		}
+		if current >= 0 {
+			list.SetCurrentItem(current)
+		}
+		list.SetTitle(cutTagged(f.Title(" Shell: pick a container ", shown, len(cs)), width-2))
+	}
+	f = filter.NewList(host, list, n.SetFocus, fill)
+	list.SetInputCapture(f.Keys(nil))
+	fill()
 
-	n.ShowModal(nav.Centered(list, width, len(cs)+2), list)
+	n.ShowModal(nav.Centered(host, width, len(cs)+3), list) // +1 row for the filter box
+
+	// Esc leaves the filter box, then clears the filter, then closes the picker.
+	n.OnModalEsc(func() {
+		switch {
+		case f.Editing():
+			f.Clear()
+			n.SetFocus(list)
+		case f.Clear():
+		default:
+			n.CloseModal()
+		}
+	})
 }
 
 // runShell hands the terminal to a shell in the container, then restores k8ui and reports how it ended (UI goroutine only).

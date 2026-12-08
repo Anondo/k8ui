@@ -128,3 +128,49 @@ func TestShellSessionWithoutTerminal(t *testing.T) {
 		t.Errorf("shellSession() error = %v, want a terminal setup error", err)
 	}
 }
+
+func TestShellContainerPickerFilters(t *testing.T) {
+
+	started := fakeSession(t, 0, nil)
+
+	deps, _, logs, _, _ := testDeps()
+	logs.containers = []domain.Container{
+		{Name: "app", State: "Running", Default: true},
+		{Name: "sidecar", State: "Running"},
+		{Name: "metrics", State: "Running"},
+	}
+
+	h := newHarness(t, deps)
+	h.push(baseScreen)
+	h.ui(func() { openShell(h.nav, h.deps, "web", "web-0") })
+	h.waitFor("Shell: pick a container", "app  Running")
+
+	// / narrows the containers; Enter in the box keeps the filter, Enter on the list starts the shell there.
+	h.rune('/')
+	h.waitFor("Filter:")
+	h.typing("side")
+	h.key(tcell.KeyEnter)
+	h.waitFor("(1 of 3) /side", "sidecar  Running")
+	h.waitGone("app  Running", "metrics", "Filter:")
+	h.key(tcell.KeyEnter)
+	h.waitFor("shell in web-0/sidecar closed")
+	if strings.Join(*started, ",") != "web/web-0/sidecar" {
+		t.Fatalf("sessions = %q, want one in the filtered sidecar", *started)
+	}
+
+	// Esc clears a kept filter first, then closes the picker without a shell.
+	h.ui(func() { openShell(h.nav, h.deps, "web", "web-0") })
+	h.waitFor("Shell: pick a container")
+	h.rune('/')
+	h.typing("met")
+	h.key(tcell.KeyEnter)
+	h.waitFor("(1 of 3) /met")
+	h.key(tcell.KeyEsc)
+	h.waitFor("app  Running", "sidecar  Running", "metrics  Running")
+	h.waitGone("of 3)")
+	h.key(tcell.KeyEsc)
+	h.waitGone("Shell: pick a container")
+	if len(*started) != 1 {
+		t.Errorf("sessions = %q, want no second shell", *started)
+	}
+}
