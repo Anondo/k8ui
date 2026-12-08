@@ -385,15 +385,33 @@ func (n *Navigator) OnModalEsc(f func()) {
 	n.modalEsc = f
 }
 
-// Centered returns p in a w×h box centred over whatever is behind it.
+// Centered returns p in a w×h box centred over whatever is behind it, shrunk to fit a smaller screen.
 func Centered(p tview.Primitive, w, h int) tview.Primitive {
-	return tview.NewFlex().
+	column := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(nil, 0, 1, false).
-		AddItem(tview.NewFlex().SetDirection(tview.FlexRow).
-			AddItem(nil, 0, 1, false).
-			AddItem(p, h, 0, true).
-			AddItem(nil, 0, 1, false), w, 0, true).
+		AddItem(p, h, 0, true).
 		AddItem(nil, 0, 1, false)
+	outer := tview.NewFlex().
+		AddItem(nil, 0, 1, false).
+		AddItem(column, w, 0, true).
+		AddItem(nil, 0, 1, false)
+	return &centered{Flex: outer, column: column, p: p, w: w, h: h}
+}
+
+// centered is Centered's layout; it sizes the box at draw time, since a box wider than the screen garbles it.
+type centered struct {
+	*tview.Flex
+	column *tview.Flex
+	p      tview.Primitive
+	w, h   int
+}
+
+// Draw fits the box to the area it's given, then draws it.
+func (c *centered) Draw(screen tcell.Screen) {
+	_, _, width, height := c.GetRect()
+	c.ResizeItem(c.column, min(c.w, width), 0)
+	c.column.ResizeItem(c.p, min(c.h, height), 0)
+	c.Flex.Draw(screen)
 }
 
 // OnNamespaceChange sets f to receive the innermost viewed namespace ("" if none) on every screen change.

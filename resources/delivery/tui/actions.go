@@ -118,9 +118,13 @@ func showActionMenu(n *nav.Navigator, kind domain.Kind, r domain.Row, acts []act
 		width = max(width, len([]rune(a.label))+10)
 	}
 
+	// A name wider than the screen: Centered shrinks the menu, and the title loses its end rather than tview cutting its start.
+	if room := n.DialogWidth(); room > 0 {
+		width = min(width, room)
+	}
 	list.
 		SetBorder(true).
-		SetTitle(" Actions: " + tview.Escape(target) + " ")
+		SetTitle(" " + cutTagged("Actions: "+tview.Escape(target), width-4) + " ")
 
 	n.ShowModal(nav.Centered(list, width, len(acts)+2), list)
 }

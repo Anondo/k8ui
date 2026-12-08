@@ -622,3 +622,25 @@ func TestDeleteSaysWhenItsStillTerminating(t *testing.T) {
 		t.Errorf("deleted %v, want one delete", got)
 	}
 }
+
+func TestActionMenuFitsAnEightyColumnScreen(t *testing.T) {
+
+	name := "qa-longname-" + strings.Repeat("x", 90)
+	deps, res, _, _, _ := testDeps()
+	deps.Actions = &fakeActions{}
+	res.set("pods", podTable(name), nil)
+	h := newHarness(t, deps)
+	h.screen.SetSize(80, 24)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor("qa-longname-xxx")
+	h.key(tcell.KeyEnter)
+
+	// A name wider than the screen: the menu shrinks to the screen, so its entries still show.
+	h.rune('a')
+	h.waitFor("Actions: pod/qa-longname-xxx", "x…", "(d) Delete…")
+	var x, w int
+	h.ui(func() { x, _, w, _ = h.app.GetFocus().GetRect() })
+	if x < 0 || x+w > 80 {
+		t.Fatalf("the menu spans columns %d to %d of an 80-column screen:\n%s", x, x+w, h.text())
+	}
+}

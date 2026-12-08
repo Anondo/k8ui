@@ -491,3 +491,27 @@ func TestModeFollowsTheBreadcrumb(t *testing.T) {
 		t.Errorf("title = %q after clearing the mode", title(n))
 	}
 }
+
+func TestCenteredShrinksToFit(t *testing.T) {
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	screen.SetSize(80, 24)
+
+	cases := []struct{ w, h, x, y, width, height int }{
+		{20, 6, 30, 9, 20, 6},   // fits: centred at its own size
+		{120, 40, 0, 0, 80, 24}, // too big: as big as the area
+		{120, 6, 0, 9, 80, 6},   // only too wide
+	}
+	for _, c := range cases {
+		box := tview.NewBox()
+		p := Centered(box, c.w, c.h)
+		p.SetRect(0, 0, 80, 24)
+		p.Draw(screen)
+		if x, y, w, h := box.GetRect(); x != c.x || y != c.y || w != c.width || h != c.height {
+			t.Errorf("Centered %dx%d in 80x24: box at %d,%d size %dx%d; want %d,%d size %dx%d", c.w, c.h, x, y, w, h, c.x, c.y, c.width, c.height)
+		}
+	}
+}
