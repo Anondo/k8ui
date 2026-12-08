@@ -40,6 +40,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		sorts[i] = serverOrder
 	}
 	current := 0
+	nsMarker := "" // the namespace's own state in the items title: Terminating, or deleted once seen gone
 
 	// showKind fills the items table from the cached result for kind i.
 	showKind := func(i int) {
@@ -55,7 +56,11 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 
 		current = i
 		k := domain.NamespacedKinds[i]
-		items.SetTitle(" " + k.Title + " ")
+		title := " " + k.Title + " "
+		if nsMarker != "" {
+			title += nsMarker + " "
+		}
+		items.SetTitle(title)
 
 		switch r := results[i]; {
 		case r == nil:
@@ -207,6 +212,34 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		})
 	}
 
+	// The namespace itself is watched too, so its screen says when it's being deleted and when it's gone.
+	seen := false
+	live.watch(uc, domain.KindNamespace, domain.Query{FieldSelector: "metadata.name=" + namespace}, func(u domain.ListUpdate) {
+		if u.Table == nil {
+			return // can't tell (e.g. no access to namespaces): say nothing
+		}
+		state, found := namespaceState(u.Table, namespace)
+		switch {
+		case found:
+			seen = true
+			if state == "Terminating" {
+				state = "[yellow]Terminating[-]"
+			} else {
+				state = ""
+			}
+		case seen:
+			state = "[red](namespace deleted)[-]"
+		}
+		if state == nsMarker {
+			return
+		}
+		if !found {
+			n.Notify("[red]⚠ namespace " + tview.Escape(namespace) + " was deleted[-]")
+		}
+		nsMarker = state
+		showKind(current)
+	})
+
 	// a opens the actions menu for the selected item; d deletes it (both ask first). Changes show up
 	// through the watches.
 	bindActions(n, d, items, func() domain.Kind { return domain.NamespacedKinds[current] }, nil)
@@ -241,6 +274,25 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			desc.Stop()
 		},
 	})
+}
+
+// namespaceState returns the STATUS of namespace in t, and whether it's listed at all.
+func namespaceState(t *domain.Table, namespace string) (string, bool) {
+	col := -1
+	for i, h := range t.Headers {
+		if h == "STATUS" {
+			col = i
+		}
+	}
+	for _, r := range t.Rows {
+		if r.Name == namespace {
+			if col >= 0 && col < len(r.Cells) {
+				return r.Cells[col], true
+			}
+			return "", true
+		}
+	}
+	return "", false
 }
 
 // countText renders a kind's item count for the Resources list.

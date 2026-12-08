@@ -579,3 +579,48 @@ func TestDescriptionClearsWhenTheListEmpties(t *testing.T) {
 	h.waitFor("No Resource Selected")
 	h.waitGone("Described Pod web/web-0")
 }
+
+func TestNamespaceScreenSaysWhenItsNamespaceIsDeleted(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	res.set("namespaces", namespacesTable(), nil)
+	res.set("pods", podTable("web-0"), nil)
+
+	h := newHarness(t, deps)
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor("web-0", "●")
+	h.eventually("the namespace watched", func() bool { return res.watching("namespaces") == 1 })
+	if s := h.text(); strings.Contains(s, "Terminating") || strings.Contains(s, "deleted") {
+		t.Fatalf("an active namespace is marked:\n%s", s)
+	}
+
+	// Being deleted: the items title says so, whatever kind is shown.
+	res.push("namespaces", domain.ListUpdate{State: domain.WatchLive, Table: &domain.Table{Headers: []string{"NAME", "STATUS"},
+		Rows: []domain.Row{{Name: "web", Cells: []string{"web", "Terminating"}}}}})
+	h.waitFor(" Pods Terminating ")
+
+	// Gone: a notice, and the title keeps saying it while you stay.
+	res.push("pods", domain.ListUpdate{State: domain.WatchLive, Table: podTable()})
+	res.push("namespaces", domain.ListUpdate{State: domain.WatchLive, Table: &domain.Table{Headers: []string{"NAME", "STATUS"}}})
+	h.waitFor("namespace web was deleted", " Pods (namespace deleted) ", "no resources found")
+	h.waitGone("Terminating")
+	h.key(tcell.KeyDown) // the next kind keeps the marker
+	h.waitFor("(namespace deleted) ")
+	if top := h.topName(); top != "web" {
+		t.Errorf("the screen closed on its own (top %q); it should stay until Esc", top)
+	}
+}
+
+func TestNamespaceState(t *testing.T) {
+
+	tbl := namespacesTable()
+	if st, ok := namespaceState(tbl, "web"); !ok || st != "Active" {
+		t.Errorf("web: %q, %v; want Active, listed", st, ok)
+	}
+	if _, ok := namespaceState(tbl, "gone"); ok {
+		t.Error("an unlisted namespace was found")
+	}
+	if st, ok := namespaceState(&domain.Table{Headers: []string{"NAME"}, Rows: []domain.Row{{Name: "web", Cells: []string{"web"}}}}, "web"); !ok || st != "" {
+		t.Errorf("no STATUS column: %q, %v; want empty, listed", st, ok)
+	}
+}
