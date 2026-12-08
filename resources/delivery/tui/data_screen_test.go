@@ -282,3 +282,51 @@ func TestSecretScreenFilterNeverRevealsWhileTyping(t *testing.T) {
 	h.key(tcell.KeyEsc)
 	h.waitTop("root")
 }
+
+func manyKeys(n int) *domain.KeyData {
+	kd := &domain.KeyData{Type: fmt.Sprintf("%d keys", n)}
+	for i := 1; i <= n; i++ {
+		kd.Entries = append(kd.Entries, domain.DataEntry{Key: fmt.Sprintf("KEY_%03d", i), Value: []byte("v")})
+	}
+	return kd
+}
+
+func TestValuesScreenOpensAtTheSelectedFirstKey(t *testing.T) {
+
+	deps, _, _, data, _ := testDeps()
+	data.setErr(errors.New("connection refused"))
+
+	h := newHarness(t, deps)
+	h.push(secretScreen)
+	h.waitFor("connection refused")
+
+	// The keys arrive after a one-row message was drawn: the list starts at the selected first key.
+	data.mu.Lock()
+	data.err, data.secret = nil, manyKeys(200)
+	data.mu.Unlock()
+	h.rune('r')
+	s := h.waitFor("KEY_001", "Value: KEY_001")
+	if strings.Contains(s, "KEY_200") {
+		t.Fatalf("the list opened at its end while KEY_001 is selected:\n%s", s)
+	}
+}
+
+func TestValuesScreenKeepsTheSelectionInViewWhenKeysAreAdded(t *testing.T) {
+
+	deps, _, _, data, _ := testDeps()
+	data.secret = manyKeys(3)
+
+	h := newHarness(t, deps)
+	h.push(secretScreen)
+	h.waitFor("KEY_003", "Value: KEY_001")
+
+	// A refresh that adds keys keeps KEY_001 selected and on screen.
+	data.mu.Lock()
+	data.secret = manyKeys(200)
+	data.mu.Unlock()
+	h.rune('r')
+	s := h.waitFor("(200 keys)", "KEY_001", "Value: KEY_001")
+	if strings.Contains(s, "KEY_200") {
+		t.Fatalf("the list jumped to its end while KEY_001 is selected:\n%s", s)
+	}
+}

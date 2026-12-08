@@ -290,6 +290,13 @@ func (s *dataView) render() {
 	}
 
 	setRowsSelectable(s.table, true)
+	// tview pins a table to its end once its rows fit, which hid the selection when more keys came: keep the offset instead.
+	if hadPrev {
+		row, _ := s.table.GetOffset()
+		s.table.SetOffset(row, 0)
+	} else {
+		s.table.ScrollToBeginning()
+	}
 	s.table.Select(selectRow, 0)
 	s.renderValue()
 }
