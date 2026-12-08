@@ -68,4 +68,5 @@ type DrainResult struct {
 	Evicted     []string
 	Blocked     []string // kept by a PodDisruptionBudget
 	Terminating []string // evicted but not gone when the drain ended early
+	Late        []string // arrived on the node after the plan, so not evicted
 }

@@ -291,7 +291,10 @@ func drainOutcome(name string, res domain.DrainResult, left []string, err error)
 	if len(left) > 0 {
 		lines = append(lines, "[yellow]Left on the node, no controller (drain with Force to evict them): "+refList(left)+"[-]")
 	}
-	stayed := append(append([]string(nil), res.Blocked...), left...)
+	if len(res.Late) > 0 {
+		lines = append(lines, "[yellow]Arrived after the plan, so not evicted: "+refList(res.Late)+"[-]")
+	}
+	stayed := append(append(append([]string(nil), res.Blocked...), left...), res.Late...)
 
 	var head, notice string
 	switch {

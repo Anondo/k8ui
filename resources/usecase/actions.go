@@ -216,6 +216,24 @@ func (a *Actions) Cordon(ctx context.Context, node string, on bool) error {
 // other node could take the pods.
 func (a *Actions) PlanDrain(ctx context.Context, node string) (*domain.DrainPlan, error) {
 
+	pods, err := a.nodePods(ctx, node)
+	if err != nil {
+		return nil, err
+	}
+	plan := &domain.DrainPlan{Pods: pods}
+
+	others, err := a.schedulableNodes(ctx, node)
+	if err != nil {
+		return nil, err
+	}
+	plan.OnlyNode = others == 0
+
+	return plan, nil
+}
+
+// nodePods lists the pods on node as a drain sees them: what to skip, what won't come back, what loses data.
+func (a *Actions) nodePods(ctx context.Context, node string) ([]domain.DrainPod, error) {
+
 	raw, err := a.k8sSvc.List(ctx, "", "v1", "pods", "", "spec.nodeName="+node)
 	if err != nil {
 		return nil, actionError("list", domain.KindPod, "", "", err)
@@ -238,7 +256,7 @@ func (a *Actions) PlanDrain(ctx context.Context, node string) (*domain.DrainPlan
 		return nil, fmt.Errorf("failed to decode the pods on %s: %v", node, err)
 	}
 
-	plan := &domain.DrainPlan{}
+	var out []domain.DrainPod
 	for _, p := range pods.Items {
 
 		dp := domain.DrainPod{Namespace: p.Metadata.Namespace, Name: p.Metadata.Name, UID: string(p.Metadata.UID)}
@@ -257,16 +275,10 @@ func (a *Actions) PlanDrain(ctx context.Context, node string) (*domain.DrainPlan
 			}
 		}
 
-		plan.Pods = append(plan.Pods, dp)
+		out = append(out, dp)
 	}
 
-	others, err := a.schedulableNodes(ctx, node)
-	if err != nil {
-		return nil, err
-	}
-	plan.OnlyNode = others == 0
-
-	return plan, nil
+	return out, nil
 }
 
 // schedulableNodes counts the other nodes that are Ready, not cordoned and untainted (tolerations aside), so could take the pods.
@@ -372,7 +384,8 @@ func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod
 		var err error
 		left, err = a.stillThere(ctx, left)
 		if err == nil && len(left) == 0 {
-			return res, nil
+			res.Late, err = a.latePods(ctx, node, pods)
+			return res, err
 		}
 		if err == nil {
 			report(domain.DrainProgress{Evicted: len(evicted), Total: len(evict), Waiting: true, Terminating: len(left)})
@@ -389,6 +402,28 @@ func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod
 		}
 		return res, err
 	}
+}
+
+// latePods returns the pods on node that weren't in the drain's plan, DaemonSet and static pods aside: they arrived after it, so weren't evicted.
+func (a *Actions) latePods(ctx context.Context, node string, planned []domain.DrainPod) ([]string, error) {
+
+	now, err := a.nodePods(ctx, node)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't check %s again after the drain: %w", node, err)
+	}
+
+	known := map[string]bool{}
+	for _, p := range planned {
+		known[p.UID] = true
+	}
+
+	var late []string
+	for _, p := range now {
+		if p.Skip == "" && !known[p.UID] {
+			late = append(late, podRef(p))
+		}
+	}
+	return late, nil
 }
 
 // stillThere returns the pods that still exist; a pod with the same name but another UID is a replacement.

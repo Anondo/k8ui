@@ -418,3 +418,23 @@ func TestDialogPagesWhenOneRowShows(t *testing.T) {
 		t.Errorf("after PgUp row = %d, want 0", row)
 	}
 }
+
+func TestDrainOutcomeCountsPodsThatArrivedAfterThePlan(t *testing.T) {
+
+	// Force on: everything planned went, but a pod that came later is still there, so it isn't "gone".
+	res := domain.DrainResult{Evicted: []string{"web/a"}, Late: []string{"web/late"}}
+	lines, notice := drainOutcome("node-1", res, nil, nil)
+	got := colourTag.ReplaceAllString(strings.Join(lines, "\n"), "")
+	if !strings.HasPrefix(got, "⚠ node-1 is cordoned, but 1 pod stayed on it.") || !strings.Contains(got, "Arrived after the plan, so not evicted: web/late") || strings.Contains(got, "gone") {
+		t.Errorf("lines = %q, want the late pod counted and named", got)
+	}
+	if !strings.Contains(notice, "1 pod stayed on it: web/late") {
+		t.Errorf("notice = %q, want the late pod named", notice)
+	}
+
+	// Force off: the late pod adds to those left without a controller.
+	lines, _ = drainOutcome("node-1", res, []string{"web/o1", "web/o2", "web/o3"}, nil)
+	if got := colourTag.ReplaceAllString(lines[0], ""); got != "⚠ node-1 is cordoned, but 4 pods stayed on it." {
+		t.Errorf("head = %q, want 4 pods stayed", got)
+	}
+}

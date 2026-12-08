@@ -183,6 +183,8 @@ type drainK8s struct {
 	cordonErr error
 	evictErr  map[string]error
 	getPod    func(ref string) ([]byte, error)
+	listed    string // the pods on the node when checked again after the drain; none if empty
+	listErr   error
 }
 
 func (d *drainK8s) fake() *fakeK8s {
@@ -197,6 +199,12 @@ func (d *drainK8s) fake() *fakeK8s {
 				return ctx.Err()
 			}
 			return d.evictErr[namespace+"/"+pod]
+		},
+		list: func(context.Context, string, string, string, string, string) ([]byte, error) {
+			if d.listed == "" {
+				return []byte(`{"items":[]}`), d.listErr
+			}
+			return []byte(d.listed), d.listErr
 		},
 		get: func(ctx context.Context, _, _, resource, namespace, name string) ([]byte, error) {
 			if ctx.Err() != nil {
@@ -355,5 +363,35 @@ func TestDrainEndsEarly(t *testing.T) {
 	}
 	if len(d.calls) != 1 {
 		t.Errorf("calls = %q, want only the cordon", d.calls)
+	}
+}
+
+func TestDrainReportsPodsThatArrivedAfterThePlan(t *testing.T) {
+
+	fastDrainPoll(t)
+	gone := func(ref string) ([]byte, error) { return nil, apierrors.NewNotFound(podsGR, ref) }
+	planned := []domain.DrainPod{
+		{Namespace: "web", Name: "api-0", UID: "u-api"},
+		{Namespace: "web", Name: "orphan", UID: "u-orphan", Unmanaged: true, Skip: "unmanaged"},
+	}
+
+	// Checked again: the orphan left for want of Force, a DaemonSet pod, and a bare pod that came after the plan.
+	d := &drainK8s{getPod: gone, listed: `{"items":[
+		{"metadata":{"namespace":"web","name":"orphan","uid":"u-orphan"}},
+		{"metadata":{"namespace":"kube-system","name":"proxy-y","uid":"u-ds","ownerReferences":[{"kind":"DaemonSet","name":"proxy","controller":true}]}},
+		{"metadata":{"namespace":"web","name":"late","uid":"u-late"}}]}`}
+
+	res, err := NewActions(d.fake()).Drain(context.Background(), "node-1", planned, nil)
+	if err != nil {
+		t.Fatalf("Drain() error = %v", err)
+	}
+	if !reflect.DeepEqual(res.Late, []string{"web/late"}) {
+		t.Errorf("Late = %v, want [web/late]: not planned, so not evicted, and not a DaemonSet pod", res.Late)
+	}
+
+	// If the node can't be checked again, the drain says so rather than claiming it's empty.
+	d = &drainK8s{getPod: gone, listErr: errors.New("connection refused")}
+	if _, err := NewActions(d.fake()).Drain(context.Background(), "node-1", planned, nil); err == nil || !strings.Contains(err.Error(), "couldn't check node-1 again") {
+		t.Errorf("Drain() error = %v, want it to say the node couldn't be checked again", err)
 	}
 }
