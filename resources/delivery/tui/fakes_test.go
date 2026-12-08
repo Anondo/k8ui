@@ -51,17 +51,18 @@ func (f *fakeResources) List(_ context.Context, kind domain.Kind, q domain.Query
 // push sends for the kind until ctx ends.
 func (f *fakeResources) Watch(ctx context.Context, kind domain.Kind, q domain.Query, _ domain.WatchOptions, update func(domain.ListUpdate)) {
 
+	// Registered before the first list is shown, so a push made once a test sees that list is never lost.
+	ch := make(chan domain.ListUpdate, 8)
+	f.mu.Lock()
+	f.watchers[kind.Resource] = append(f.watchers[kind.Resource], ch)
+	f.mu.Unlock()
+
 	t, err := f.List(ctx, kind, q)
 	if err != nil {
 		update(domain.ListUpdate{Err: err, State: domain.WatchReconnecting})
 	} else {
 		update(domain.ListUpdate{Table: t, State: domain.WatchLive})
 	}
-
-	ch := make(chan domain.ListUpdate, 8)
-	f.mu.Lock()
-	f.watchers[kind.Resource] = append(f.watchers[kind.Resource], ch)
-	f.mu.Unlock()
 
 	defer func() {
 		f.mu.Lock()
