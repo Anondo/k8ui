@@ -29,6 +29,7 @@ type ResourceTable struct {
 	onChange func(domain.Row)
 	onNone   func() // the focused table has no row to select
 	onEnter  func(domain.Row)
+	notice   func(string) // shows a passing notice, e.g. that o went back to server order
 	keys     map[rune]func(domain.Row)
 
 	filter string                // case-insensitive substring a row must contain in one of its cells
@@ -216,6 +217,10 @@ func (t *ResourceTable) cycleSort() {
 	next := t.sort.col + 1
 	if next >= len(t.headers) {
 		t.setSort(serverOrder)
+		// Server order looks like the unsorted start, so say that o got there.
+		if t.notice != nil {
+			t.notice("[gray]sorted: server order[-]")
+		}
 		return
 	}
 	t.setSort(tableSort{col: next, desc: defaultDescending[t.headers[next]]})
@@ -265,6 +270,11 @@ func (t *ResourceTable) SetSort(s tableSort) {
 // OnChange sets the callback for selection changes while focused (and on focus).
 func (t *ResourceTable) OnChange(f func(domain.Row)) {
 	t.onChange = f
+}
+
+// OnNotice sets where the table shows a passing notice (usually Navigator.Notify).
+func (t *ResourceTable) OnNotice(f func(string)) {
+	t.notice = f
 }
 
 // OnNone sets the callback for the focused table losing its last row, or gaining focus with none.

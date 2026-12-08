@@ -830,3 +830,31 @@ func TestOnNoneOnlyWhileFocused(t *testing.T) {
 		t.Errorf("focused, a row came and went: %d nones, %d changes; want 2, 1", nones, changes)
 	}
 }
+
+func TestCyclingBackToServerOrderSaysSo(t *testing.T) {
+
+	tbl := NewResourceTable(" Pods ", nil)
+	var notices []string
+	tbl.OnNotice(func(s string) { notices = append(notices, s) })
+	tbl.SetData(podTable("web-1", "api-0"))
+
+	// Each column first, silently; past the last one, back to server order with a notice.
+	tbl.cycleSort()
+	tbl.cycleSort()
+	if len(notices) != 0 {
+		t.Fatalf("sorting by a column gave notices %q", notices)
+	}
+	tbl.cycleSort()
+	if len(notices) != 1 || !strings.Contains(notices[0], "sorted: server order") || tbl.Sort() != serverOrder {
+		t.Errorf("after the last column: notices %q, sort %+v; want one server-order notice", notices, tbl.Sort())
+	}
+
+	// Without a notice callback it still cycles.
+	tbl.OnNotice(nil)
+	tbl.cycleSort()
+	tbl.cycleSort()
+	tbl.cycleSort()
+	if tbl.Sort() != serverOrder {
+		t.Errorf("sort %+v, want server order", tbl.Sort())
+	}
+}

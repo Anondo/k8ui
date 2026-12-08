@@ -13,7 +13,9 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 
 	desc := NewDescribePane(uc, n)
 	nodes := NewResourceTable(" Nodes (Enter to open) ", n.SetFocus)
+	nodes.OnNotice(n.Notify)
 	nss := NewResourceTable(" Namespaces (Enter to open) ", n.SetFocus)
+	nss.OnNotice(n.Notify)
 
 	nodes.OnChange(func(r domain.Row) { desc.Show(domain.KindNode, "", r.Name) })
 	nodes.OnNone(func() { desc.SetMessage("No Resource Selected") })

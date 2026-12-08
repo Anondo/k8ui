@@ -27,6 +27,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 
 	desc := NewDescribePane(uc, n)
 	items := NewResourceTable("", n.SetFocus)
+	items.OnNotice(n.Notify)
 
 	kinds := newSelectableTable()
 	kinds.

@@ -25,6 +25,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 
 	title := " Pods on " + tview.Escape(node) + " "
 	pods := NewResourceTable(title, n.SetFocus)
+	pods.OnNotice(n.Notify)
 	pods.OnChange(func(r domain.Row) { desc.Show(domain.KindPod, r.Namespace, r.Name) })
 	pods.OnNone(func() { desc.SetMessage("No Resource Selected") })
 	pods.OnKey('l', func(r domain.Row) { n.Push(LogsScreen(n, d, r.Namespace, r.Name)) })

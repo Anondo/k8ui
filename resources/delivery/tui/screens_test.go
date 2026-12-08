@@ -624,3 +624,35 @@ func TestNamespaceState(t *testing.T) {
 		t.Errorf("no STATUS column: %q, %v; want empty, listed", st, ok)
 	}
 }
+
+func TestServerOrderNoticeOnScreens(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	deps.Nodes = &fakeNodes{usage: testUsage()}
+	res.set("nodes", nodesTable(), nil)
+	res.set("namespaces", namespacesTable(), nil)
+	res.set("pods", podTable("web-1", "api-0"), nil)
+
+	// The overview's Nodes table: o past its last column says it's back in server order.
+	h := newHarness(t, deps)
+	h.push(MainScreen)
+	h.waitFor("node-1")
+	cols := len(nodesTable().Headers)
+	for i := 0; i < cols; i++ {
+		h.rune('o')
+	}
+	h.waitGone("sorted: server order")
+	h.rune('o')
+	h.waitFor("sorted: server order")
+
+	// A namespace's items do the same.
+	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
+	h.waitFor("web-1")
+	h.key(tcell.KeyEnter)
+	h.waitGone("sorted: server order")
+	h.rune('o')
+	h.rune('o')
+	h.waitFor("STATUS ▲")
+	h.rune('o')
+	h.waitFor("sorted: server order")
+}
