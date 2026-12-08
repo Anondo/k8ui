@@ -54,13 +54,18 @@ func TestDeleteAction(t *testing.T) {
 
 	var got []string
 	result := error(nil)
-	a := NewActions(&fakeK8s{delete: func(_ context.Context, group, version, resource, namespace, name string) error {
-		got = append(got, group+"/"+version+"/"+resource+" "+namespace+"/"+name)
-		return result
-	}})
+	a := NewActions(&fakeK8s{
+		delete: func(_ context.Context, group, version, resource, namespace, name string) error {
+			got = append(got, group+"/"+version+"/"+resource+" "+namespace+"/"+name)
+			return result
+		},
+		get: func(_ context.Context, _, _, _, _, name string) ([]byte, error) {
+			return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "deployments"}, name)
+		},
+	})
 
-	if err := a.Delete(context.Background(), deploy, "web", "api"); err != nil {
-		t.Fatalf("Delete() error = %v", err)
+	if gone, err := a.Delete(context.Background(), deploy, "web", "api"); err != nil || !gone {
+		t.Fatalf("Delete() = %v, %v; want gone", gone, err)
 	}
 	if len(got) != 1 || got[0] != "apps/v1/deployments web/api" {
 		t.Errorf("deleted %v", got)
@@ -79,8 +84,37 @@ func TestDeleteAction(t *testing.T) {
 		{errors.New("connection refused"), domain.KindPod, "web", "connection refused"},
 	} {
 		result = tc.err
-		if err := a.Delete(context.Background(), tc.kind, tc.namespace, "web-0"); err == nil || err.Error() != tc.want {
+		if _, err := a.Delete(context.Background(), tc.kind, tc.namespace, "web-0"); err == nil || err.Error() != tc.want {
 			t.Errorf("Delete() with %v = %v, want %q", tc.err, err, tc.want)
+		}
+	}
+}
+
+func TestDeleteSaysWhetherItsGone(t *testing.T) {
+
+	for name, tc := range map[string]struct {
+		object string
+		getErr error
+		gone   bool
+	}{
+		"gone":                    {getErr: apierrors.NewNotFound(schema.GroupResource{Resource: "pods"}, "web-0")},
+		"held by a finalizer":     {object: `{"metadata":{"name":"web-0","deletionTimestamp":"2026-12-08T10:00:00Z","finalizers":["qa.example/hold"]}}`},
+		"replaced under the name": {object: `{"metadata":{"name":"web-0"}}`, gone: true},
+		"can't be checked":        {getErr: errors.New("connection refused")},
+		"unreadable":              {object: `{`},
+	} {
+		if tc.getErr != nil && apierrors.IsNotFound(tc.getErr) {
+			tc.gone = true
+		}
+		a := NewActions(&fakeK8s{
+			delete: func(context.Context, string, string, string, string, string) error { return nil },
+			get: func(context.Context, string, string, string, string, string) ([]byte, error) {
+				return []byte(tc.object), tc.getErr
+			},
+		})
+		gone, err := a.Delete(context.Background(), domain.KindPod, "web", "web-0")
+		if err != nil || gone != tc.gone {
+			t.Errorf("%s: Delete() = %v, %v; want gone %v", name, gone, err, tc.gone)
 		}
 	}
 }

@@ -143,8 +143,12 @@ func confirmDelete(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, don
 			details:   details,
 			verb:      "Delete",
 			run: func() {
-				runAction(n, "deleted "+target, func(ctx context.Context) error {
-					return d.Actions.Delete(ctx, kind, r.Namespace, r.Name)
+				runActionSaying(n, func(ctx context.Context) (string, error) {
+					gone, err := d.Actions.Delete(ctx, kind, r.Namespace, r.Name)
+					if !gone {
+						return "delete requested: " + target + " is still terminating", err
+					}
+					return "deleted " + target, err
 				}, done)
 			},
 		}
@@ -225,12 +229,17 @@ func deleteDetails(kind domain.Kind) []string {
 
 // runAction makes a change in the background, then reports it in the title and calls done if it worked.
 func runAction(n *nav.Navigator, success string, change func(ctx context.Context) error, done func()) {
+	runActionSaying(n, func(ctx context.Context) (string, error) { return success, change(ctx) }, done)
+}
+
+// runActionSaying is runAction for a change that says how it went, e.g. deleted or still terminating.
+func runActionSaying(n *nav.Navigator, change func(ctx context.Context) (string, error), done func()) {
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
 
-		err := change(ctx)
+		success, err := change(ctx)
 
 		n.Queue(func() {
 			if err != nil {

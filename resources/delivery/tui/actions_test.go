@@ -21,6 +21,7 @@ type fakeActions struct {
 	ownerErr    error
 	phase       string // the pod's phase, e.g. "Succeeded"
 	deleteErr   error
+	terminating bool     // deleted objects are still there, terminating
 	deleted     []string // "kind namespace/name"
 	replicas    int32
 	hpa         string
@@ -154,14 +155,14 @@ func (f *fakeActions) PodController(context.Context, string, string) (string, st
 	return f.ownerKind, f.owner, f.phase, f.ownerErr
 }
 
-func (f *fakeActions) Delete(_ context.Context, kind domain.Kind, namespace, name string) error {
+func (f *fakeActions) Delete(_ context.Context, kind domain.Kind, namespace, name string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.deleteErr != nil {
-		return f.deleteErr
+		return false, f.deleteErr
 	}
 	f.deleted = append(f.deleted, kind.Kind+" "+namespace+"/"+name)
-	return nil
+	return !f.terminating, nil
 }
 
 func (f *fakeActions) deletes() []string {
@@ -597,5 +598,27 @@ func TestTypedNameDialogKeepsFieldAndButtonsOnScreen(t *testing.T) {
 				return done
 			})
 		})
+	}
+}
+
+func TestDeleteSaysWhenItsStillTerminating(t *testing.T) {
+
+	act := &fakeActions{terminating: true} // e.g. held by a finalizer
+	h, _ := actionsHarness(t, act)
+
+	h.key(tcell.KeyBacktab)
+	h.key(tcell.KeyDown) // Deployments
+	h.waitFor("api")
+	h.key(tcell.KeyTab)
+	h.rune('d')
+	h.waitFor("Type api to confirm:")
+	h.typing("api")
+	h.key(tcell.KeyEnter)
+
+	// The delete was accepted, but the object is still there: never "deleted".
+	h.waitFor("✓ delete requested: deployment/api is still terminating")
+	h.waitGone("✓ deleted")
+	if got := act.deletes(); len(got) != 1 {
+		t.Errorf("deleted %v, want one delete", got)
 	}
 }

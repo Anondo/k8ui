@@ -12,8 +12,8 @@ var ErrConflict = errors.New("changed since you opened it")
 type ActionsUsecase interface {
 	// PodController returns a pod's controller kind and name ("" if none) and its phase, e.g. "Succeeded".
 	PodController(ctx context.Context, namespace, pod string) (kind, name, phase string, err error)
-	// Delete deletes one object; its dependents (e.g. a Deployment's pods) are deleted in the background.
-	Delete(ctx context.Context, kind Kind, namespace, name string) error
+	// Delete deletes one object (its dependents, e.g. a Deployment's pods, go in the background); gone is false while it's still terminating.
+	Delete(ctx context.Context, kind Kind, namespace, name string) (gone bool, err error)
 	// RolloutRestart replaces a workload's pods like kubectl rollout restart (Deployment, StatefulSet, DaemonSet).
 	RolloutRestart(ctx context.Context, kind Kind, namespace, name string) error
 	// Replicas returns a workload's desired replica count, and the name of the HorizontalPodAutoscaler

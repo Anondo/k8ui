@@ -51,10 +51,29 @@ func (a *Actions) PodController(ctx context.Context, namespace, pod string) (str
 	return "", "", obj.Status.Phase, nil
 }
 
-// Delete deletes one object, explaining the common failures in plain words.
-func (a *Actions) Delete(ctx context.Context, kind domain.Kind, namespace, name string) error {
-	err := a.k8sSvc.Delete(ctx, kind.Group, kind.Version, kind.Resource, namespace, name)
-	return actionError("delete", kind, namespace, name, err)
+// Delete deletes one object, explaining the common failures in plain words, then checks whether it's gone or still terminating.
+func (a *Actions) Delete(ctx context.Context, kind domain.Kind, namespace, name string) (bool, error) {
+
+	if err := a.k8sSvc.Delete(ctx, kind.Group, kind.Version, kind.Resource, namespace, name); err != nil {
+		return false, actionError("delete", kind, namespace, name, err)
+	}
+
+	raw, err := a.k8sSvc.Get(ctx, kind.Group, kind.Version, kind.Resource, namespace, name)
+	if apierrors.IsNotFound(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, nil // deleted, but whether it's gone yet is unknown
+	}
+
+	// A replacement of the same name (a StatefulSet's pod) isn't being deleted: the deleted one is gone.
+	var obj struct {
+		Metadata metav1.ObjectMeta `json:"metadata"`
+	}
+	if json.Unmarshal(raw, &obj) != nil {
+		return false, nil
+	}
+	return obj.Metadata.DeletionTimestamp == nil, nil
 }
 
 // restartedAtAnnotation is the pod template annotation kubectl rollout restart sets; changing it rolls the pods.

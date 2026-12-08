@@ -218,7 +218,7 @@ func (h *harness) clickOnce(x, y int) {
 // locate returns the screen position of the first occurrence of s.
 func (h *harness) locate(s string) (x, y int) {
 	h.t.Helper()
-	for y, line := range strings.Split(h.text(), "\n") {
+	for y, line := range strings.Split(h.waitFor(s), "\n") { // waits for it: a slow runner may not have drawn it yet
 		if i := strings.Index(line, s); i >= 0 {
 			return len([]rune(line[:i])), y
 		}
