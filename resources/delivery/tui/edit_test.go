@@ -145,6 +145,10 @@ func TestEditWithoutChanges(t *testing.T) {
 	}{
 		"unchanged": {unchanged, "no changes to deployment/api"},
 		"emptied":   {func(string) string { return "\n" }, "edit of deployment/api cancelled"},
+		// Like kubectl edit: a comment, trailing spaces or blank lines change nothing.
+		"comment and spaces": {func(s string) string {
+			return "# a comment by qa\n" + strings.Replace(s, "kind: Deployment", "kind: Deployment   ", 1) + "\n\n"
+		}, "no changes to deployment/api"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			act := &fakeActions{yamls: []string{deployYAML}}
@@ -445,5 +449,24 @@ func TestEditFile(t *testing.T) {
 	t.Setenv("KUBE_EDITOR", "k8ui-no-such-editor")
 	if err := editFile(path); err == nil {
 		t.Error("a missing editor: want an error")
+	}
+}
+
+func TestSameYAML(t *testing.T) {
+
+	for name, tc := range map[string]struct {
+		edited string
+		same   bool
+	}{
+		"identical":       {deployYAML, true},
+		"key order":       {"kind: Deployment\napiVersion: apps/v1\nspec:\n  replicas: 2\nmetadata:\n  name: api\n", true},
+		"quoted the same": {strings.Replace(deployYAML, "name: api", `name: "api"`, 1), true},
+		"a real change":   {strings.Replace(deployYAML, "replicas: 2", "replicas: 3", 1), false},
+		"inline comment":  {strings.Replace(deployYAML, "name: api", "name: api # by qa", 1), true},
+		"broken":          {deployYAML + "  bad: [\n", false},
+	} {
+		if got := sameYAML(tc.edited, deployYAML); got != tc.same {
+			t.Errorf("%s: sameYAML = %v, want %v", name, got, tc.same)
+		}
 	}
 }

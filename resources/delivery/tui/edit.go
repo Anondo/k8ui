@@ -7,12 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"reflect"
 	"runtime"
 	"strings"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/rivo/tview"
+	"sigs.k8s.io/yaml"
 )
 
 // Editing an object works like kubectl edit: the YAML opens in your editor, and saving and quitting
@@ -123,11 +125,23 @@ func (e *editSession) open(text, note string) {
 		e.n.Notify("[gray]edit of " + tview.Escape(e.ref) + " cancelled[-]")
 	case edited == text && note != "":
 		e.n.Notify("[gray]edit of " + tview.Escape(e.ref) + " cancelled: nothing saved[-]")
-	case edited == e.original:
+	case sameYAML(edited, e.original):
 		e.n.Notify("[gray]no changes to " + tview.Escape(e.ref) + "[-]")
 	default:
 		e.check(edited)
 	}
+}
+
+// sameYAML reports whether a and b hold the same data, as kubectl edit judges it: comments, spacing and key order don't count.
+func sameYAML(a, b string) bool {
+	if a == b {
+		return true
+	}
+	var x, y any
+	if yaml.Unmarshal([]byte(a), &x) != nil || yaml.Unmarshal([]byte(b), &y) != nil {
+		return false // the server's check reports what's wrong
+	}
+	return reflect.DeepEqual(x, y)
 }
 
 // edit writes content to a private temporary file, runs the editor on it while k8ui steps aside, and
