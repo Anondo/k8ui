@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -158,5 +161,24 @@ func TestRefreshBelowOneSecondIsRefused(t *testing.T) {
 	rootCMD.SetArgs(nil)
 	if err == nil || !strings.Contains(err.Error(), `invalid argument "1ns" for "--refresh" flag`) {
 		t.Errorf("Execute with --refresh 1ns: error = %v", err)
+	}
+}
+
+func TestRunErrorSaysATerminalIsNeeded(t *testing.T) {
+
+	// tcell fails to open the terminal when there's none, e.g. from cron, CI or ssh -T.
+	noTTY := &fs.PathError{Op: "open", Path: "/dev/tty", Err: errors.New("device not configured")}
+	got := runError(fmt.Errorf("init: %w", noTTY)).Error()
+	if !strings.HasPrefix(got, "k8ui needs an interactive terminal: run it in a terminal window") || !strings.Contains(got, "open /dev/tty: device not configured") {
+		t.Errorf("no terminal: %q, want what's needed, then the cause", got)
+	}
+
+	// Other failures keep their own words.
+	if got := runError(errors.New("screen too small")).Error(); got != "failed to run app: screen too small" {
+		t.Errorf("other error: %q", got)
+	}
+	other := &fs.PathError{Op: "open", Path: "/etc/terminfo", Err: errors.New("denied")}
+	if got := runError(other).Error(); !strings.HasPrefix(got, "failed to run app: ") {
+		t.Errorf("another path: %q", got)
 	}
 }

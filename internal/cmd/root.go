@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"sync"
 	"time"
@@ -217,10 +219,19 @@ func runApp(opts service.Options, notice string) (string, error) {
 	}
 
 	if err := app.Run(); err != nil {
-		return "", fmt.Errorf("failed to run app: %v", err)
+		return "", runError(err)
 	}
 
 	return switchTo, nil
+}
+
+// runError explains why the UI couldn't start; with no terminal to draw on, it says what k8ui needs.
+func runError(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) && pathErr.Path == "/dev/tty" {
+		return fmt.Errorf("k8ui needs an interactive terminal: run it in a terminal window, not from a script, cron job or CI step without one (%v)", err)
+	}
+	return fmt.Errorf("failed to run app: %v", err)
 }
 
 // shorten cuts s to at most max runes so title notices stay readable.
