@@ -395,3 +395,21 @@ func TestDrainReportsPodsThatArrivedAfterThePlan(t *testing.T) {
 		t.Errorf("Drain() error = %v, want it to say the node couldn't be checked again", err)
 	}
 }
+
+func TestPlanDrainSaysWhetherTheNodeIsAlreadyCordoned(t *testing.T) {
+
+	cordoned := `{"items":[{"metadata":{"name":"node-1"},"spec":{"unschedulable":true},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}`
+	for name, tc := range map[string]struct {
+		nodes string
+		want  bool
+	}{
+		"cordoned":     {cordoned, true},
+		"not cordoned": {nodesWith([3]string{"node-2", "true", "True"}), false}, // another node's cordon isn't this one's
+		"single node":  {nodesWith(), false},
+	} {
+		plan, err := NewActions(nodeLists(t, `{"items":[]}`, tc.nodes, nil, nil)).PlanDrain(context.Background(), "node-1")
+		if err != nil || plan.Cordoned != tc.want {
+			t.Errorf("%s: Cordoned = %v, err %v; want %v", name, plan != nil && plan.Cordoned, err, tc.want)
+		}
+	}
+}

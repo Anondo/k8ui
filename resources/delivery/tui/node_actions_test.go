@@ -438,3 +438,23 @@ func TestDrainOutcomeCountsPodsThatArrivedAfterThePlan(t *testing.T) {
 		t.Errorf("head = %q, want 4 pods stayed", got)
 	}
 }
+
+func TestDrainDetailsSayTheNodeIsAlreadyCordoned(t *testing.T) {
+
+	text := func(plan *domain.DrainPlan) string {
+		return colourTag.ReplaceAllString(strings.Join(drainDetails(plan), "\n"), "")
+	}
+	for name, tc := range map[string]struct {
+		pods       []domain.DrainPod
+		want, gone string
+	}{
+		"pods to evict":  {[]domain.DrainPod{{Namespace: "web", Name: "api-0"}}, "It's already cordoned; evicts 1 pod (PDBs are respected):", "Cordons it"},
+		"only unmanaged": {[]domain.DrainPod{{Namespace: "web", Name: "debug", Unmanaged: true}}, "It's already cordoned; no pod with a controller to evict.", "Cordons it"},
+		"nothing":        {[]domain.DrainPod{{Namespace: "kube-system", Name: "proxy", Skip: "DaemonSet"}}, "No pods to evict, and it's already cordoned.", "only cordoned"},
+	} {
+		got := text(&domain.DrainPlan{Pods: tc.pods, Cordoned: true})
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.gone) {
+			t.Errorf("%s: %q, want %q and no %q", name, got, tc.want, tc.gone)
+		}
+	}
+}

@@ -44,6 +44,7 @@ type ActionsUsecase interface {
 type DrainPlan struct {
 	Pods     []DrainPod
 	OnlyNode bool // no other ready, schedulable node can take the evicted pods
+	Cordoned bool // the node is already cordoned, so the drain only evicts
 }
 
 // DrainPod is one pod on a node being drained.

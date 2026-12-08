@@ -109,11 +109,19 @@ func drainDetails(plan *domain.DrainPlan) []string {
 	if plan.OnlyNode && len(evict)+len(unmanaged) > 0 {
 		lines = append(lines, "[red]This is the only schedulable node: evicted pods will have nowhere to go.[-]")
 	}
+	cordons := "Cordons it"
+	if plan.Cordoned {
+		cordons = "It's already cordoned"
+	}
 	switch {
+	case len(evict) == 0 && len(unmanaged) == 0 && plan.Cordoned:
+		lines = append(lines, "No pods to evict, and it's already cordoned.")
 	case len(evict) == 0 && len(unmanaged) == 0:
 		lines = append(lines, "No pods to evict: it's only cordoned.")
 	case len(evict) == 0:
-		lines = append(lines, "Cordons it; no pod with a controller to evict.")
+		lines = append(lines, cordons+"; no pod with a controller to evict.")
+	case plan.Cordoned:
+		lines = append(lines, fmt.Sprintf("It's already cordoned; evicts %s (PDBs are respected):", pods(len(evict))))
 	default:
 		lines = append(lines, fmt.Sprintf("Cordons it, then evicts %s (PDBs are respected):", pods(len(evict))))
 		lines = append(lines, podLines(evict, "")...)

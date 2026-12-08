@@ -222,11 +222,11 @@ func (a *Actions) PlanDrain(ctx context.Context, node string) (*domain.DrainPlan
 	}
 	plan := &domain.DrainPlan{Pods: pods}
 
-	others, err := a.schedulableNodes(ctx, node)
+	others, cordoned, err := a.schedulableNodes(ctx, node)
 	if err != nil {
 		return nil, err
 	}
-	plan.OnlyNode = others == 0
+	plan.OnlyNode, plan.Cordoned = others == 0, cordoned
 
 	return plan, nil
 }
@@ -282,11 +282,11 @@ func (a *Actions) nodePods(ctx context.Context, node string) ([]domain.DrainPod,
 }
 
 // schedulableNodes counts the other nodes that are Ready, not cordoned and untainted (tolerations aside), so could take the pods.
-func (a *Actions) schedulableNodes(ctx context.Context, node string) (int, error) {
+func (a *Actions) schedulableNodes(ctx context.Context, node string) (int, bool, error) {
 
 	raw, err := a.k8sSvc.List(ctx, "", "v1", "nodes", "", "")
 	if err != nil {
-		return 0, actionError("list", domain.KindNode, "", "", err)
+		return 0, false, actionError("list", domain.KindNode, "", "", err)
 	}
 
 	var nodes struct {
@@ -309,13 +309,17 @@ func (a *Actions) schedulableNodes(ctx context.Context, node string) (int, error
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(raw, &nodes); err != nil {
-		return 0, fmt.Errorf("failed to decode nodes: %v", err)
+		return 0, false, fmt.Errorf("failed to decode nodes: %v", err)
 	}
 
-	count := 0
+	count, cordoned := 0, false
 nodes:
 	for _, n := range nodes.Items {
-		if n.Metadata.Name == node || n.Spec.Unschedulable {
+		if n.Metadata.Name == node {
+			cordoned = n.Spec.Unschedulable
+			continue
+		}
+		if n.Spec.Unschedulable {
 			continue
 		}
 		for _, t := range n.Spec.Taints {
@@ -330,7 +334,7 @@ nodes:
 		}
 	}
 
-	return count, nil
+	return count, cordoned, nil
 }
 
 // drainPoll is how often a drain checks whether evicted pods are gone (a var so tests can shorten it).

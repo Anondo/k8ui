@@ -569,7 +569,27 @@ func TestTypedNameDialogKeepsFieldAndButtonsOnScreen(t *testing.T) {
 			h.screen.SetSize(80, 24)
 			h.waitFor(want...)
 
-			h.typing(name)
+			// Typed in chunks that each wait for the field, so a dialog that closes early says when and where focus went.
+			for typed := 0; typed < len(name); {
+				chunk := name[typed:min(typed+20, len(name))]
+				h.typing(chunk)
+				typed += len(chunk)
+				h.eventually(fmt.Sprintf("%d characters in the Name field", typed), func() bool {
+					var got int
+					var where string
+					h.ui(func() {
+						in, ok := h.app.GetFocus().(*tview.InputField)
+						if ok {
+							got = len(in.GetText())
+						}
+						where = fmt.Sprintf("%T", h.app.GetFocus())
+					})
+					if where != "*tview.InputField" {
+						h.t.Fatalf("after %d characters focus is on %s, not the Name field; screen:\n%s", typed, where, h.text())
+					}
+					return got == typed
+				})
+			}
 			h.key(tcell.KeyEnter)
 			h.eventually("the delete to run", func() bool {
 				var done bool
