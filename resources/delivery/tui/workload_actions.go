@@ -141,7 +141,7 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	form.AddButton("Scale", func() { submit() })
 
 	form.SetFocus(0) // the count
-	showDialog(n, "Scale "+target, info, nil, confirmWidth, wrappedHeight(lines, confirmWidth-4), form, 1, false)
+	showDialog(n, "Scale "+target, info, nil, confirmWidth, form, 1, false)
 }
 
 // scaleLine shows the change being made, e.g. "Replicas   3 → 5", or why the typed count can't be used.

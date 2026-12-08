@@ -34,10 +34,10 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 
 	lines := dialogLines(d, c.namespace, c.details)
 	width := confirmWidth
-	var prompt []string
+	var prompt func(int) []string
 	if heavy {
 		lines = append(lines, "", "[red]This can't be undone.[-]")
-		width, prompt = typedPrompt(n, c.title, c.typed)
+		width, prompt = typedWidth(c.title, c.typed), typedPrompt(c.typed)
 	} else {
 		lines = append(lines, "", "[gray]y confirms · Esc or n cancels[-]")
 	}
@@ -119,7 +119,7 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 
 	info := newDialogText(lines)
 	form.SetFocus(0) // Cancel, or the name field
-	showDialog(n, c.title+"?", info, prompt, width, wrappedHeight(lines, width-4), form, fields, heavy)
+	showDialog(n, c.title+"?", info, prompt, width, form, fields, heavy)
 	if c.onCancel != nil {
 		n.OnModalEsc(c.onCancel)
 	}
@@ -178,66 +178,150 @@ func newDialogForm() *tview.Form {
 	return form
 }
 
-// typedPrompt returns the dialog width and the always-shown lines asking for name: "Type <name> to confirm:" if that fits on one line, else the name alone on its own line, so it's never cut or split.
-func typedPrompt(n *nav.Navigator, title, name string) (int, []string) {
-
-	bold := "[::b]" + tview.Escape(name) + "[::-]"
-	line := len([]rune("Type " + name + " to confirm:"))
-	width := fitWidth(n, max(line, len([]rune(title))+1)) // +1: the "?"
-
-	if line <= width-4 {
-		return width, []string{"Type " + bold + " to confirm:"}
-	}
-	return width, []string{"Type this name to confirm:", bold}
+// typedWidth is the width a typed-name dialog would like: "Type <name> to confirm:" and the title on one line each.
+func typedWidth(title, name string) int {
+	return max(confirmWidth, max(len([]rune("Type "+name+" to confirm:")), len([]rune(title))+1)+4) // +1: the "?"; 4: border and padding
 }
 
-// fitWidth is a dialog width that fits want columns of text: at least confirmWidth, at most the screen's width.
-func fitWidth(n *nav.Navigator, want int) int {
-	width := max(confirmWidth, want+4) // 4: border and padding
-	if room := n.DialogWidth() - 2; room > confirmWidth && width > room {
+// typedPrompt returns the always-shown lines asking for name at a dialog width: "Type <name> to confirm:" if that fits on one line, else the name alone below, so it's never cut.
+func typedPrompt(name string) func(width int) []string {
+	bold := "[::b]" + tview.Escape(name) + "[::-]"
+	return func(width int) []string {
+		if len([]rune("Type "+name+" to confirm:")) <= width-4 {
+			return []string{"Type " + bold + " to confirm:"}
+		}
+		return []string{"Type this name to confirm:", bold}
+	}
+}
+
+// fitWidth caps a dialog that would like want columns to a screen area screen columns wide; it's never narrower than confirmWidth.
+func fitWidth(screen, want int) int {
+	width := max(confirmWidth, want)
+	if room := screen - 2; room > confirmWidth && width > room {
 		width = room
 	}
 	return width
 }
 
-// showDialog frames info (infoHeight rows, scrolling if the screen is short) above prompt (always shown; nil for none) and form, width columns wide, centred and focused; red marks a change that can't be undone.
-func showDialog(n *nav.Navigator, title string, info *tview.TextView, prompt []string, width, infoHeight int, form *tview.Form, fields int, red bool) {
+// showDialog frames info (scrolling if short) above prompt (always shown; nil for none) and form, centred, focused and as wide as want allows; red marks a change that can't be undone.
+func showDialog(n *nav.Navigator, title string, info *tview.TextView, prompt func(width int) []string, want int, form *tview.Form, fields int, red bool) {
 
-	formHeight := 2 + 2*fields // padding + each field and its gap + buttons
-	promptGap := []string{""}  // a blank row above the prompt
-	promptHeight := 0
+	f := &dialogFrame{
+		Flex:   tview.NewFlex(),
+		col:    tview.NewFlex().SetDirection(tview.FlexRow),
+		box:    tview.NewFlex().SetDirection(tview.FlexRow),
+		info:   info,
+		prompt: prompt,
+		form:   form,
+		fields: fields,
+		want:   want,
+		title:  title,
+		scroll: newDialogScroll(info, form),
+	}
+
+	f.box.AddItem(info, 0, 0, false)
 	if prompt != nil {
-		promptHeight = len(promptGap) + wrappedHeight(prompt, width-4)
+		f.promptView = newDialogText(nil).SetWordWrap(false) // a long name wraps anywhere, taking fewer rows than at its dashes
+		f.box.AddItem(f.promptView, 0, 0, false)
 	}
-	scroll := newDialogScroll(info, form)
-	total := infoHeight
-	infoHeight = scroll.fit(n, total, formHeight+promptHeight)
-	if infoHeight < total && fields > 0 {
-		// Too short for all the text: drop the blank rows above the prompt and between the fields so more of it shows.
-		form.SetItemPadding(0)
-		form.SetBorderPadding(0, 0, 1, 1)
-		formHeight = fields + 2 // tview keeps a blank row above the buttons
-		if prompt != nil {
-			promptGap, promptHeight = nil, promptHeight-1
-		}
-		infoHeight = scroll.fit(n, total, formHeight+promptHeight)
-	}
-
-	box := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(info, infoHeight, 0, false)
-	if prompt != nil {
-		box.AddItem(newDialogText(append(promptGap, prompt...)), promptHeight, 0, false)
-	}
-	box.AddItem(form, formHeight, 0, true)
-	box.
-		SetBorder(true).
-		SetTitle(" " + tview.Escape(title) + scroll.hint() + " ")
-
+	f.box.AddItem(form, 0, 0, true)
+	f.box.SetBorder(true)
 	if red {
-		box.SetBorderColor(tcell.ColorRed).SetTitleColor(tcell.ColorRed)
+		f.box.SetBorderColor(tcell.ColorRed).SetTitleColor(tcell.ColorRed)
 	}
 
-	n.ShowModal(nav.Centered(box, width, infoHeight+promptHeight+formHeight+2), form)
+	f.col.AddItem(nil, 0, 1, false).AddItem(f.box, 0, 0, true).AddItem(nil, 0, 1, false)
+	f.AddItem(nil, 0, 1, false).AddItem(f.col, 0, 0, true).AddItem(nil, 0, 1, false)
+
+	f.layout(n.DialogWidth(), n.DialogRoom(), n.DialogWidth() > 0) // sizes before the first draw, as the screen was last drawn
+	n.ShowModal(f, form)
+}
+
+// dialogFrame centres a dialog and lays it out again at each draw for the room it gets, so its prompt, fields and buttons stay on screen.
+type dialogFrame struct {
+	*tview.Flex                          // centres col
+	col, box    *tview.Flex              // col centres box, the bordered dialog
+	info        *tview.TextView          // scrolls when short of room
+	prompt      func(width int) []string // nil for none
+	promptView  *tview.TextView
+	form        *tview.Form
+	fields      int
+	want        int // the width it would like, border included
+	title       string
+	scroll      *dialogScroll
+}
+
+// Draw lays the dialog out for the current area, then draws it.
+func (f *dialogFrame) Draw(screen tcell.Screen) {
+	_, _, w, h := f.GetRect()
+	f.layout(w, h, true)
+	f.Flex.Draw(screen)
+}
+
+// layout sizes the dialog for an area w by h: the prompt and form always get their rows (compacted when short), the text gets what's left, at least one row.
+func (f *dialogFrame) layout(w, h int, known bool) {
+
+	width := f.want
+	if known {
+		width = fitWidth(w, f.want)
+	}
+	text := width - 4 // border and padding
+
+	var prompt []string
+	if f.prompt != nil {
+		prompt = f.prompt(text + 4)
+	}
+
+	total := wrappedHeight(strings.Split(f.info.GetText(false), "\n"), text)
+	formHeight, gap := 2+2*f.fields, 1 // padding, each field and its gap, buttons; a blank row above the prompt
+	room := func() int { return h - 2 - formHeight - promptRows(prompt, text, gap) }
+	if known && total > room() && f.fields > 0 {
+		formHeight, gap = f.fields+2, 0 // compact: tview keeps a blank row above the buttons
+		f.form.SetItemPadding(0)
+		f.form.SetBorderPadding(0, 0, 1, 1)
+	} else {
+		f.form.SetItemPadding(1)
+		f.form.SetBorderPadding(1, 0, 1, 1)
+	}
+
+	shown := total
+	if known {
+		shown = max(1, min(total, room()))
+	}
+	f.scroll.total, f.scroll.shown = total, shown
+	if row, _ := f.info.GetScrollOffset(); row > total-shown {
+		f.info.ScrollTo(max(0, total-shown), 0)
+	}
+
+	promptHeight := 0
+	if f.promptView != nil {
+		lines := prompt
+		if gap > 0 {
+			lines = append([]string{""}, prompt...)
+		}
+		f.promptView.SetText(joinLines(lines))
+		promptHeight = promptRows(prompt, text, gap)
+		f.box.ResizeItem(f.promptView, promptHeight, 0)
+	}
+	f.box.ResizeItem(f.info, shown, 0)
+	f.box.ResizeItem(f.form, formHeight, 0)
+	title, hint := " "+tview.Escape(f.title), f.scroll.hint()+" "
+	f.box.SetTitle(cutTagged(title, width-2-tview.TaggedStringWidth(hint)) + hint) // a long title gives way to the scroll hint
+
+	f.col.ResizeItem(f.box, shown+promptHeight+formHeight+2, 0)
+	f.ResizeItem(f.col, width, 0)
+}
+
+// promptRows counts the rows prompt takes at width with gap blank rows above it; lines wrap anywhere, as the prompt view wraps them.
+func promptRows(prompt []string, width, gap int) int {
+	if prompt == nil {
+		return 0
+	}
+	rows := gap
+	for _, line := range prompt {
+		rows += max(1, (tview.TaggedStringWidth(line)+width-1)/width)
+	}
+	return rows
 }
 
 // dialogScroll scrolls a dialog's text with ↑/↓ and PgUp/PgDn when the text is cut to fit the screen.
@@ -279,7 +363,7 @@ func newDialogScroll(info *tview.TextView, form *tview.Form) *dialogScroll {
 	return s
 }
 
-// fit caps total rows of text to what the screen leaves around formHeight rows, and returns the rows to show.
+// fit caps total rows of text to what the screen leaves around formHeight rows, and returns the rows to show (the drain progress dialog).
 func (s *dialogScroll) fit(n *nav.Navigator, total, formHeight int) int {
 
 	s.total, s.shown = total, total

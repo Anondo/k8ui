@@ -497,14 +497,9 @@ func TestTypedNameDialogShowsALongNameWhole(t *testing.T) {
 
 func TestFitWidth(t *testing.T) {
 
-	h := newHarness(t, Deps{})
-	h.push(baseScreen)
-
-	cases := []struct{ want, got int }{{10, confirmWidth}, {63, 67}, {300, 156}} // 160-column screen: 158 for dialogs, less a margin
+	cases := []struct{ want, got int }{{14, confirmWidth}, {67, 67}, {304, 156}} // 158-column dialog area, less a margin
 	for _, c := range cases {
-		var w int
-		h.ui(func() { w = fitWidth(h.nav, c.want) })
-		if w != c.got {
+		if w := fitWidth(158, c.want); w != c.got {
 			t.Errorf("fitWidth(%d) = %d, want %d", c.want, w, c.got)
 		}
 	}
@@ -531,5 +526,56 @@ func TestWrongTypedNameKeepsFocusInTheField(t *testing.T) {
 	h.waitFor("✓ deleted pod/web-0")
 	if got := act.deletes(); len(got) != 1 {
 		t.Errorf("deleted %v, want one delete", got)
+	}
+}
+
+// nameRows splits name into the rows a dialog of text width w shows it on.
+func nameRows(name string, w int) []string {
+	var rows []string
+	for r := []rune(name); len(r) > 0; r = r[min(w, len(r)):] {
+		rows = append(rows, string(r[:min(w, len(r))]))
+	}
+	return rows
+}
+
+func TestTypedNameDialogKeepsFieldAndButtonsOnScreen(t *testing.T) {
+
+	for _, n := range []int{102, 253} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+
+			name := "qa-longname-" + strings.Repeat("x", n-12)
+			deps, res, _, _, _ := testDeps()
+			deps.Context, deps.Actions, deps.Nodes = "kind-k8ui-qa", &fakeActions{}, &fakeNodes{usage: testUsage()}
+			res.set("nodes", nodesTable(), nil)
+			res.set("namespaces", namespacesTable(), nil)
+			h := newHarness(t, deps)
+			h.push(MainScreen) // the real header, so the dialog gets the rows it gets in the app
+			h.screen.SetSize(80, 24)
+			h.settle()
+
+			ran := false
+			h.ui(func() {
+				showConfirm(h.nav, h.deps, confirmation{title: "Delete configmap/" + name, namespace: "qa-edge", verb: "Delete",
+					details: []string{"Pods that use it may fail to start or restart."}, typed: name, run: func() { ran = true }})
+			})
+
+			// The instruction, the whole name, the field and both buttons at once; the text scrolls instead.
+			want := append([]string{"Type this name to confirm:", "Name:", "Cancel", "Delete ", "PgUp/PgDn to scroll"}, nameRows(name, 72)...)
+			h.waitFor(want...)
+
+			// Opened wide, then made small: laid out again, all of it still on screen; and back.
+			h.screen.SetSize(160, 50)
+			h.waitFor("qa-longname-xxxx", "Name:", "Cancel", "Context    kind-k8ui-qa", "This can't be undone.")
+			h.screen.SetSize(80, 24)
+			h.waitFor(want...)
+
+			h.typing(name)
+			h.key(tcell.KeyEnter)
+			h.eventually("the delete to run", func() bool {
+				var done bool
+				h.ui(func() { done = ran })
+				return done
+			})
+		})
 	}
 }
