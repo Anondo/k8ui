@@ -86,10 +86,13 @@ func TestGlobalHelp(t *testing.T) {
 		t.Errorf("help with polling off missing the manual note:\n%s", h)
 	}
 
-	for _, key := range []string{"Tab", "Esc", "F ", "K ", "? ", "q ", "Double-click", "Keys box"} {
+	for _, key := range []string{"Tab", "↑/↓ j/k", "Home/End g/G", "PgUp/PgDn", "r / Ctrl+R", "Esc", "F ", "K ", "? ", "q / Q", "Double-click", "Keys box"} {
 		if !strings.Contains(globalHelp(), "  "+key) {
 			t.Errorf("global help is missing key %q", key)
 		}
+	}
+	if !strings.Contains(globalHelp(), "(also Ctrl+B / Ctrl+F)") {
+		t.Error("global help is missing Ctrl+B / Ctrl+F")
 	}
 }
 

@@ -265,13 +265,17 @@ func globalHelp() string {
 	return "" +
 		"[yellow]Global[-]\n" +
 		"  Tab / ⇧Tab     Next / previous panel\n" +
-		"  r              Reload everything now (lists update live: a green ●)\n" +
+		"  ↑/↓ j/k        Move in a list, or scroll a text panel\n" +
+		"  Home/End g/G   First / last row or line\n" +
+		"  PgUp/PgDn      Page up / down (also Ctrl+B / Ctrl+F)\n" +
+		"                 In dialogs only the arrows, Home/End and PgUp/PgDn\n" +
+		"  r / Ctrl+R     Reload everything now (lists update live: a green ●)\n" +
 		"                 Node usage is polled " + polled + "\n" +
 		"  Esc            Back, or close a dialog\n" +
 		"  F              Port-forwards\n" +
 		"  K              Switch kubeconfig context (stops port-forwards)\n" +
 		"  ?              This help\n" +
-		"  q              Quit (stops port-forwards)\n" +
+		"  q / Q          Quit (stops port-forwards)\n" +
 		"  Click          Select a row or focus a panel\n" +
 		"  Double-click   Same as Enter on that row\n" +
 		"  Keys box       Click a key or its name to use it (not Quit)\n"

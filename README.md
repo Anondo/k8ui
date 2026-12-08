@@ -144,12 +144,15 @@ Every screen shows its main keys in the Keys box. Press **?** to see them all.
 | Key | Action |
 |---|---|
 | `Tab` / `Shift+Tab` | Next / previous panel |
+| `↑`/`↓`, `j`/`k` | Move in a list, or scroll a text panel |
+| `Home`/`End`, `g`/`G` | First / last row or line |
+| `PgUp`/`PgDn`, `Ctrl+B`/`Ctrl+F` | Page up / down (dialogs: arrows, `Home`/`End` and `PgUp`/`PgDn` only) |
 | `Esc` | Back, or close a dialog |
-| `r` | Reload everything now |
+| `r` / `Ctrl+R` | Reload everything now |
 | `F` | Port-forwards |
 | `K` | Switch kubeconfig context (stops port-forwards) |
 | `?` | All keys for this screen |
-| `q` | Quit (stops port-forwards) |
+| `q` / `Q` | Quit (stops port-forwards) |
 
 ## Contributing
 
