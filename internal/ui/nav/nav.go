@@ -64,6 +64,10 @@ type Navigator struct {
 	modal      tview.Primitive // open dialog, if any; it gets all keys except Esc
 	modalFocus tview.Primitive // focus to restore when the dialog closes
 	modalEsc   func()          // runs on Esc instead of closing the dialog, if set
+
+	dock       tview.Primitive // optional panel under the screens, e.g. the kubectl commands (see SetDock)
+	dockHeight int
+	dockShown  bool
 }
 
 // HelpWidth is how many columns of help text fit in the ? popup without wrapping.
@@ -412,6 +416,30 @@ func (c *centered) Draw(screen tcell.Screen) {
 	c.ResizeItem(c.column, min(c.w, width), 0)
 	c.column.ResizeItem(c.p, min(c.h, height), 0)
 	c.Flex.Draw(screen)
+}
+
+// SetDock sets an optional panel shown under the screens, height rows tall, hidden until ShowDock (UI goroutine only).
+func (n *Navigator) SetDock(p tview.Primitive, height int) {
+	n.ShowDock(false)
+	n.dock, n.dockHeight = p, height
+}
+
+// ShowDock shows or hides the dock panel, if one is set (UI goroutine only).
+func (n *Navigator) ShowDock(show bool) {
+	if n.dock == nil || show == n.dockShown {
+		return
+	}
+	n.dockShown = show
+	if show {
+		n.frame.AddItem(n.dock, n.dockHeight, 0, false)
+	} else {
+		n.frame.RemoveItem(n.dock)
+	}
+}
+
+// DockShown reports whether the dock panel is showing.
+func (n *Navigator) DockShown() bool {
+	return n.dockShown
 }
 
 // OnNamespaceChange sets f to receive the innermost viewed namespace ("" if none) on every screen change.

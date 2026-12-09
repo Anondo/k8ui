@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/cmdlog"
 	"github.com/Anondo/k8ui/internal/service"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
@@ -28,6 +29,10 @@ var (
 //
 // Every opts.Resync it lists again anyway, so time-based columns (AGE, "5m ago") don't go stale.
 func (r *Resources) Watch(ctx context.Context, kind domain.Kind, query domain.Query, opts domain.WatchOptions, update func(domain.ListUpdate)) {
+
+	ctx, end := cmdlog.Group(ctx, r.k8sSvc, cmdlog.Kubectl("get", cmdlog.Resource(kind.Group, kind.Resource),
+		cmdlog.Scope(kind.Resource, query.Namespace), cmdlog.Selectors(query.LabelSelector, query.FieldSelector), "--watch"), true)
+	defer func() { end(ctx.Err()) }()
 
 	w := &listWatch{svc: r.k8sSvc, kind: kind, query: query, opts: opts, update: update}
 	defer w.stop()

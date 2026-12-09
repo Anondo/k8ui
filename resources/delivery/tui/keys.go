@@ -59,7 +59,7 @@ func mainKeys(actions bool) string {
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
-		"  F / K     Forwards / Context\n" +
+		"  F / K / H Forwards / Context / Cmds\n" +
 		"  r / q     Refresh / Quit\n" +
 		"  [yellow]?         All keys[-]\n"
 }

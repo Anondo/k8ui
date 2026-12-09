@@ -1,12 +1,14 @@
 package usecase
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"sync"
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/cmdlog"
 	"github.com/Anondo/k8ui/internal/service"
 )
 
@@ -125,10 +127,17 @@ func (m *Forwards) forwarding(port int) *forwardEntry {
 func (m *Forwards) run(ctx context.Context, id int, req domain.ForwardRequest) {
 
 	pod, podPort := req.Name, req.RemotePort
+	var err error
 
 	if req.Service {
+		var end func(error)
+		ctx, end = cmdlog.Group(ctx, m.k8sSvc, cmdlog.Kubectl("port-forward", "svc/"+req.Name, fmt.Sprintf("%d:%d", req.LocalPort, req.RemotePort), "-n", req.Namespace), true)
+		defer func() { end(cmp.Or(ctx.Err(), err)) }()
+
 		rctx, cancel := context.WithTimeout(ctx, resolveTimeout)
-		p, port, err := m.k8sSvc.ResolveServicePort(rctx, req.Namespace, req.Name, int32(req.RemotePort))
+		var p string
+		var port int
+		p, port, err = m.k8sSvc.ResolveServicePort(rctx, req.Namespace, req.Name, int32(req.RemotePort))
 		cancel()
 		if err != nil {
 			m.update(id, func(f *domain.Forward) { f.Status, f.Err = domain.ForwardFailed, err.Error() })
@@ -138,7 +147,7 @@ func (m *Forwards) run(ctx context.Context, id int, req domain.ForwardRequest) {
 		m.update(id, func(f *domain.Forward) { f.Pod, f.PodPort = pod, podPort })
 	}
 
-	err := m.k8sSvc.PortForward(ctx, req.Namespace, pod, req.LocalPort, podPort, func() {
+	err = m.k8sSvc.PortForward(ctx, req.Namespace, pod, req.LocalPort, podPort, func() {
 		m.update(id, func(f *domain.Forward) { f.Status, f.Started, f.Err = domain.ForwardActive, time.Now(), "" })
 	})
 

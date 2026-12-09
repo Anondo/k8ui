@@ -515,3 +515,40 @@ func TestCenteredShrinksToFit(t *testing.T) {
 		}
 	}
 }
+
+func TestDock(t *testing.T) {
+
+	n, _ := newTestNav(t)
+
+	// Without a dock, showing it does nothing.
+	n.ShowDock(true)
+	if n.DockShown() || n.frame.GetItemCount() != 2 {
+		t.Fatal("ShowDock without a dock should do nothing")
+	}
+
+	dock := tview.NewBox()
+	n.SetDock(dock, 8)
+	if n.DockShown() {
+		t.Fatal("a new dock should start hidden")
+	}
+
+	n.ShowDock(true)
+	n.ShowDock(true) // already shown: not added twice
+	if !n.DockShown() || n.frame.GetItemCount() != 3 || n.frame.GetItem(2) != dock {
+		t.Fatalf("the dock should be the frame's last row, once; got %d rows", n.frame.GetItemCount())
+	}
+
+	n.ShowDock(false)
+	if n.DockShown() || n.frame.GetItemCount() != 2 {
+		t.Fatal("hiding should remove the dock")
+	}
+
+	// Replacing a shown dock hides the old one first.
+	n.ShowDock(true)
+	other := tview.NewBox()
+	n.SetDock(other, 4)
+	n.ShowDock(true)
+	if n.frame.GetItemCount() != 3 || n.frame.GetItem(2) != other {
+		t.Fatal("SetDock should replace the dock")
+	}
+}

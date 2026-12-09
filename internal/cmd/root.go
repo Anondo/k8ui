@@ -11,7 +11,9 @@ import (
 	ctui "github.com/Anondo/k8ui/cluster/delivery/tui"
 	cusecase "github.com/Anondo/k8ui/cluster/usecase"
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/cmdlog"
 	"github.com/Anondo/k8ui/internal/service"
+	"github.com/Anondo/k8ui/internal/ui/cmdpanel"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	rtui "github.com/Anondo/k8ui/resources/delivery/tui"
 	rusecase "github.com/Anondo/k8ui/resources/usecase"
@@ -56,6 +58,12 @@ var refreshInterval time.Duration
 // readOnly hides every action that changes the cluster (edit, delete, restart, scale, node actions).
 var readOnly bool
 
+// showCommands shows the kubectl commands panel; H toggles it, and the choice survives a context switch.
+var showCommands bool
+
+// commandHistory is how many kubectl commands the panel keeps.
+const commandHistory = 500
+
 // quietKlog silences klog once.
 var quietKlog sync.Once
 
@@ -78,6 +86,7 @@ func init() {
 	})
 
 	f.BoolVar(&readOnly, "read-only", false, "only look: no editing, deleting, restarting, scaling or node actions")
+	f.BoolVar(&showCommands, "show-commands", false, "start with the panel of kubectl commands k8ui runs open (H shows or hides it)")
 }
 
 func k8ui(cmd *cobra.Command, args []string) error {
@@ -91,8 +100,11 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	switching := false
 	notice := ""
 
+	// One history across context switches, each run marked with its context.
+	rec := cmdlog.New(commandHistory)
+
 	for {
-		next, err := runApp(opts, notice)
+		next, err := runApp(opts, notice, rec)
 
 		switch {
 		case err != nil && switching:
@@ -114,12 +126,13 @@ func k8ui(cmd *cobra.Command, args []string) error {
 }
 
 // runApp runs the UI for one kubeconfig context until quit (returns "") or a context switch (returns its name).
-func runApp(opts service.Options, notice string) (string, error) {
+func runApp(opts service.Options, notice string, rec *cmdlog.Recorder) (string, error) {
 
-	k8sService, err := service.NewK8s(opts)
+	svc, err := service.NewK8s(opts)
 	if err != nil {
 		return "", err
 	}
+	k8sService := service.Recorded(svc, rec)
 
 	clusterUsecase := cusecase.NewCluster(k8sService)
 	resourceUsecase := rusecase.NewResources(k8sService)
@@ -144,9 +157,18 @@ func runApp(opts service.Options, notice string) (string, error) {
 		return "", err
 	}
 
+	// Commands are short (no --context), so say which context they ran against.
+	rec.Note("context " + clusterInfo.CurrentContext)
+
 	app := newApp()
 	navigator := nav.New(app, clusterInfoBox, refreshInterval)
 	defer navigator.Close()
+
+	// The kubectl commands panel docks under the screens.
+	panel := cmdpanel.New(rec)
+	navigator.SetDock(panel.Primitive(), cmdpanel.Height)
+	navigator.ShowDock(showCommands)
+	go panel.Watch(navigator.Context(), navigator.Queue)
 
 	// Cluster Info shows the namespace being viewed (kubeconfig's when none).
 	navigator.OnNamespaceChange(clusterDelivery.SetNamespace)
@@ -195,6 +217,12 @@ func runApp(opts service.Options, notice string) (string, error) {
 		if navigator.TopName() != rtui.ForwardsScreenName {
 			navigator.Push(rtui.ForwardsScreen(navigator, deps))
 		}
+	})
+
+	// H shows or hides the kubectl commands panel.
+	navigator.BindKey('H', func() {
+		showCommands = !navigator.DockShown()
+		navigator.ShowDock(showCommands)
 	})
 
 	// K switches kubeconfig context (c is copy on the values and YAML screens): the UI is rebuilt for the chosen one.
@@ -274,6 +302,7 @@ func globalHelp() string {
 		"  Esc            Back, or close a dialog\n" +
 		"  F              Port-forwards\n" +
 		"  K              Switch kubeconfig context (stops port-forwards)\n" +
+		"  H              Show / hide the kubectl commands k8ui runs\n" +
 		"  ?              This help\n" +
 		"  q / Q          Quit (stops port-forwards)\n" +
 		"  Click          Select a row or focus a panel\n" +

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/cmdlog"
 	"github.com/Anondo/k8ui/internal/service"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -52,7 +53,10 @@ func (a *Actions) PodController(ctx context.Context, namespace, pod string) (str
 }
 
 // Delete deletes one object, explaining the common failures in plain words, then checks whether it's gone or still terminating.
-func (a *Actions) Delete(ctx context.Context, kind domain.Kind, namespace, name string) (bool, error) {
+func (a *Actions) Delete(ctx context.Context, kind domain.Kind, namespace, name string) (gone bool, err error) {
+
+	ctx, end := cmdlog.Group(ctx, a.k8sSvc, cmdlog.Kubectl("delete", cmdlog.Resource(kind.Group, kind.Resource), name, cmdlog.Namespace(namespace)), false)
+	defer func() { end(err) }()
 
 	if err := a.k8sSvc.Delete(ctx, kind.Group, kind.Version, kind.Resource, namespace, name); err != nil {
 		return false, actionError("delete", kind, namespace, name, err)
@@ -84,7 +88,10 @@ var now = time.Now
 
 // RolloutRestart stamps the pod template like kubectl rollout restart, so the controller replaces the pods
 // following its update strategy. A paused Deployment wouldn't roll, so that's an error, as in kubectl.
-func (a *Actions) RolloutRestart(ctx context.Context, kind domain.Kind, namespace, name string) error {
+func (a *Actions) RolloutRestart(ctx context.Context, kind domain.Kind, namespace, name string) (err error) {
+
+	ctx, end := cmdlog.Group(ctx, a.k8sSvc, cmdlog.Kubectl("rollout", "restart", cmdlog.Resource(kind.Group, kind.Resource), name, cmdlog.Namespace(namespace)), false)
+	defer func() { end(err) }()
 
 	raw, err := a.k8sSvc.Get(ctx, kind.Group, kind.Version, kind.Resource, namespace, name)
 	if err != nil {
@@ -181,14 +188,17 @@ func (a *Actions) hpaFor(ctx context.Context, kind domain.Kind, namespace, name 
 }
 
 // Scale sets the replica count through the scale subresource, like kubectl scale.
-func (a *Actions) Scale(ctx context.Context, kind domain.Kind, namespace, name string, replicas int32) error {
+func (a *Actions) Scale(ctx context.Context, kind domain.Kind, namespace, name string, replicas int32) (err error) {
 
 	if replicas < 0 {
 		return fmt.Errorf("replicas can't be negative")
 	}
 
+	ctx, end := cmdlog.Group(ctx, a.k8sSvc, cmdlog.Kubectl("scale", cmdlog.Resource(kind.Group, kind.Resource), name, cmdlog.Namespace(namespace), fmt.Sprintf("--replicas=%d", replicas)), false)
+	defer func() { end(err) }()
+
 	patch := []byte(fmt.Sprintf(`{"spec":{"replicas":%d}}`, replicas))
-	err := a.k8sSvc.Patch(ctx, kind.Group, kind.Version, kind.Resource, namespace, name, "scale", patch)
+	err = a.k8sSvc.Patch(ctx, kind.Group, kind.Version, kind.Resource, namespace, name, "scale", patch)
 	return actionError("scale", kind, namespace, name, err)
 }
 
@@ -217,7 +227,7 @@ func (a *Actions) NodeCordoned(ctx context.Context, node string) (bool, error) {
 }
 
 // Cordon sets spec.unschedulable, like kubectl cordon and uncordon (which removes the field).
-func (a *Actions) Cordon(ctx context.Context, node string, on bool) error {
+func (a *Actions) Cordon(ctx context.Context, node string, on bool) (err error) {
 
 	patch := `{"spec":{"unschedulable":null}}`
 	verb := "uncordon"
@@ -225,8 +235,11 @@ func (a *Actions) Cordon(ctx context.Context, node string, on bool) error {
 		patch, verb = `{"spec":{"unschedulable":true}}`, "cordon"
 	}
 
+	ctx, end := cmdlog.Group(ctx, a.k8sSvc, cmdlog.Kubectl(verb, node), false)
+	defer func() { end(err) }()
+
 	k := domain.KindNode
-	err := a.k8sSvc.Patch(ctx, k.Group, k.Version, k.Resource, "", node, "", []byte(patch))
+	err = a.k8sSvc.Patch(ctx, k.Group, k.Version, k.Resource, "", node, "", []byte(patch))
 	return actionError(verb, k, "", node, err)
 }
 
@@ -360,16 +373,18 @@ nodes:
 var drainPoll = time.Second
 
 // Drain cordons the node, evicts its unskipped pods (PDB-blocked ones are reported) and waits until they're gone.
-func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod, progress func(domain.DrainProgress)) (domain.DrainResult, error) {
+func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod, progress func(domain.DrainProgress)) (res domain.DrainResult, err error) {
 
-	var res domain.DrainResult
+	ctx, end := cmdlog.Group(ctx, a.k8sSvc, drainCommand(node, pods), false)
+	defer func() { end(err) }()
+
 	report := func(p domain.DrainProgress) {
 		if progress != nil {
 			progress(p)
 		}
 	}
 
-	if err := a.Cordon(ctx, node, true); err != nil {
+	if err = a.Cordon(ctx, node, true); err != nil {
 		return res, err
 	}
 
@@ -425,6 +440,30 @@ func (a *Actions) Drain(ctx context.Context, node string, pods []domain.DrainPod
 		}
 		return res, err
 	}
+}
+
+// drainCommand is the kubectl drain these pods amount to: flags only for the kinds of pods the node has.
+func drainCommand(node string, pods []domain.DrainPod) string {
+
+	var daemonSets, emptyDir, unmanaged bool
+	for _, p := range pods {
+		daemonSets = daemonSets || p.Skip == "DaemonSet"
+		emptyDir = emptyDir || (p.Skip == "" && p.EmptyDir)
+		unmanaged = unmanaged || (p.Skip == "" && p.Unmanaged)
+	}
+
+	flags := []string{}
+	if daemonSets {
+		flags = append(flags, "--ignore-daemonsets")
+	}
+	if emptyDir {
+		flags = append(flags, "--delete-emptydir-data")
+	}
+	if unmanaged {
+		flags = append(flags, "--force")
+	}
+
+	return cmdlog.Kubectl("drain", node, flags)
 }
 
 // latePods returns the pods on node that weren't in the drain's plan, DaemonSet and static pods aside: they arrived after it, so weren't evicted.
@@ -502,7 +541,9 @@ func podRefs(pods []domain.DrainPod) []string {
 // EditYAML fetches the object and renders it as on the YAML screen, but with Secret values unmasked.
 func (a *Actions) EditYAML(ctx context.Context, kind domain.Kind, namespace, name string) (string, error) {
 
+	ctx, end := cmdlog.Group(ctx, a.k8sSvc, getYAML(kind, namespace, name), false)
 	raw, err := a.k8sSvc.Get(ctx, kind.Group, kind.Version, kind.Resource, namespace, name)
+	end(err)
 	if err != nil {
 		return "", actionError("read", kind, namespace, name, err)
 	}

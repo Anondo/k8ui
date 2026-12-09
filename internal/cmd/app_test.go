@@ -304,7 +304,7 @@ func TestRunForwardsKeyAndHelp(t *testing.T) {
 	a.waitFor("Nodes (Enter to open)")
 
 	a.rune('?')
-	a.waitFor("Switch kubeconfig context (stops port-forwards)", "only on r (--refresh 0)")
+	a.waitFor("Switch kubeconfig context (stops port-forwards)", "Show / hide the kubectl commands k8ui runs", "only on r (--refresh 0)")
 	a.key(tcell.KeyEsc)
 
 	a.rune('q')
@@ -355,4 +355,102 @@ func TestRunReadOnlySaysSoInTheTitle(t *testing.T) {
 	b.waitFor("Context   : prod", " K8UI · read-only")
 	b.rune('q')
 	wantExit(t, done, "")
+}
+
+func TestRunCommandsPanel(t *testing.T) {
+
+	saved := showCommands
+	t.Cleanup(func() { showCommands = saved })
+	showCommands = false
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+
+	// Hidden by default; H shows what ran so far, the main screen's watches still running.
+	a := next(t, apps)
+	a.waitFor("Nodes (Enter to open)")
+	if strings.Contains(a.text(), " kubectl · ") {
+		t.Fatalf("the commands panel shows without --show-commands:\n%s", a.text())
+	}
+	a.rune('H')
+	a.waitFor(" kubectl · ", "# context dev", "✓ kubectl version", "● kubectl get nodes --watch", "running", "H to hide")
+	if os.Getenv("K8UI_DUMP") != "" {
+		t.Log("\n" + a.text())
+	}
+
+	// The choice survives a context switch, whose watches stop.
+	a.rune('K')
+	a.waitFor("Switch context", "prod")
+	a.key(tcell.KeyDown)
+	a.key(tcell.KeyEnter)
+	b := next(t, apps)
+	b.waitFor("# context prod", "■ kubectl get nodes --watch", "stopped after")
+
+	b.rune('H')
+	time.Sleep(100 * time.Millisecond)
+	if strings.Contains(b.text(), " kubectl · ") {
+		t.Fatalf("H didn't hide the commands panel:\n%s", b.text())
+	}
+
+	b.rune('q')
+	wantExit(t, done, "")
+}
+
+func TestRunShowCommandsStartsWithThePanelOpen(t *testing.T) {
+
+	saved := showCommands
+	t.Cleanup(func() { showCommands = saved })
+	showCommands = true
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+
+	a := next(t, apps)
+	a.waitFor(" kubectl · ", "kubectl get namespaces --watch")
+
+	a.rune('q')
+	wantExit(t, done, "")
+}
+
+func TestRunClickingHInTheKeysBoxTogglesTheCommandsPanel(t *testing.T) {
+
+	saved := showCommands
+	t.Cleanup(func() { showCommands = saved })
+	showCommands = false
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+
+	a := next(t, apps)
+	a.waitFor("F / K / H Forwards / Context / Cmds")
+
+	// Click the H, then its name: each toggles the panel (apart, so they aren't a double-click).
+	a.clickText("F / K / H", 8)
+	a.waitFor(" kubectl · ")
+	time.Sleep(tview.DoubleClickInterval + 100*time.Millisecond)
+	a.clickText("Forwards / Context / Cmds", 21)
+	deadline := time.Now().Add(waitTimeout)
+	for strings.Contains(a.text(), " kubectl · ") {
+		if time.Now().After(deadline) {
+			t.Fatal("clicking Cmds in the Keys box didn't hide the panel")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	a.rune('q')
+	wantExit(t, done, "")
+}
+
+// clickText clicks offset columns into the first place text shows on screen.
+func (a *simApp) clickText(text string, offset int) {
+	a.t.Helper()
+	for y, line := range strings.Split(a.text(), "\n") {
+		if i := strings.Index(line, text); i >= 0 {
+			x := len([]rune(line[:i])) + offset
+			a.screen.InjectMouse(x, y, tcell.ButtonPrimary, tcell.ModNone)
+			a.screen.InjectMouse(x, y, tcell.ButtonNone, tcell.ModNone)
+			return
+		}
+	}
+	a.t.Fatalf("%q isn't on screen", text)
 }

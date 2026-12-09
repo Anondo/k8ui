@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/cmdlog"
 	"github.com/Anondo/k8ui/internal/service"
 	"sigs.k8s.io/yaml"
 )
@@ -65,12 +66,19 @@ const lastAppliedAnnotation = "kubectl.kubernetes.io/last-applied-configuration"
 // YAML returns the object as `kubectl get -o yaml` shows it (without managedFields); redactSecretData masks Secret values.
 func (r *Resources) YAML(ctx context.Context, kind domain.Kind, namespace, name string, redactSecretData bool) (string, error) {
 
+	ctx, end := cmdlog.Group(ctx, r.k8sSvc, getYAML(kind, namespace, name), false)
 	raw, err := r.k8sSvc.Get(ctx, kind.Group, kind.Version, kind.Resource, namespace, name)
+	end(err)
 	if err != nil {
 		return "", err
 	}
 
 	return objectYAML(raw, kind, name, redactSecretData)
+}
+
+// getYAML is the kubectl command reading one object as YAML.
+func getYAML(kind domain.Kind, namespace, name string) string {
+	return cmdlog.Kubectl("get", cmdlog.Resource(kind.Group, kind.Resource), name, cmdlog.Namespace(namespace), "-o", "yaml")
 }
 
 // objectYAML converts an object from the API (JSON) to YAML, without managedFields; redactSecretData masks

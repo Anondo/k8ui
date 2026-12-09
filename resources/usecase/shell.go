@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/cmdlog"
 	"github.com/Anondo/k8ui/internal/service"
 	utilexec "k8s.io/client-go/util/exec"
 )
@@ -49,8 +50,15 @@ func (s *Shell) Exec(ctx context.Context, namespace, pod, container, term string
 		}
 	}()
 
+	var c []string
+	if container != "" {
+		c = []string{"-c", container}
+	}
+	ctx, end := cmdlog.Group(ctx, s.k8sSvc, cmdlog.Kubectl("exec", "-it", pod, "-n", namespace, c, "--", "sh", "-c", "bash || sh"), true)
+
 	err := s.k8sSvc.Exec(ctx, namespace, pod, container, []string{"/bin/sh", "-c", script}, stdin, stdout, svcSizes)
 	close(done)
+	end(err)
 
 	var exitErr utilexec.ExitError
 	if errors.As(err, &exitErr) {

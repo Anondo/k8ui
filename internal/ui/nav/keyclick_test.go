@@ -37,6 +37,8 @@ func TestKeySpans(t *testing.T) {
 		// "/" alone is the key, not a separator.
 		{"  /         Filter", "/@2-3 /@12-18"},
 		{"  o / O     Sort / Reverse", "o@2-3 o@12-16 O@6-7 O@19-26"},
+		// Three keys filling the key column.
+		{"  F / K / H Forwards / Context / Cmds", "F@2-3 F@12-20 K@6-7 K@23-30 H@10-11 H@33-37"},
 		// More keys than names: only the keys.
 		{"  ↑/↓ PgUp  Scroll", "↑/↓@2-5 PgUp@6-10"},
 		// Not key lines: notes, blank lines, help text.
