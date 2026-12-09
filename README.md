@@ -20,22 +20,68 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 
 ## Features
 
-- **Overview first:** nodes and namespaces side by side, with a live `kubectl describe` of whatever is selected.
-- **Namespace view:** every common resource type with live counts. Statuses are coloured, so crash loops and unready pods stand out.
-- **Node view:** CPU, memory, disk and pod usage bars, plus the pods running on that node.
-- **Filter:** press `/` on any list and type to narrow it, matching any column and ignoring case, so `crash` finds crash-looping pods. Enter keeps the filter and Esc clears it.
-- **Sort:** press `o` to sort by the next column and `O` to reverse, or click a column header. Values sort by what they mean: AGE newest first, READY not-ready first, RESTARTS most first, and names naturally (`pod-2` before `pod-10`).
-- **Workloads to pods:** press Enter on a Deployment, StatefulSet, DaemonSet, ReplicaSet or Job to see its pods.
-- **Logs:** follow, pause, previous container instance, timestamps, wrapping and a container picker.
-- **Shell:** open a shell in any container (bash, falling back to sh).
-- **Port-forwarding:** forward pods and services. Forwards keep running in the background while you navigate.
-- **Secrets and ConfigMaps:** view decoded values. Secrets stay masked until you reveal them, and you can copy a value without revealing it.
-- **Safe actions:** press `a` on a pod or other resource for what you can do to it: Rollout restart (`R`), Scale (`S`) or Delete (`d`). Every change asks first and shows the context and namespace it will hit. Restarts, scaling, and deleting a pod that a controller will replace need only a `y` or the new count; anything that can't be undone, such as other deletes or scaling to 0, needs the name typed. Scaling warns when an autoscaler manages the workload. On a node, press `a` to Cordon or Uncordon it (`C`) or Drain it (`D`): the drain dialog lists the pods it will evict and warns about pods that won't come back, `emptyDir` data that will be lost, and the only schedulable node. Pods with no controller stay on the node unless you tick Force, like `kubectl drain --force`. Evictions respect PodDisruptionBudgets. A dialog shows the progress and only reports the node drained once the evicted pods are gone. A drain gives up after 5 minutes, and Esc stops it; either way the node stays cordoned. Start with `--read-only` to turn actions off; the title then says `read-only`.
-- **YAML:** view any object as `kubectl get -o yaml` shows it, with Secret values masked.
-- **Edit YAML:** press `e` on the YAML screen, or in the `a` menu, to edit an object in `$KUBE_EDITOR`, `$EDITOR` or `vi`, like `kubectl edit`. Save and quit, and k8ui checks the edit on the server (a dry run), shows the diff, and saves it when you press `y`. A rejected edit reopens with the reason on top and your changes kept. If the object changed meanwhile, nothing is overwritten: the editor reopens on the latest version, listing your changes to redo.
-- **Context switching:** switch between kubeconfig contexts without restarting.
-- **Live updates:** lists follow the cluster as it changes, using Kubernetes watches like `kubectl get -w`, so a crashing pod or a finished rollout shows up at once. The title shows a green `●` while live, `⟳ reconnecting…` while a connection recovers, or `polling every 5s` where the cluster doesn't allow watching. Only the screen you're looking at is watched, and `r` reloads everything.
-- **Mouse support:** click to select a row, and double-click to open it as Enter would. Click anything in the Keys box, such as Logs, Shell or YAML, to run it on the selected row.
+| Feature | What you get | Keys |
+|---|---|---|
+| **Overview first** | Nodes and namespaces side by side, with a live `kubectl describe` of the selected one | `↑`/`↓`, `Enter` |
+| **Namespace view** | Every common resource type with live counts; coloured statuses make crash loops and unready pods stand out | `Enter` on a namespace |
+| **Node view** | CPU, memory, disk and pod usage bars, plus the pods running on the node | `Enter` on a node |
+| **Live updates** | Lists follow the cluster as it changes, like `kubectl get -w` | `r` reloads everything |
+| **Filter** | Narrow any list by any column, ignoring case: `crash` finds crash-looping pods | `/` |
+| **Sort** | By meaning: AGE newest first, READY not-ready first, RESTARTS most first, names naturally (`pod-2` before `pod-10`) | `o` / `O`, or click a header |
+| **Workloads to pods** | A Deployment, StatefulSet, DaemonSet, ReplicaSet or Job lists its pods | `Enter` |
+| **Logs** | Follow, pause, previous instance, timestamps, wrapping and a container picker | `l` |
+| **Shell** | A shell in any container (bash, falling back to sh) | `s` |
+| **Port-forwarding** | Forward pods and services; forwards keep running while you navigate | `f`, `F` to list them |
+| **Secrets & ConfigMaps** | Decoded values; Secrets stay masked until revealed, and copying works while masked | `x` |
+| **YAML** | Any object as `kubectl get -o yaml` shows it, with Secret values masked | `y` |
+| **Edit YAML** | Edit in your editor like `kubectl edit`, checked on the server and diffed before saving | `e` |
+| **Safe actions** | Rollout restart, scale, delete, cordon and drain, each confirmed first | `a`, or `R` `S` `d` `C` `D` |
+| **kubectl commands** | A panel listing the kubectl command for everything k8ui runs | `H` |
+| **Context switching** | Switch kubeconfig contexts without restarting | `K` |
+| **Mouse** | Click to select, double-click to open, click anything in the Keys box to run it | |
+
+<details>
+<summary><b>Live updates</b>: what the title tells you</summary>
+
+Lists use Kubernetes watches, so a crashing pod or a finished rollout shows up at once. The title shows a green `●` while live, `⟳ reconnecting…` while a connection recovers, or `polling every 5s` where the cluster doesn't allow watching. Only the screen you're looking at is watched, and `r` reloads everything.
+</details>
+
+<details>
+<summary><b>Safe actions</b>: what asks for what</summary>
+
+- Press `a` on a pod or other resource for what you can do to it: Rollout restart (`R`), Scale (`S`) or Delete (`d`). On a node: Cordon or Uncordon (`C`) and Drain (`D`).
+- Every change asks first and shows the context and namespace it will hit.
+- Restarts, scaling, and deleting a pod that a controller will replace need only a `y` or the new count. Anything that can't be undone, such as other deletes or scaling to 0, needs the name typed.
+- Scaling warns when an autoscaler manages the workload.
+- The drain dialog lists the pods it will evict and warns about pods that won't come back, `emptyDir` data that will be lost, and the only schedulable node. Pods with no controller stay on the node unless you tick Force, like `kubectl drain --force`. Evictions respect PodDisruptionBudgets.
+- A drain shows its progress and only reports the node drained once the evicted pods are gone. It gives up after 5 minutes, and Esc stops it; either way the node stays cordoned.
+- Start with `--read-only` to turn actions off; the title then says `read-only`.
+</details>
+
+<details>
+<summary><b>Edit YAML</b>: how your changes are protected</summary>
+
+Press `e` on the YAML screen, or in the `a` menu, to edit an object in `$KUBE_EDITOR`, `$EDITOR` or `vi`. Save and quit, and k8ui checks the edit on the server (a dry run), shows the diff, and saves it when you press `y`. A rejected edit reopens with the reason on top and your changes kept. If the object changed meanwhile, nothing is overwritten: the editor reopens on the latest version, listing your changes to redo.
+</details>
+
+<details>
+<summary><b>kubectl commands</b>: see what k8ui runs</summary>
+
+Press `H` (or click it in the Keys box), or start with `--show-commands`, to dock a panel under the screens that lists the kubectl command equivalent to every call k8ui makes, newest at the bottom, like a SQL client's query log:
+
+```
+14:02:11   # context dev
+14:02:11 ✓ kubectl version                                          38ms
+14:02:12 ● kubectl get pods -n shop --watch                      running
+14:03:05 ■ kubectl logs api-0 -n shop -c api -f --tail=500   stopped after 1m02s
+14:04:07 ✗ kubectl delete pods redis-0 -n shop   not allowed: you can't delete pods in shop
+```
+
+- `✓` done, with how long it took; `✗` failed, with why; `●` running (watches, `logs -f`, port-forwards, shells); `■` stopped.
+- Actions show the command you'd type, such as `kubectl scale deployments api -n shop --replicas=3` or `kubectl drain node-1 --ignore-daemonsets`, not the API calls behind them. A command repeated soon after is counted (`×3`) rather than listed again.
+- Commands leave out `--context`; a `# context dev` line marks which context the commands after it ran against.
+- Secret values never appear. The mouse wheel scrolls back through the last 500 commands.
+</details>
 
 ## How to install
 
@@ -128,6 +174,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `-n`, `--namespace` | the context's namespace | Namespace to use |
 | `--refresh` | `5s` | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch; at least `1s` (`0`: only on `r`) |
 | `--read-only` | off | Only look: no editing, deleting, restarting, scaling or node actions |
+| `--show-commands` | off | Start with the panel of kubectl commands k8ui runs open (`H` shows or hides it) |
 | `-v`, `--version` | | Print the version and exit |
 
 ### Finding your way around
@@ -151,6 +198,7 @@ Every screen shows its main keys in the Keys box. Press **?** to see them all.
 | `r` / `Ctrl+R` | Reload everything now |
 | `F` | Port-forwards |
 | `K` | Switch kubeconfig context (stops port-forwards) |
+| `H` | Show / hide the kubectl commands k8ui runs |
 | `?` | All keys for this screen |
 | `q` / `Q` | Quit (stops port-forwards) |
 
