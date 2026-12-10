@@ -18,6 +18,14 @@ if ! kind get clusters 2>/dev/null | grep -qx "$cluster"; then
   kind create cluster --name "$cluster" --kubeconfig "$KUBECONFIG" --wait 120s
 fi
 
+# metrics-server for the pods' CPU and MEM columns; kind's kubelets have self-signed certificates.
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
+if ! kubectl -n kube-system get deploy metrics-server -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q kubelet-insecure-tls; then
+  kubectl -n kube-system patch deploy metrics-server --type=json \
+    -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+fi
+kubectl -n kube-system rollout status deploy/metrics-server --timeout=180s
+
 kubectl apply -f demo/manifests.yaml
 
 for d in web api worker; do
@@ -32,6 +40,14 @@ for _ in $(seq 60); do
     break
   fi
   sleep 2
+done
+
+echo "waiting for pod metrics..."
+for _ in $(seq 60); do
+  if kubectl -n shop top pods 2>/dev/null | grep -q worker; then
+    break
+  fi
+  sleep 3
 done
 
 go build -o k8ui .

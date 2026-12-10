@@ -13,46 +13,52 @@ Set Margin 24
 Set MarginFill "#2b2f3a"
 Set TypingSpeed 60ms
 
-# Start k8ui off-camera against the demo cluster's own kubeconfig.
+# Start k8ui off-camera against the demo cluster's own kubeconfig, with a fresh HOME so no saved theme is used or changed.
 Hide
-Type "clear && TMPDIR=/tmp KUBE_EDITOR='vim -u demo/demo.vimrc -i NONE' ./k8ui --kubeconfig demo/kubeconfig --refresh 2s"
+Type "clear && HOME=$(mktemp -d) TMPDIR=/tmp KUBE_EDITOR='vim -u demo/demo.vimrc -i NONE' ./k8ui --kubeconfig demo/kubeconfig --refresh 2s"
 Enter
 Sleep 3s
 Show
 
 # Overview: nodes and namespaces, with the description following the selection.
-Sleep 2.5s
+Sleep 2s
 
-# Filter the namespaces to "shop" with /, keep the filter with Enter, and open it.
+# H shows the kubectl behind everything k8ui does; it stays open for the rest of the demo.
+Type "H"
+Sleep 2s
+
+# Filter the namespaces to "shop" with /, keep the filter with Enter, and open it: pods with live CPU and MEM.
 Tab
-Sleep 500ms
-Type "/"
 Sleep 400ms
+Type "/"
+Sleep 300ms
 Type "shop"
-Sleep 1s
-Enter
 Sleep 800ms
 Enter
-Sleep 2.5s
-
-# Into the pods; o cycles the sort column: NAME, READY, STATUS, then RESTARTS (most first),
-# which brings the crash-looping pod to the top.
+Sleep 600ms
 Enter
-Sleep 1s
-Type "o"
-Sleep 700ms
-Type "o"
-Sleep 700ms
-Type "o"
-Sleep 700ms
-Type "o"
+Sleep 3s
+
+# The crash-looping pod: E lists its events, newest first, warnings in red.
+Enter
+Sleep 500ms
+Type "/"
+Type "payment"
+Sleep 800ms
+Enter
+Sleep 800ms
+Type "E"
+Sleep 2s
+Down
 Sleep 2.5s
+Escape
+Sleep 800ms
 
 # Deployments, filtered to the worker -> its pods -> its live logs.
 Shift+Tab
 Sleep 300ms
 Down
-Sleep 1.5s
+Sleep 1.2s
 Enter
 Sleep 300ms
 Type "/"
@@ -61,9 +67,9 @@ Sleep 800ms
 Enter
 Sleep 800ms
 Enter
-Sleep 2s
+Sleep 1.5s
 Type "l"
-Sleep 5s
+Sleep 3.5s
 Escape
 Sleep 500ms
 Escape
@@ -72,15 +78,15 @@ Sleep 1s
 # Actions: a lists what can be done to the worker; S scales it, and typing the count confirms it.
 # The list is live: READY climbs to 3/3 without a refresh.
 Type "a"
-Sleep 2.5s
+Sleep 2s
 Type "S"
 Sleep 1.2s
 Backspace
 Sleep 300ms
 Type "3"
-Sleep 1.5s
+Sleep 1.2s
 Enter
-Sleep 5s
+Sleep 4s
 
 # Edit YAML in your own editor, like kubectl edit: change LOG_LEVEL, save and quit, check the diff, y saves.
 Shift+Tab
@@ -90,17 +96,17 @@ Sleep 1s
 Enter
 Sleep 1s
 Type "e"
-Sleep 2.5s
+Sleep 2s
 Type ":%s/LOG_LEVEL: info/LOG_LEVEL: debug/"
-Sleep 700ms
+Sleep 600ms
 Enter
-Sleep 1.5s
+Sleep 1.2s
 Type ":wq"
-Sleep 500ms
+Sleep 400ms
 Enter
 Sleep 3s
 Type "y"
-Sleep 2.5s
+Sleep 2s
 
 # Secrets: values stay masked until revealed.
 Shift+Tab
@@ -111,14 +117,20 @@ Sleep 500ms
 Type "x"
 Sleep 2s
 Enter
-Sleep 2.5s
+Sleep 2s
 Escape
 Sleep 1s
 
-# Every screen lists its keys with ?.
-Type "?"
-Sleep 3s
-Escape
-Sleep 1s
-Escape
-Sleep 1.5s
+# T picks a colour theme with a live preview: batman, captain-america, catppuccin, then dracula is applied.
+Type "T"
+Sleep 1.2s
+Down
+Sleep 1.3s
+Down
+Sleep 1.3s
+Down
+Sleep 1.3s
+Down@300ms 2
+Sleep 1.2s
+Enter
+Sleep 3.5s
