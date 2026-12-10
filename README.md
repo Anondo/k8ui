@@ -43,7 +43,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 | **kubectl commands** | A panel listing the kubectl command for everything k8ui runs | `H` |
 | **Context switching** | Switch kubeconfig contexts without restarting | `K` |
 | **Themes** | 12 named colour themes with a live preview; your pick is remembered | `T` |
-| **Mouse** | Click to select, double-click to open, click anything in the Keys box to run it | |
+| **Mouse** | Click to select, double-click to open, click anything in the Keys box to run it (what you can click is underlined, and lights up under the pointer) | |
 
 <details>
 <summary><b>Live updates</b>: what the title tells you</summary>

@@ -37,6 +37,10 @@ type Navigator struct {
 	app   *tview.Application
 	frame *tview.Flex
 	root  *frame // frame, colouring the focused panel's border as it draws
+
+	keysText string    // the Keys box text, before styling
+	hover    *hoverKey // the Keys box key under the mouse, nil for none
+
 	pages *tview.Pages
 	keys  *tview.TextView
 	stack []*Screen
@@ -581,7 +585,7 @@ func (n *Navigator) refreshChrome() {
 	}
 
 	if top := n.top(); top != nil {
-		n.keys.SetText(top.Keys)
+		n.setKeys(top.Keys)
 	}
 }
 
