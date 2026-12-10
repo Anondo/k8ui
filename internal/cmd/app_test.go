@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anondo/k8ui/internal/config"
 	"github.com/Anondo/k8ui/internal/service"
 	"github.com/Anondo/k8ui/internal/ui/theme"
 	"github.com/gdamore/tcell/v2"
@@ -470,10 +471,14 @@ func (a *simApp) clickText(text string, offset int) {
 	a.t.Fatalf("%q isn't on screen", text)
 }
 
-// settingsFile is the settings file under the test's home.
+// settingsFile is the settings file under the test's home (runK8ui sets it): ~/.k8ui, or %AppData%\k8ui on Windows.
 func settingsFile(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(os.Getenv("HOME"), ".k8ui", "config.yaml")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestRunPickingAThemeRebuildsAndSavesIt(t *testing.T) {
@@ -574,7 +579,7 @@ func TestRunThemeSaveFailureStillApplies(t *testing.T) {
 	a.key(tcell.KeyEnter)
 
 	b := next(t, apps)
-	b.waitFor("⚠ theme batman, not saved: ~/.k8ui/config.yaml can't be written: read-only file system")
+	b.waitFor("⚠ theme batman, not saved: " + settingsPath() + " can't be written: read-only file system")
 
 	b.rune('q')
 	wantExit(t, done, "")
@@ -606,8 +611,8 @@ func TestRunStartsWithTheSavedOrFlaggedTheme(t *testing.T) {
 	}{
 		{"saved theme", "", "theme: nord\n", "nord", ""},
 		{"flag beats the saved one", "dracula", "theme: nord\n", "dracula", ""},
-		{"unknown saved theme", "", "theme: joker\n", "default", "⚠ no theme joker (~/.k8ui/config.yaml): using default; T picks one"},
-		{"broken settings", "", "theme: [nord\n", "default", "⚠ ~/.k8ui/config.yaml isn't valid YAML (line 1): using the default theme"},
+		{"unknown saved theme", "", "theme: joker\n", "default", "⚠ no theme joker ({path}): using default; T picks one"},
+		{"broken settings", "", "theme: [nord\n", "default", "⚠ {path} isn't valid YAML (line 1): using the default theme"},
 		{"no settings", "", "", "default", ""},
 	}
 
@@ -622,7 +627,7 @@ func TestRunStartsWithTheSavedOrFlaggedTheme(t *testing.T) {
 
 			apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)}, before...)
 			a := next(t, apps)
-			a.waitFor("Nodes (Enter to open)", tc.wantText)
+			a.waitFor("Nodes (Enter to open)", strings.ReplaceAll(tc.wantText, "{path}", settingsPath()))
 
 			if got := theme.Current().Name; got != tc.wantTheme {
 				t.Errorf("theme = %q, want %q", got, tc.wantTheme)
