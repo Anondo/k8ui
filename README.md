@@ -31,7 +31,8 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 | **Sort** | By meaning: AGE newest first, READY not-ready first, RESTARTS most first, names naturally (`pod-2` before `pod-10`) | `o` / `O`, or click a header |
 | **Pod CPU & memory** | Live use of every pod, with its share of the limit (else the request): yellow from 70%, red from 90% | `o` sorts highest first |
 | **Workloads to pods** | A Deployment, StatefulSet, DaemonSet, ReplicaSet or Job lists its pods | `Enter` |
-| **Logs** | Follow, pause, previous instance, timestamps, wrapping and a container picker | `l` |
+| **Logs** | Follow, pause, search, save to a file, previous instance, timestamps, wrapping and a container picker | `l`, then `/` and `S` |
+| **Workload logs** | All the pods of a Deployment (or other workload) in one view, each line tagged with its pod, through rollouts | `l` on a workload |
 | **Shell** | A shell in any container (bash, falling back to sh) | `s` |
 | **Port-forwarding** | Forward pods and services; forwards keep running while you navigate | `f`, `F` to list them |
 | **Secrets & ConfigMaps** | Decoded values; Secrets stay masked until revealed, and copying works while masked | `x` |
@@ -86,6 +87,27 @@ worker-0      1/1   Running  50m        96Mi        0
 - It turns yellow from 70% and red from 90%, like the node usage bars, and sorting (`o`) puts the highest first.
 - The numbers refresh with `--refresh` (every 5s by default), only for the list on screen.
 - Without metrics-server the columns show `–` and the title says why, once.
+</details>
+
+<details>
+<summary><b>Logs</b>: search, save, and a whole workload at once</summary>
+
+Press `l` on a workload to follow all its pods together, like `kubectl logs -l app=api --prefix -f`:
+
+```
+╔══════════ Logs: deployment/api · 3 pods · following · /timeout (12 of 3400) ═══╗
+║[ckjwt] GET /orders 504 upstream timeout after 30s                              ║
+║[x9k2p] GET /cart 504 upstream timeout after 30s                                ║
+║[n3wpd] — new pod —                                                             ║
+║[ckjwt] — pod deleted —                                                         ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+```
+
+- Each line starts with the end of its pod's name. The pods' last 100 lines come first, in time order, then new lines as they arrive.
+- New pods join as a rollout starts them, and deleted ones are marked. Up to 20 pods are followed, each from its default container; the title says if there are more.
+- `/` shows only the lines containing what you type, ignoring case, and keeps doing so for new lines, like `| grep -i`. `Esc` shows all lines again.
+- `S` saves the lines as shown to a file: without colours, only the matching ones while searching, with timestamps if shown. It suggests `./<pod>-<date>-<time>.log`, asks before replacing a file, and says if older lines were dropped (k8ui keeps the last 10,000).
+- `t` shows or hides timestamps without reconnecting; `p` on a pod's logs shows the previous instance, e.g. after a crash.
 </details>
 
 <details>
@@ -246,7 +268,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 
 1. The first screen lists **nodes** and **namespaces**. Use ↑/↓ to select and the description below follows. Press **Enter** to open one.
 2. In a namespace, pick a resource type on the left and press **Enter** to move to its items. For any other type, CRDs too, press **:** and type part of its name.
-3. On a pod, press **l** for logs (on a workload, **l** lists its pods to pick one), **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
+3. On a pod, press **l** for logs (on a workload, **l** follows all its pods' logs together and **Enter** lists them), **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
 4. Press **Esc** to go back.
 
 Every screen shows its main keys in the Keys box. Press **?** to see them all.

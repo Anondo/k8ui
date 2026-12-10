@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anondo/k8ui/internal/cmdlog"
 )
@@ -239,6 +240,15 @@ func TestRecordedLogStream(t *testing.T) {
 	if e := rec.Entries()[0]; e.Status != cmdlog.Stopped {
 		t.Fatalf("got %+v, want stopped", e)
 	}
+
+	// Carrying on from a time.
+	rec = cmdlog.New(10)
+	rc, _ = Recorded(&stubK8s{logs: &logStream{Reader: strings.NewReader("")}}, rec).StreamLogs(ctx, "shop", "api-0",
+		LogOptions{Container: "app", Since: time.Date(2026, 12, 11, 11, 0, 8, 0, time.FixedZone("CET", 3600))})
+	if got := rec.Entries()[0].Command; got != "kubectl logs api-0 -n shop -c app -f --since-time=2026-12-11T10:00:08Z" {
+		t.Fatalf("got %q", got)
+	}
+	_ = rc.Close()
 
 	// Failing to open: failed.
 	rec = cmdlog.New(10)

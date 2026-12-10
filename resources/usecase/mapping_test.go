@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/service"
@@ -124,14 +125,14 @@ func TestLogsStream(t *testing.T) {
 	}}
 
 	rc, err := NewLogs(svc).Stream(context.Background(), "ns", "pod", domain.LogOptions{
-		Container: "app", Previous: true, Timestamps: true, TailLines: 500,
+		Container: "app", Previous: true, Timestamps: true, TailLines: 500, Since: time.Unix(100, 0),
 	})
 	if err != nil {
 		t.Fatalf("Stream() error = %v", err)
 	}
 	defer func() { _ = rc.Close() }()
 
-	want := service.LogOptions{Container: "app", Previous: true, Timestamps: true, TailLines: 500}
+	want := service.LogOptions{Container: "app", Previous: true, Timestamps: true, TailLines: 500, Since: time.Unix(100, 0)}
 	if gotOpts != want {
 		t.Errorf("StreamLogs options = %+v, want %+v", gotOpts, want)
 	}

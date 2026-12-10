@@ -487,11 +487,11 @@ func TestNodeScreenUsageError(t *testing.T) {
 	h.waitFor(`failed to load node usage: nodes "node-1" not found`)
 }
 
-func TestLOnAWorkloadListsItsPodsAsTheHelpSays(t *testing.T) {
+func TestWorkloadEnterListsPodsAndLFollowsTheirLogs(t *testing.T) {
 
-	// The help says what l does on a workload: it lists the pods to pick one from, it doesn't stream logs.
-	if help := namespaceHelp(true); !strings.Contains(help, "l              Logs of a pod; on a workload, its pods to pick one") {
-		t.Errorf("namespace help doesn't say l on a workload lists its pods:\n%s", help)
+	// The help says what l does on a workload: the logs of all its pods together.
+	if help := namespaceHelp(true); !strings.Contains(help, "l              Logs of a pod, or of all a workload's pods together") {
+		t.Errorf("namespace help doesn't say l on a workload follows its pods' logs:\n%s", help)
 	}
 
 	deps, res, logs, _, _ := testDeps()
@@ -509,9 +509,15 @@ func TestLOnAWorkloadListsItsPodsAsTheHelpSays(t *testing.T) {
 	h.key(tcell.KeyEnter)
 	h.waitFor("Described Deployment web/api")
 
-	h.rune('l')
+	h.key(tcell.KeyEnter)
 	h.waitTop("deployment/api")
 	h.waitFor("Pods of deployment/api (2)", "web-0")
+
+	h.key(tcell.KeyEscape)
+	h.waitFor("Described Deployment web/api")
+	h.rune('l')
+	h.waitTop("logs deployment/api")
+	h.waitFor("Logs: deployment/api · 2 pods")
 }
 
 func TestNamespaceScreenFiltersResourceTypes(t *testing.T) {

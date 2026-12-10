@@ -233,3 +233,27 @@ func TestServiceForwardRecordsOneCommand(t *testing.T) {
 		t.Errorf("got %+v", e)
 	}
 }
+
+func TestFollowPodsRecordsOneLogsCommand(t *testing.T) {
+
+	svc, rec := recordedFake(&fakeK8s{
+		podContainers: func(context.Context, string, string) ([]service.ContainerData, error) { return nil, nil },
+		streamLogs: func(context.Context, string, string, service.LogOptions) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("")), nil
+		},
+	})
+	uc := NewLogs(svc)
+
+	ctx, done := uc.FollowPods(context.Background(), "shop", "app=api", 100, 20)
+
+	// The per-pod calls are covered by it.
+	_, _ = uc.Containers(ctx, "shop", "api-0")
+	rc, _ := uc.Stream(ctx, "shop", "api-0", domain.LogOptions{Container: "app", TailLines: 100})
+	_ = rc.Close()
+
+	wantCommands(t, rec, "● kubectl logs -n shop -l app=api --prefix -f --tail=100 --max-log-requests=20")
+	done(nil)
+	if e := rec.Entries()[0]; e.Status == cmdlog.Running || !e.Long {
+		t.Errorf("after done: %+v, want a finished long command", e)
+	}
+}

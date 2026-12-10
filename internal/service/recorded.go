@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Anondo/k8ui/internal/cmdlog"
 )
@@ -174,6 +175,9 @@ func (r *recorded) StreamLogs(ctx context.Context, namespace, pod string, opts L
 	}
 	if opts.TailLines > 0 {
 		args = append(args, "--tail="+strconv.FormatInt(opts.TailLines, 10))
+	}
+	if !opts.Since.IsZero() {
+		args = append(args, "--since-time="+opts.Since.UTC().Format(time.RFC3339))
 	}
 
 	end := r.begin(ctx, cmdlog.Kubectl(args), true)

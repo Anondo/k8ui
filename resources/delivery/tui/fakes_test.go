@@ -238,17 +238,22 @@ type fakeLogs struct {
 	opts       []domain.LogOptions
 	selector   string
 	selErr     error
+	podStream  func(pod string, opts domain.LogOptions) (io.ReadCloser, error) // used instead of stream when set
+	follows    []string                                                        // FollowPods calls, as "namespace -l selector"
 }
 
 func (f *fakeLogs) Containers(context.Context, string, string) ([]domain.Container, error) {
 	return f.containers, f.err
 }
 
-func (f *fakeLogs) Stream(_ context.Context, _, _ string, opts domain.LogOptions) (io.ReadCloser, error) {
+func (f *fakeLogs) Stream(_ context.Context, _, pod string, opts domain.LogOptions) (io.ReadCloser, error) {
 	f.mu.Lock()
 	f.opts = append(f.opts, opts)
-	stream := f.stream
+	stream, podStream := f.stream, f.podStream
 	f.mu.Unlock()
+	if podStream != nil {
+		return podStream(pod, opts)
+	}
 	if stream == nil {
 		return nil, errors.New("no stream")
 	}
@@ -259,6 +264,13 @@ func (f *fakeLogs) streams() []domain.LogOptions {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]domain.LogOptions(nil), f.opts...)
+}
+
+func (f *fakeLogs) FollowPods(ctx context.Context, namespace, sel string, _ int64, _ int) (context.Context, func(error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.follows = append(f.follows, namespace+" -l "+sel)
+	return ctx, func(error) {}
 }
 
 func (f *fakeLogs) PodSelector(context.Context, domain.Kind, string, string) (string, error) {

@@ -117,7 +117,7 @@ func namespaceHelp(actions bool) string {
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  Enter          Pods of a workload: Deployment, StatefulSet,\n" +
 		"                 DaemonSet, ReplicaSet, Job\n" +
-		"  l              Logs of a pod; on a workload, its pods to pick one\n" +
+		"  l              Logs of a pod, or of all a workload's pods together\n" +
 		"  s              Shell into a pod\n" +
 		"  f              Port-forward a pod or service\n" +
 		"  x              Values of a Secret (masked) or ConfigMap\n" +
@@ -174,14 +174,44 @@ func podListHelp(actions bool) string {
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
 }
 
+// logsFilterHelp describes / and S on the logs screens.
+const logsFilterHelp = "" +
+	"  /              Show only lines containing the text (any case),\n" +
+	"                 new lines too · Esc shows all again\n" +
+	"  S              Save the lines shown to a file, without colours\n"
+
 const (
 	logsKeys = "" +
 		"  f         Follow on/off\n" +
 		"  ↑ / End   Pause / resume\n" +
 		"  p         Previous instance\n" +
+		"  /         Filter\n" +
+		"  S         Save to file\n" +
 		"  w / t     Wrap / Timestamps\n" +
 		"  r / Esc   Reconnect / Back\n" +
 		"  [accent]?         All keys[-]\n"
+
+	workloadLogsKeys = "" +
+		"  f         Follow on/off\n" +
+		"  ↑ / End   Pause / resume\n" +
+		"  /         Filter\n" +
+		"  S         Save to file\n" +
+		"  w / t     Wrap / Timestamps\n" +
+		"  r / Esc   Reconnect / Back\n" +
+		"  [accent]?         All keys[-]\n"
+
+	workloadLogsHelp = "" +
+		"[accent]Logs of all the pods[-]\n" +
+		"  Each line starts with its pod, e.g. [ckjwt] for api-7cd7959ccd-ckjwt.\n" +
+		"  New pods join and deleted ones are marked; up to 20 pods.\n" +
+		"\n" +
+		"  f              Follow new lines on/off\n" +
+		"  ↑ PgUp k g     Scroll up (pauses following)\n" +
+		"  End G          Jump to the end (resumes following)\n" +
+		logsFilterHelp +
+		"  t              Timestamps on/off\n" +
+		"  w              Line wrap on/off\n" +
+		"  r              Reconnect every pod (reloads their last 100 lines)\n"
 
 	logsHelp = "" +
 		"[accent]Logs[-]\n" +
@@ -191,6 +221,7 @@ const (
 		"  p              Previous container instance (kubectl logs -p)\n" +
 		"  t              Timestamps on/off\n" +
 		"  w              Line wrap on/off\n" +
+		logsFilterHelp +
 		"  r              Reconnect (reloads the last 500 lines)\n" +
 		"\n" +
 		"[accent]Containers (left, when the pod has several)[-]\n" +

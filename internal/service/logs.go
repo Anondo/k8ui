@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,6 +28,7 @@ type LogOptions struct {
 	Previous   bool
 	Timestamps bool
 	TailLines  int64
+	Since      time.Time // only lines from then on; zero for no limit
 }
 
 // PodContainers lists a pod's init and regular containers, marking kubectl's default one.
@@ -81,6 +83,10 @@ func (ks *K8sSvc) StreamLogs(ctx context.Context, namespace, pod string, opts Lo
 	}
 	if opts.TailLines > 0 {
 		plo.TailLines = &opts.TailLines
+	}
+	if !opts.Since.IsZero() {
+		since := metav1.NewTime(opts.Since)
+		plo.SinceTime = &since
 	}
 
 	return ks.clientSet.CoreV1().Pods(namespace).GetLogs(pod, plo).Stream(ctx)

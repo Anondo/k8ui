@@ -92,7 +92,9 @@ func TestStreamLogs(t *testing.T) {
 		{"follow the tail", LogOptions{Container: "app", Timestamps: true, TailLines: 500},
 			map[string]string{"container": "app", "follow": "true", "timestamps": "true", "tailLines": "500", "previous": ""}},
 		{"previous instance doesn't follow", LogOptions{Container: "app", Previous: true},
-			map[string]string{"follow": "", "previous": "true", "tailLines": ""}},
+			map[string]string{"follow": "", "previous": "true", "tailLines": "", "sinceTime": ""}},
+		{"carry on from a time", LogOptions{Container: "app", Since: time.Date(2026, 12, 11, 10, 0, 8, 0, time.UTC)},
+			map[string]string{"follow": "true", "sinceTime": "2026-12-11T10:00:08Z", "tailLines": ""}},
 	}
 
 	for _, tt := range tests {

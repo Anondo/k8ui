@@ -44,8 +44,8 @@ func TestLogsScreenStreams(t *testing.T) {
 	h.waitFor("— stream ended (r to reconnect) —")
 
 	opts := logs.streams()[0]
-	if opts != (domain.LogOptions{Container: "app", TailLines: logTail}) {
-		t.Errorf("stream options = %+v, want the default container with the last %d lines", opts, logTail)
+	if opts != (domain.LogOptions{Container: "app", Timestamps: true, TailLines: logTail}) {
+		t.Errorf("stream options = %+v, want the default container with the last %d lines, timestamped", opts, logTail)
 	}
 
 	// r reconnects.
@@ -91,13 +91,15 @@ func TestLogsScreenKeys(t *testing.T) {
 	h.waitFor("following · previous", "crash before restart", "— end of previous instance logs —")
 	h.waitGone("current output")
 
+	before := len(logs.streams())
 	h.rune('t')
 	h.waitFor("previous · timestamps")
 
+	// Timestamps only show or hide: no new stream.
 	got := logs.streams()
 	last := got[len(got)-1]
-	if !last.Previous || !last.Timestamps || last.Container != "app" {
-		t.Errorf("last stream options = %+v, want previous with timestamps", last)
+	if len(got) != before || !last.Previous || last.Container != "app" {
+		t.Errorf("streams = %+v, want t to keep the previous-instance stream", got)
 	}
 
 	h.rune('p')

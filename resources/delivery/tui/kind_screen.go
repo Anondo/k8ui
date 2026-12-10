@@ -103,7 +103,7 @@ func kindSpecialKeys(kind domain.Kind) string {
 		return "  l / s     Logs / Shell\n" +
 			"  f         Port-forward\n"
 	case kind.IsWorkload():
-		return "  Enter / l Pods\n"
+		return "  Enter / l Pods / Logs\n"
 	case kind == domain.KindService:
 		return "  f         Port-forward\n"
 	case kind == domain.KindSecret, kind == domain.KindConfigMap:
@@ -142,7 +142,8 @@ func kindHelp(actions bool, kind domain.Kind) string {
 			"  f              Port-forward\n" +
 			podUsageHelp
 	case kind.IsWorkload():
-		special = "  Enter / l      Its pods\n"
+		special = "  Enter          Its pods\n" +
+			"  l              Logs of all its pods together\n"
 	case kind == domain.KindService:
 		special = "  f              Port-forward\n"
 	case kind == domain.KindSecret:

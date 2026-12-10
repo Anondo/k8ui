@@ -3,8 +3,10 @@ package usecase
 import (
 	"context"
 	"io"
+	"strconv"
 
 	"github.com/Anondo/k8ui/domain"
+	"github.com/Anondo/k8ui/internal/cmdlog"
 	"github.com/Anondo/k8ui/internal/service"
 )
 
@@ -43,7 +45,14 @@ func (l *Logs) Stream(ctx context.Context, namespace, pod string, opts domain.Lo
 		Previous:   opts.Previous,
 		Timestamps: opts.Timestamps,
 		TailLines:  opts.TailLines,
+		Since:      opts.Since,
 	})
+}
+
+// FollowPods records the kubectl command following the logs of the pods labelSelector matches.
+func (l *Logs) FollowPods(ctx context.Context, namespace, labelSelector string, tail int64, maxPods int) (context.Context, func(error)) {
+	return cmdlog.Group(ctx, l.k8sSvc, cmdlog.Kubectl("logs", "-n", namespace, "-l", labelSelector, "--prefix", "-f",
+		"--tail="+strconv.FormatInt(tail, 10), "--max-log-requests="+strconv.Itoa(maxPods)), true)
 }
 
 // PodSelector returns the label selector matching a workload's pods.

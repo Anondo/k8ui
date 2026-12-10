@@ -1,10 +1,8 @@
 package tui
 
 import (
-	"bufio"
 	"context"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -29,12 +27,14 @@ var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1
 // logsView holds the logs screen state; fields are only touched on the UI goroutine.
 type logsView struct {
 	n         *nav.Navigator
+	d         Deps
 	uc        domain.LogsUsecase
 	ctx       context.Context // cancelled when the screen closes
 	namespace string
 	pod       string
 
-	view       *tview.TextView
+	pane       *logPane
+	view       *tview.TextView // the pane's
 	list       *tview.Table
 	listBox    *tview.Flex // the picker, with the filter box under it while editing
 	filter     *filter.List
@@ -42,14 +42,11 @@ type logsView struct {
 	containers []domain.Container
 	container  string
 
-	follow     bool
-	previous   bool
-	timestamps bool
-	wrap       bool
+	previous bool
+	wrap     bool
 
 	gen          int                // bumped per stream; output from older streams is dropped
 	streamCancel context.CancelFunc // stops the current stream
-	lines        int                // lines written by the current stream
 }
 
 // LogsScreen streams a pod's container logs; pods with several containers get a picker on the left.
@@ -59,21 +56,17 @@ func LogsScreen(n *nav.Navigator, d Deps, namespace, pod string) *nav.Screen {
 
 	l := &logsView{
 		n:         n,
+		d:         d,
 		uc:        d.Logs,
 		ctx:       ctx,
 		namespace: namespace,
 		pod:       pod,
-		follow:    true,
 		wrap:      true,
 	}
 
-	l.view = tview.NewTextView().
-		SetDynamicColors(true).
-		SetScrollable(true).
-		SetWrap(true).
-		SetMaxLines(logMaxLines)
-	l.view.SetBorder(true)
-	l.view.SetText("[warn]loading containers...[-]")
+	l.pane = newLogPane(n.SetFocus, l.renderTitle)
+	l.view = l.pane.view
+	l.pane.message("[warn]loading containers...[-]")
 	l.view.SetInputCapture(l.handleKey)
 	l.view.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
 		if action == tview.MouseScrollUp {
@@ -91,7 +84,7 @@ func LogsScreen(n *nav.Navigator, d Deps, namespace, pod string) *nav.Screen {
 	l.list.SetInputCapture(l.filter.Keys(nil))
 
 	content := tview.NewFlex().SetDirection(tview.FlexColumn).
-		AddItem(l.view, 0, 1, true)
+		AddItem(l.pane.layout, 0, 1, true)
 
 	l.renderTitle()
 
@@ -107,7 +100,7 @@ func LogsScreen(n *nav.Navigator, d Deps, namespace, pod string) *nav.Screen {
 				l.start(true)
 			}
 		},
-		OnEsc:   func() bool { return l.list.HasFocus() && l.filter.Clear() },
+		OnEsc:   func() bool { return l.list.HasFocus() && l.filter.Clear() || l.view.HasFocus() && l.pane.clearFilter() },
 		OnClose: cancel,
 	}
 
@@ -127,12 +120,12 @@ func (l *logsView) loadContainers(content *tview.Flex, screen *nav.Screen) {
 	l.n.Queue(func() {
 
 		if err != nil {
-			l.view.SetText(errorText("failed to load containers", err))
+			l.pane.message(errorText("failed to load containers", err))
 			return
 		}
 
 		if len(cs) == 0 {
-			l.view.SetText("[muted]pod has no containers[-]")
+			l.pane.message("[muted]pod has no containers[-]")
 			return
 		}
 
@@ -160,7 +153,7 @@ func (l *logsView) loadContainers(content *tview.Flex, screen *nav.Screen) {
 			content.Clear()
 			content.
 				AddItem(l.listBox, l.pickerWidth(), 0, false).
-				AddItem(l.view, 0, 1, true)
+				AddItem(l.pane.layout, 0, 1, true)
 			screen.Focus = []tview.Primitive{l.view, l.list}
 		}
 
@@ -276,17 +269,13 @@ func (l *logsView) start(manual bool) {
 	ctx, cancel := context.WithCancel(l.ctx)
 	l.streamCancel = cancel
 
-	l.lines = 0
-	l.view.SetText("[warn]connecting...[-]")
-	if l.follow {
-		l.view.ScrollToEnd()
-	}
-	l.renderTitle()
+	l.pane.reset("[warn]connecting...[-]")
 
+	// Timestamps are always asked for: t only shows or hides them, without reconnecting.
 	opts := domain.LogOptions{
 		Container:  l.container,
 		Previous:   l.previous,
-		Timestamps: l.timestamps,
+		Timestamps: true,
 		TailLines:  logTail,
 	}
 
@@ -319,11 +308,8 @@ func (l *logsView) stream(ctx context.Context, cancel context.CancelFunc, gen in
 		}
 
 		if err != nil {
-			l.view.SetText(errorText("failed to stream logs", err))
-			return
+			l.pane.message(errorText("failed to stream logs", err))
 		}
-
-		l.view.Clear()
 	})
 
 	if err != nil {
@@ -331,97 +317,34 @@ func (l *logsView) stream(ctx context.Context, cancel context.CancelFunc, gen in
 	}
 
 	defer func() { _ = rc.Close() }()
-	l.pump(ctx, rc, gen)
-}
-
-// pump reads lines from r and draws them in batches until the stream ends or is cancelled.
-func (l *logsView) pump(ctx context.Context, r io.Reader, gen int) {
-
-	lines := make(chan string, 1024)
-
-	// Reader: ends when the stream ends or ctx cancellation aborts the read.
-	go func() {
-		defer close(lines)
-		br := bufio.NewReaderSize(r, 64*1024)
-		for {
-			s, err := br.ReadString('\n')
-			if s != "" {
-				lines <- s
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-
-	ticker := time.NewTicker(logFlushInterval)
-	defer ticker.Stop()
-
-	var batch strings.Builder
-	pending := 0
-
-	flush := func() {
-		if pending == 0 {
-			return
-		}
-		text, count := batch.String(), pending
-		batch.Reset()
-		pending = 0
+	pumpLog(ctx, rc, true, func(batch []logLine) {
 		l.n.Queue(func() {
 			if gen == l.gen {
-				l.write(text, count)
+				l.pane.add(batch)
 			}
 		})
-	}
-
-	for {
-		select {
-		case s, ok := <-lines:
-			if !ok {
-				flush()
-				l.n.Queue(func() {
-					if gen == l.gen && ctx.Err() == nil {
-						l.ended()
-					}
-				})
-				return
-			}
-			batch.WriteString(formatLogLine(s))
-			pending++
-			if pending >= logFlushLines {
-				flush()
-			}
-		case <-ticker.C:
-			flush()
+	})
+	l.n.Queue(func() {
+		if gen == l.gen && ctx.Err() == nil {
+			l.ended()
 		}
-	}
-}
-
-// write appends formatted lines, keeping the view at the bottom while following.
-func (l *logsView) write(text string, count int) {
-
-	_, _ = l.view.Write([]byte(text))
-	l.lines += count
-
-	if l.follow {
-		l.view.ScrollToEnd()
-	}
+	})
 }
 
 // ended notes that the stream closed (container stopped, or a previous log was fully read).
 func (l *logsView) ended() {
 
-	if l.lines == 0 {
-		l.view.SetText("[muted]no log output[-]")
+	if l.pane.received == 0 {
+		l.pane.message("[muted]no log output[-]")
 		return
 	}
 
-	msg := "[muted]— stream ended (r to reconnect) —[-]\n"
+	msg := "[muted]— stream ended (r to reconnect) —[-]"
 	if l.previous {
-		msg = "[muted]— end of previous instance logs —[-]\n"
+		msg = "[muted]— end of previous instance logs —[-]"
 	}
 
-	l.write(msg, 0)
+	l.pane.note("", "", msg)
 }
 
 // handleKey implements the logs view keys; scrolling up pauses follow, End/G resumes it.
@@ -447,15 +370,21 @@ func (l *logsView) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		l.setFollow(true, false)
 		return event
 	case 'f':
-		l.setFollow(!l.follow, true)
+		l.setFollow(!l.pane.follow, true)
+		return nil
+	case '/':
+		l.pane.openFilter()
+		return nil
+	case 'S':
+		openSaveLogs(l.n, l.d, l.namespace, l.pane, l.saveName())
 		return nil
 	case 'p':
 		l.previous = !l.previous
 		l.start(false)
 		return nil
 	case 't':
-		l.timestamps = !l.timestamps
-		l.start(false)
+		l.pane.setTimestamps(!l.pane.timestamps)
+		l.renderTitle()
 		return nil
 	case 'w':
 		l.wrap = !l.wrap
@@ -470,7 +399,7 @@ func (l *logsView) handleKey(event *tcell.EventKey) *tcell.EventKey {
 // setFollow updates follow mode; apply also moves the view (to the end, or freezes it in place).
 func (l *logsView) setFollow(on, apply bool) {
 
-	l.follow = on
+	l.pane.follow = on
 
 	if apply {
 		if on {
@@ -484,17 +413,25 @@ func (l *logsView) setFollow(on, apply bool) {
 	l.renderTitle()
 }
 
+// saveName is the file name the save dialog suggests, e.g. web-0-api-20261211-1003.log.
+func (l *logsView) saveName() string {
+	name := l.pod
+	if len(l.containers) > 1 && l.container != "" {
+		name += "-" + l.container
+	}
+	return logFileName(name)
+}
+
 // renderTitle shows pod/container and the active modes in the logs border.
 func (l *logsView) renderTitle() {
 
-	target := tview.Escape(l.pod)
+	head := l.pod
 	if l.container != "" {
-		target += " › " + tview.Escape(l.container)
+		head += " › " + l.container
 	}
 
-	parts := []string{target}
-
-	if l.follow {
+	var parts []string
+	if l.pane.follow {
 		parts = append(parts, "[good]following[-]")
 	} else {
 		parts = append(parts, "[warn]paused[-]")
@@ -502,20 +439,23 @@ func (l *logsView) renderTitle() {
 	if l.previous {
 		parts = append(parts, "[warn]previous[-]")
 	}
-	if l.timestamps {
+	if l.pane.timestamps {
 		parts = append(parts, "timestamps")
 	}
 	if !l.wrap {
 		parts = append(parts, "no wrap")
 	}
 
-	l.view.SetTitle(" Logs: " + strings.Join(parts, " · ") + " ")
+	l.pane.setTitle(head, parts)
 }
 
 // formatLogLine escapes a raw log line for tview while translating its ANSI colours, resetting styles at the end.
 func formatLogLine(s string) string {
+	return formatLogText(strings.TrimRight(s, "\r\n")) + "[-:-:-]\n"
+}
 
-	s = strings.TrimRight(s, "\r\n")
+// formatLogText escapes a log line's text for tview, translating its ANSI colours.
+func formatLogText(s string) string {
 
 	var b strings.Builder
 	last := 0
@@ -525,7 +465,6 @@ func formatLogLine(s string) string {
 		last = m[1]
 	}
 	b.WriteString(tview.Escape(s[last:]))
-	b.WriteString("[-:-:-]\n")
 
 	return b.String()
 }
