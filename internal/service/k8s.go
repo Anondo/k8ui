@@ -78,6 +78,7 @@ type TableRowData struct {
 	Cells     []string
 	Created   time.Time     // the object's creationTimestamp, zero if the row didn't carry it
 	Resources *PodResources // a pod's summed requests and limits; nil for other kinds
+	Event     *EventData    // what an event says; nil for other kinds
 }
 
 // PodResources are a pod's requests and limits as kubectl describe sums them: millicores and bytes, 0 when unset.
@@ -353,7 +354,7 @@ func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace
 
 // includeObject asks for whole pods in table rows, for their requests and limits; other kinds need only metadata.
 func includeObject(group, resource string) string {
-	if group == "" && resource == "pods" {
+	if group == "" && (resource == "pods" || resource == "events") {
 		return "Object"
 	}
 	return "Metadata"
@@ -395,8 +396,11 @@ func tableRow(r metav1.TableRow, cols []int) (TableRowData, string) {
 	}
 
 	row := TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells, Created: meta.CreationTimestamp.Time}
-	if meta.Kind == "Pod" {
+	switch meta.Kind {
+	case "Pod":
 		row.Resources = podResources(r.Object.Raw)
+	case "Event":
+		row.Event = eventData(r.Object.Raw)
 	}
 	return row, meta.ResourceVersion
 }

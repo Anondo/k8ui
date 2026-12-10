@@ -115,7 +115,8 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			kinds.SetCell(len(listed), 1, newCell(count, tcell.StyleDefault).SetAlign(tview.AlignRight))
 			listed = append(listed, i)
 		}
-		kinds.SetCell(len(listed), 0, newCell("[muted]: more types…[-]", tcell.StyleDefault))
+		kinds.SetCell(len(listed), 0, newCell("Events", tcell.StyleDefault))
+		kinds.SetCell(len(listed)+1, 0, newCell("[muted]: more types…[-]", tcell.StyleDefault))
 		kinds.SetTitle(kindFilter.Title(" Resources ", len(listed), len(domain.NamespacedKinds)))
 		kinds.Select(selected, 0)
 		quiet = false
@@ -134,9 +135,13 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		}
 	})
 
-	// Enter on a type goes to its items; on the last row it opens the picker of every type.
+	// Enter on a type goes to its items; Events opens the namespace's events, and the last row the picker of every type.
 	kinds.SetSelectedFunc(func(row, column int) {
-		if row >= len(listed) {
+		switch {
+		case row == len(listed):
+			n.Push(EventsScreen(n, d, eventScope{namespace: namespace}))
+			return
+		case row > len(listed):
 			OpenKindPicker(n, d)
 			return
 		}

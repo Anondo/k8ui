@@ -5,7 +5,7 @@ import (
 	"github.com/Anondo/k8ui/internal/ui/nav"
 )
 
-// bindItemKeys gives a list of kind's objects its keys: Enter (pods) and l (logs) on workloads, l s f on pods, f on services, x on Secrets and ConfigMaps, y on all; rows without a namespace use namespace.
+// bindItemKeys gives a list of kind's objects its keys: Enter (pods) and l (logs) on workloads, l s f on pods, f on services, x on Secrets and ConfigMaps, y and E on all; rows without a namespace use namespace.
 func bindItemKeys(n *nav.Navigator, d Deps, items *ResourceTable, kind func() domain.Kind, namespace string) {
 
 	ns := func(r domain.Row) string {
@@ -30,6 +30,11 @@ func bindItemKeys(n *nav.Navigator, d Deps, items *ResourceTable, kind func() do
 		case k.IsWorkload():
 			n.Push(WorkloadLogsScreen(n, d, k, ns(r), r.Name))
 		}
+	})
+
+	// E lists the events about the item (a workload's include its pods').
+	items.OnKey('E', func(r domain.Row) {
+		n.Push(EventsScreen(n, d, eventScope{namespace: ns(r), kind: kind(), name: r.Name}))
 	})
 
 	// s opens a shell in a pod.

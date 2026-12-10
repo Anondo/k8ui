@@ -120,7 +120,7 @@ func TestSortRows(t *testing.T) {
 		{"column past the row's cells: by name", tableSort{col: 9}, "pod-1,pod-2,pod-3,pod-10"},
 	} {
 		rows := append([]domain.Row(nil), all...)
-		sortRows(rows, all, tc.sort, false)
+		sortRows(rows, all, tc.sort, nil)
 		if got := names(rows); got != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.name, got, tc.want)
 		}
@@ -134,7 +134,7 @@ func TestSortRowsJudgesKindFromAllRows(t *testing.T) {
 	all := rowsOf([]string{"a", "90s"}, []string{"b", "2m"}, []string{"c", "1"})
 	shown := []domain.Row{all[0], all[1]}
 
-	sortRows(shown, all, tableSort{col: 1}, false)
+	sortRows(shown, all, tableSort{col: 1}, nil)
 	if got := names(shown); got != "b,a" {
 		t.Errorf("got %s, want b,a (compared as the full column is)", got)
 	}

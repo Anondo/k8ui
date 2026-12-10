@@ -33,6 +33,7 @@ type ResourceTable struct {
 	notice   func(string) // shows a passing notice, e.g. that o went back to server order
 	keys     map[rune]func(domain.Row)
 	raw      *domain.Table                     // the last data given, before decorate
+	prefer   *domain.Row                       // the object to select when the first rows come, set by Prefer
 	decorate func(*domain.Table) *domain.Table // adds columns, e.g. pod CPU and MEM; nil for none
 
 	filter string                // case-insensitive substring a row must contain in one of its cells
@@ -285,6 +286,11 @@ func (t *ResourceTable) OnNone(f func()) {
 	t.onNone = f
 }
 
+// Prefer selects the object namespace/name when the first rows come, saying if it isn't among them.
+func (t *ResourceTable) Prefer(namespace, name string) {
+	t.prefer = &domain.Row{Namespace: namespace, Name: name}
+}
+
 // OnKey binds a rune key to act on the selected row.
 func (t *ResourceTable) OnKey(key rune, f func(domain.Row)) {
 	if t.keys == nil {
@@ -339,7 +345,11 @@ func (t *ResourceTable) render(fallback int) {
 			t.rows = append(t.rows, r)
 		}
 	}
-	sortRows(t.rows, t.all, t.sort, t.sort.col >= 0 && t.sort.col == t.ageColumn())
+	var at func(domain.Row) time.Time
+	if col, rowTime := t.timeColumn(); t.sort.col >= 0 && t.sort.col == col {
+		at = rowTime
+	}
+	sortRows(t.rows, t.all, t.sort, at)
 
 	t.view.Clear()
 	t.layout.setTitle(t.titleText(), "")
@@ -378,6 +388,19 @@ func (t *ResourceTable) render(fallback int) {
 	}
 	setRowsSelectable(t.view, true)
 
+	if want := t.prefer; want != nil {
+		t.prefer = nil
+		for i, row := range t.rows {
+			if row.Namespace == want.Namespace && row.Name == want.Name {
+				t.view.Select(i+1, 0)
+				return
+			}
+		}
+		if t.notice != nil {
+			t.notice("[warn]⚠ " + tview.Escape(want.Name) + " isn't there any more[-]")
+		}
+	}
+
 	if !hadPrev {
 		// First load (or the filter had hidden everything): select the first row so Enter works without moving first.
 		t.view.ScrollToBeginning()
@@ -412,38 +435,47 @@ func (t *ResourceTable) SetError(prefix string, err error) {
 	t.layout.setTitle(t.titleText(), err.Error())
 }
 
-// ageColumn is the index of the AGE column, or -1 if the table has none.
-func (t *ResourceTable) ageColumn() int {
+// timeColumn is the index of the column shown as time since something, AGE (creation) or an event's
+// LAST SEEN, and the time a row's cell counts from (zero if unknown); -1 if the table has none.
+func (t *ResourceTable) timeColumn() (int, func(domain.Row) time.Time) {
 	for i, h := range t.headers {
-		if h == "AGE" {
-			return i
+		switch h {
+		case "AGE":
+			return i, func(r domain.Row) time.Time { return r.Created }
+		case "LAST SEEN":
+			return i, func(r domain.Row) time.Time {
+				if r.Event == nil {
+					return time.Time{}
+				}
+				return r.Event.Last
+			}
 		}
 	}
-	return -1
+	return -1, nil
 }
 
-// cellTexts returns row's coloured cells, with AGE worked out from its creation time as of now.
+// cellTexts returns row's coloured cells, with AGE or LAST SEEN worked out as of now.
 func (t *ResourceTable) cellTexts(row domain.Row, now time.Time) []string {
 
 	cells := row.Cells
-	if col := t.ageColumn(); col >= 0 && col < len(cells) && !row.Created.IsZero() {
+	if col, at := t.timeColumn(); col >= 0 && col < len(cells) && !at(row).IsZero() {
 		cells = append([]string(nil), cells...)
-		cells[col] = ageText(row.Created, now)
+		cells[col] = ageText(at(row), now)
 	}
 
 	return colorRow(t.headers, cells)
 }
 
-// refreshAges rewrites the shown AGE cells as of now, leaving everything else (selection, order) alone.
+// refreshAges rewrites the shown AGE or LAST SEEN cells as of now, leaving everything else (selection, order) alone.
 func (t *ResourceTable) refreshAges(now time.Time) {
 
-	col := t.ageColumn()
+	col, at := t.timeColumn()
 	if col < 0 {
 		return
 	}
 
 	for i, row := range t.rows {
-		if row.Created.IsZero() {
+		if at(row).IsZero() {
 			continue
 		}
 		if cell := t.view.GetCell(i+1, col); cell != nil {

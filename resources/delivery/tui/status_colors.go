@@ -57,6 +57,13 @@ func colorRow(headers, cells []string) []string {
 			color = restartsColor(v)
 		case metricCPU, metricMem:
 			color = usageColor(v)
+		case "TYPE": // an event's; other kinds' types (ClusterIP, Opaque…) stay plain
+			switch v {
+			case "Warning":
+				color = "bad"
+			case "Normal":
+				color = "muted"
+			}
 		}
 
 		out[i] = tview.Escape(v)

@@ -8,6 +8,7 @@ var (
 	KindSecret    = Kind{Title: "Secrets", Version: "v1", Resource: "secrets", Kind: "Secret"}
 	KindConfigMap = Kind{Title: "ConfigMaps", Version: "v1", Resource: "configmaps", Kind: "ConfigMap"}
 	KindService   = Kind{Title: "Services", Version: "v1", Resource: "services", Kind: "Service"}
+	KindEvent     = Kind{Title: "Events", Version: "v1", Resource: "events", Kind: "Event"}
 )
 
 // NamespacedKinds are the resource types shown on the namespace screen, in display order.

@@ -66,6 +66,10 @@ func OpenKindPicker(n *nav.Navigator, d Deps) {
 		if res.Namespaced {
 			ns = namespace
 		}
+		if res.Kind.Kind == "Event" && (res.Kind.Group == "" || res.Kind.Group == "events.k8s.io") {
+			n.Push(EventsScreen(n, d, eventScope{namespace: ns}))
+			return
+		}
 		n.Push(KindScreen(n, d, res, ns))
 	}
 

@@ -28,6 +28,9 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 	pods.OnKey('f', func(r domain.Row) { openForwardDialog(n, d, r.Namespace, r.Name, false) })
 	pods.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindPod, r.Namespace, r.Name)) })
 	pods.OnKey('s', func(r domain.Row) { openShell(n, d, r.Namespace, r.Name) })
+	pods.OnKey('E', func(r domain.Row) {
+		n.Push(EventsScreen(n, d, eventScope{namespace: r.Namespace, kind: domain.KindPod, name: r.Name}))
+	})
 
 	live := newLiveScreen(n, ctx, d)
 	live.ages(pods)

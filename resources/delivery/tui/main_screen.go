@@ -25,6 +25,8 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 	nss.OnEnter(func(r domain.Row) { n.Push(NamespaceScreen(n, d, r.Name)) })
 	nodes.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindNode, "", r.Name)) })
 	nss.OnKey('y', func(r domain.Row) { n.Push(YAMLScreen(n, d, domain.KindNamespace, "", r.Name)) })
+	nodes.OnKey('E', func(r domain.Row) { n.Push(EventsScreen(n, d, eventScope{kind: domain.KindNode, name: r.Name})) })
+	nss.OnKey('E', func(r domain.Row) { n.Push(EventsScreen(n, d, eventScope{namespace: r.Name})) })
 
 	// Both lists update live while the overview is shown (it's never closed, so it ends with the app).
 	live := newLiveScreen(n, n.Context(), d)

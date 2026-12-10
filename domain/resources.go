@@ -35,6 +35,22 @@ type Row struct {
 	Cells     []string
 	Created   time.Time     // creationTimestamp, so AGE can be kept current; zero if unknown
 	Resources *PodResources // a pod's requests and limits; nil for other kinds
+	Event     *Event        // what an event says; nil for other kinds
+}
+
+// Event is what an event says about an object.
+type Event struct {
+	Type, Reason, Message string // Type is Normal or Warning
+	Object                EventObject
+	Count                 int32
+	First, Last           time.Time // when it was first and last seen
+	Source                string    // who reported it, e.g. "kubelet on node-1"
+}
+
+// EventObject is the object an event is about.
+type EventObject struct {
+	Kind, APIVersion, Namespace, Name string
+	FieldPath                         string // the part of it, e.g. spec.containers{main}
 }
 
 // PodResources are a pod's summed requests and limits: millicores and bytes, 0 when unset.

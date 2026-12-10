@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/service"
@@ -113,5 +114,17 @@ func TestPodRowsCarryResources(t *testing.T) {
 	}
 	if tbl.Rows[1].Resources != nil {
 		t.Error("a row without resources got some")
+	}
+}
+
+func TestEventRowsCarryTheEvent(t *testing.T) {
+	last := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	e := &service.EventData{Type: "Warning", Reason: "BackOff", Message: "m", Count: 2, Last: last, Source: "kubelet",
+		Object: service.EventObject{Kind: "Pod", APIVersion: "v1", Namespace: "web", Name: "web-0", FieldPath: "spec"}}
+	tbl := toTable([]string{"LAST SEEN"}, []service.TableRowData{{Name: "e", Cells: []string{"5m"}, Event: e}}, domain.Query{Namespace: "web"})
+	want := domain.Event{Type: "Warning", Reason: "BackOff", Message: "m", Count: 2, Last: last, Source: "kubelet",
+		Object: domain.EventObject{Kind: "Pod", APIVersion: "v1", Namespace: "web", Name: "web-0", FieldPath: "spec"}}
+	if got := tbl.Rows[0].Event; got == nil || *got != want {
+		t.Errorf("Event = %+v, want %+v", got, want)
 	}
 }

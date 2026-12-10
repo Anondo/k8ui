@@ -189,7 +189,7 @@ func TestMetricColumnsSortByUse(t *testing.T) {
 		{Name: "c", Cells: []string{"c", "1200m"}},
 		{Name: "d", Cells: []string{"d", "280m 93%"}},
 	}
-	sortRows(rows, rows, tableSort{col: 1, desc: true}, false)
+	sortRows(rows, rows, tableSort{col: 1, desc: true}, nil)
 	var got []string
 	for _, r := range rows {
 		got = append(got, r.Name)

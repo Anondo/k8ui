@@ -189,7 +189,7 @@ func TestKindScreenDeletesACustomObject(t *testing.T) {
 	act := &fakeActions{}
 	h, _ := kindHarness(t, act)
 	h.push(func(n *navT, d Deps) *screenT { return KindScreen(n, d, widgets, "") })
-	h.waitFor("w1", "y / a     YAML / Actions")
+	h.waitFor("w1", "y / a / E YAML / Actions / Events")
 
 	h.rune('d')
 	h.waitFor("Delete widget/w1?", "Type w1 to confirm:")

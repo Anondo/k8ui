@@ -52,9 +52,9 @@ const sortHelp = "" +
 // mainKeys is the overview's Keys box; actions adds the a menu.
 func mainKeys(actions bool) string {
 
-	yaml := "  y         YAML\n"
+	yaml := "  y / E     YAML / Events\n"
 	if actions {
-		yaml = "  y / a     YAML / Actions\n"
+		yaml = "  y / a / E YAML / Actions / Events\n"
 	}
 
 	return "" +
@@ -75,7 +75,7 @@ func mainHelp(actions bool) string {
 		"[accent]Nodes & Namespaces[-]\n" +
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  Enter          Open the node or namespace\n" +
-		"  y              YAML of the selected item\n" +
+		"  y / E          YAML / events of the selected item (a namespace: all)\n" +
 		ifActions(actions, nodeActionsHelp) +
 		filterHelp +
 		sortHelp +
@@ -87,9 +87,9 @@ func mainHelp(actions bool) string {
 // namespaceKeys is the namespace screen's Keys box; actions adds the a menu.
 func namespaceKeys(actions bool) string {
 
-	yaml := "  y         YAML\n"
+	yaml := "  y / E     YAML / Events\n"
 	if actions {
-		yaml = "  y / a     YAML / Actions\n"
+		yaml = "  y / a / E YAML / Actions / Events\n"
 	}
 
 	return "" +
@@ -111,6 +111,7 @@ func namespaceHelp(actions bool) string {
 		"  ↑/↓            Pick a resource type (counts refresh live)\n" +
 		"  Enter          Go to its items\n" +
 		"  /              Filter the resource types\n" +
+		"  Events         The namespace's events, newest first\n" +
 		"  : more types…  Last row: open any other type, CRDs too (or press :)\n" +
 		"\n" +
 		"[accent]Items[-]\n" +
@@ -123,6 +124,7 @@ func namespaceHelp(actions bool) string {
 		"  x              Values of a Secret (masked) or ConfigMap\n" +
 		podUsageHelp +
 		"  y              YAML of the selected item\n" +
+		eventsHelpLine +
 		ifActions(actions, actionsHelp) +
 		filterHelp +
 		sortHelp +
@@ -136,7 +138,7 @@ func podListKeys(actions bool) string {
 	return "" +
 		"  ↑/↓       Select & describe\n" +
 		"  l / s     Logs / Shell\n" +
-		"  f / y     Port-forward / YAML\n" +
+		"  f / y / E Forward / YAML / Events\n" +
 		ifActions(actions, "  a         Actions\n") +
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
@@ -165,6 +167,7 @@ func podListHelp(actions bool) string {
 		"  s              Shell\n" +
 		"  f              Port-forward\n" +
 		"  y              YAML\n" +
+		"  E              Events of the pod\n" +
 		podUsageHelp +
 		ifActions(actions, podActionsHelp) +
 		filterHelp +
@@ -173,6 +176,32 @@ func podListHelp(actions bool) string {
 		"[accent]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
 }
+
+// eventsHelpLine is the ? help line for E on lists.
+const eventsHelpLine = "  E              Events of the item (a workload's: its pods' too)\n"
+
+const (
+	eventsKeys = "" +
+		"  ↑/↓       Select\n" +
+		"  Enter     Open its object\n" +
+		"  W         Warnings only on/off\n" +
+		"  /         Filter\n" +
+		"  o / O     Sort / Reverse\n" +
+		"  Tab       Next panel\n" +
+		"  Esc / r   Back / Refresh\n" +
+		"  [accent]?         All keys[-]\n"
+
+	eventsHelp = "" +
+		"[accent]Events[-]\n" +
+		"  Newest first; warnings are red. They update live.\n" +
+		"  ↑/↓ j/k        Select (the whole message shows below)\n" +
+		"  Enter          Open the object it's about\n" +
+		"  W              Warnings only on/off\n" +
+		filterHelp +
+		sortHelp +
+		"\n" +
+		"  The cluster keeps events for about an hour (by default).\n"
+)
 
 // logsFilterHelp describes / and S on the logs screens.
 const logsFilterHelp = "" +

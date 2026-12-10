@@ -188,7 +188,7 @@ func actionsHarness(t *testing.T, act *fakeActions) (*harness, *fakeResources) {
 
 	h := newHarness(t, deps)
 	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
-	h.waitFor("web-1", "y / a     YAML / Actions")
+	h.waitFor("web-1", "y / a / E YAML / Actions / Events")
 	h.key(tcell.KeyEnter) // into the items
 
 	return h, res
@@ -363,7 +363,7 @@ func TestReadOnlyHasNoActions(t *testing.T) {
 
 	h := newHarness(t, deps)
 	h.push(func(n *navT, d Deps) *screenT { return NamespaceScreen(n, d, "web") })
-	screen := h.waitFor("web-0", "y         YAML")
+	screen := h.waitFor("web-0", "y / E     YAML / Events")
 	if strings.Contains(screen, "Actions") {
 		t.Errorf("read-only Keys box mentions actions:\n%s", screen)
 	}

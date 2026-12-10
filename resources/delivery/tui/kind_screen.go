@@ -15,6 +15,11 @@ const kindScreenTag = "kind"
 
 // KindScreen lists one resource type picked with :, in namespace ("" for all namespaces, or a cluster-wide type).
 func KindScreen(n *nav.Navigator, d Deps, res domain.APIResource, namespace string) *nav.Screen {
+	return KindScreenAt(n, d, res, namespace, "")
+}
+
+// KindScreenAt is KindScreen with the object named selected selected ("" for the first row).
+func KindScreenAt(n *nav.Navigator, d Deps, res domain.APIResource, namespace, selected string) *nav.Screen {
 
 	kind := res.Kind
 	ctx, cancel := context.WithCancel(n.Context())
@@ -37,6 +42,9 @@ func KindScreen(n *nav.Navigator, d Deps, res domain.APIResource, namespace stri
 	desc := NewDescribePane(d.Resources, n)
 	items := NewResourceTable(title(), n.SetFocus)
 	items.OnNotice(n.Notify)
+	if selected != "" {
+		items.Prefer(namespace, selected)
+	}
 	items.OnChange(func(r domain.Row) { desc.Show(kind, r.Namespace, r.Name) })
 	items.OnNone(func() { desc.SetMessage("No Resource Selected") })
 	bindItemKeys(n, d, items, func() domain.Kind { return kind }, namespace)
@@ -115,9 +123,9 @@ func kindSpecialKeys(kind domain.Kind) string {
 // kindKeys is the Keys box of a list opened with :; actions adds the a menu.
 func kindKeys(actions bool, kind domain.Kind) string {
 
-	yaml := "  y         YAML\n"
+	yaml := "  y / E     YAML / Events\n"
 	if actions {
-		yaml = "  y / a     YAML / Actions\n"
+		yaml = "  y / a / E YAML / Actions / Events\n"
 	}
 
 	return "" +
@@ -171,6 +179,7 @@ func kindHelp(actions bool, kind domain.Kind) string {
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		special +
 		"  y              YAML of the selected item\n" +
+		eventsHelpLine +
 		acts +
 		filterHelp +
 		sortHelp +

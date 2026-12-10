@@ -24,7 +24,7 @@ func nodeActionsHarness(t *testing.T, act *fakeActions) (*harness, *fakeResource
 
 	h := newHarness(t, deps)
 	h.push(MainScreen)
-	h.waitFor("node-1", "y / a     YAML / Actions")
+	h.waitFor("node-1", "y / a / E YAML / Actions / Events")
 
 	return h, res
 }
@@ -349,7 +349,7 @@ func TestReadOnlyHasNoNodeActions(t *testing.T) {
 
 	h := newHarness(t, deps)
 	h.push(MainScreen)
-	if s := h.waitFor("node-1", "y         YAML"); strings.Contains(s, "Actions") {
+	if s := h.waitFor("node-1", "y / E     YAML / Events"); strings.Contains(s, "Actions") {
 		t.Errorf("read-only Keys box mentions actions:\n%s", s)
 	}
 

@@ -33,6 +33,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 | **Workloads to pods** | A Deployment, StatefulSet, DaemonSet, ReplicaSet or Job lists its pods | `Enter` |
 | **Logs** | Follow, pause, search, save to a file, previous instance, timestamps, wrapping and a container picker | `l`, then `/` and `S` |
 | **Workload logs** | All the pods of a Deployment (or other workload) in one view, each line tagged with its pod, through rollouts | `l` on a workload |
+| **Events** | What happened to anything, newest first, warnings in red; a workload's include its pods'. Enter opens the object | `E` on any item, or the Events row |
 | **Shell** | A shell in any container (bash, falling back to sh) | `s` |
 | **Port-forwarding** | Forward pods and services; forwards keep running while you navigate | `f`, `F` to list them |
 | **Secrets & ConfigMaps** | Decoded values; Secrets stay masked until revealed, and copying works while masked | `x` |
@@ -108,6 +109,32 @@ Press `l` on a workload to follow all its pods together, like `kubectl logs -l a
 - `/` shows only the lines containing what you type, ignoring case, and keeps doing so for new lines, like `| grep -i`. `Esc` shows all lines again.
 - `S` saves the lines as shown to a file: without colours, only the matching ones while searching, with timestamps if shown. It suggests `./<pod>-<date>-<time>.log`, asks before replacing a file, and says if older lines were dropped (k8ui keeps the last 10,000).
 - `t` shows or hides timestamps without reconnecting; `p` on a pod's logs shows the previous instance, e.g. after a crash.
+</details>
+
+<details>
+<summary><b>Events</b>: why something won't start</summary>
+
+Press `E` on any item for its events, like the end of `kubectl describe`, or pick **Events** under a namespace's resource types for all of its events:
+
+```
+╔═════════ Events of deployment/api and its pods · 1 warning (3) ═════════╗
+║LAST SEEN ▲ TYPE    REASON            OBJECT               MESSAGE       ║
+║12s         Warning BackOff           pod/api-7cd7-x2b9q   Back-off res… ║
+║2m          Normal  Pulled            pod/api-7cd7-x2b9q   Container im… ║
+║3m          Normal  ScalingReplicaSet deployment/api       Scaled up re… ║
+╚═════════════════════════════════════════════════════════════════════════╝
+┌─────────────────────── Event: pod/api-7cd7-x2b9q ───────────────────────┐
+│BackOff: Back-off restarting failed container main in pod api-7cd7-x2b9q │
+│first seen 41m ago · last 12s ago · 37 times · from kubelet on node-1    │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+- Newest first, updated live. Warnings are red, and `W` shows only warnings (`kubectl get events --field-selector type=Warning`).
+- A Deployment, StatefulSet, DaemonSet, ReplicaSet or Job's events include its pods' (and a Deployment's ReplicaSets'), since a failing rollout's reason is usually on a pod.
+- The panel below shows the whole message, how often it happened and who reported it.
+- Enter opens the object the event is about, e.g. the crashing pod, where `l`, `s`, `y` and `a` work. `Esc` comes back.
+- On the overview, `E` on a node shows the node's events and on a namespace everything in it. `:` then `events` lists them across all namespaces.
+- Kubernetes keeps events for about an hour by default, so older ones are gone.
 </details>
 
 <details>
@@ -268,7 +295,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 
 1. The first screen lists **nodes** and **namespaces**. Use ↑/↓ to select and the description below follows. Press **Enter** to open one.
 2. In a namespace, pick a resource type on the left and press **Enter** to move to its items. For any other type, CRDs too, press **:** and type part of its name.
-3. On a pod, press **l** for logs (on a workload, **l** follows all its pods' logs together and **Enter** lists them), **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
+3. On a pod, press **l** for logs (on a workload, **l** follows all its pods' logs together and **Enter** lists them), **s** for a shell, **f** to port-forward or **y** for YAML. On anything, **E** shows its events: start there when something won't run. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
 4. Press **Esc** to go back.
 
 Every screen shows its main keys in the Keys box. Press **?** to see them all.

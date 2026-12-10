@@ -62,6 +62,14 @@ func toTable(headers []string, rows []service.TableRowData, query domain.Query) 
 		if res := row.Resources; res != nil {
 			r.Resources = &domain.PodResources{CPURequest: res.CPURequest, CPULimit: res.CPULimit, MemRequest: res.MemRequest, MemLimit: res.MemLimit}
 		}
+		if e := row.Event; e != nil {
+			o := e.Object
+			r.Event = &domain.Event{
+				Type: e.Type, Reason: e.Reason, Message: e.Message,
+				Object: domain.EventObject{Kind: o.Kind, APIVersion: o.APIVersion, Namespace: o.Namespace, Name: o.Name, FieldPath: o.FieldPath},
+				Count:  e.Count, First: e.First, Last: e.Last, Source: e.Source,
+			}
+		}
 		tbl.Rows = append(tbl.Rows, r)
 	}
 
