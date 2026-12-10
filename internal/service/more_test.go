@@ -50,7 +50,7 @@ func TestDescribePod(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	out, err := svc.Describe(ctx, "", "Pod", "web", "web-0")
+	out, err := svc.Describe(ctx, "", "v1", "pods", "Pod", "web", "web-0")
 	if err != nil {
 		t.Fatalf("Describe() error = %v", err)
 	}
@@ -67,14 +67,14 @@ func TestDescribeDeadlines(t *testing.T) {
 
 	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
-	if _, err := svc.Describe(expired, "", "Pod", "web", "web-0"); err != context.DeadlineExceeded {
+	if _, err := svc.Describe(expired, "", "v1", "pods", "Pod", "web", "web-0"); err != context.DeadlineExceeded {
 		t.Errorf("Describe(expired) error = %v, want DeadlineExceeded", err)
 	}
 
 	// A cancelled request returns at once, without waiting for the describer.
 	cancelled, cancelNow := context.WithCancel(context.Background())
 	cancelNow()
-	if _, err := svc.Describe(cancelled, "", "Pod", "web", "web-0"); err != context.Canceled {
+	if _, err := svc.Describe(cancelled, "", "v1", "pods", "Pod", "web", "web-0"); err != context.Canceled {
 		t.Errorf("Describe(cancelled) error = %v, want Canceled", err)
 	}
 }

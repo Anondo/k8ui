@@ -22,6 +22,10 @@ type fakeResources struct {
 	descErr   error         // returned by Describe while set
 	descBlock chan struct{} // while set, Describe waits for it to close
 	descCalls int
+	types     []domain.APIResource // APIResources returns these
+	typesErr  error
+	lastTypes []domain.APIResource // what LastAPIResources returns
+	noAccess  map[string]bool      // by kind.Resource and namespace ("" = all): Watch reports no access
 }
 
 func newFakeResources() *fakeResources {
@@ -57,8 +61,14 @@ func (f *fakeResources) Watch(ctx context.Context, kind domain.Kind, q domain.Qu
 	f.watchers[kind.Resource] = append(f.watchers[kind.Resource], ch)
 	f.mu.Unlock()
 
+	f.mu.Lock()
+	denied := f.noAccess[kind.Resource+"/"+q.Namespace]
+	f.mu.Unlock()
+
 	t, err := f.List(ctx, kind, q)
-	if err != nil {
+	if denied {
+		update(domain.ListUpdate{Err: errors.New("forbidden"), State: domain.WatchNoAccess})
+	} else if err != nil {
 		update(domain.ListUpdate{Err: err, State: domain.WatchReconnecting})
 	} else {
 		update(domain.ListUpdate{Table: t, State: domain.WatchLive})
@@ -84,6 +94,38 @@ func (f *fakeResources) Watch(ctx context.Context, kind domain.Kind, q domain.Qu
 			update(u)
 		}
 	}
+}
+
+func (f *fakeResources) APIResources(context.Context) ([]domain.APIResource, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.types != nil {
+		f.lastTypes = f.types
+	}
+	return f.types, f.typesErr
+}
+
+func (f *fakeResources) LastAPIResources() []domain.APIResource {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastTypes
+}
+
+// setTypes sets what APIResources returns.
+func (f *fakeResources) setTypes(types []domain.APIResource, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.types, f.typesErr = types, err
+}
+
+// deny makes watches of resource in namespace ("" = all) report no access.
+func (f *fakeResources) deny(resource, namespace string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noAccess == nil {
+		f.noAccess = map[string]bool{}
+	}
+	f.noAccess[resource+"/"+namespace] = true
 }
 
 // push sends u to every open watch of resource, as a change in the cluster would.

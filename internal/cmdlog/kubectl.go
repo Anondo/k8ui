@@ -3,6 +3,7 @@ package cmdlog
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // builtinGroups are API groups whose resources kubectl knows by their plural alone; others are spelled resource.group.
@@ -25,6 +26,18 @@ var clusterScoped = map[string]bool{
 	"validatingwebhookconfigurations": true,
 }
 
+// scopeMu guards clusterScoped, which discovery adds to.
+var scopeMu sync.RWMutex
+
+// ClusterScoped records resources found to have no namespace (e.g. a CRD's), so their lists take no -A.
+func ClusterScoped(resources ...string) {
+	scopeMu.Lock()
+	defer scopeMu.Unlock()
+	for _, r := range resources {
+		clusterScoped[r] = true
+	}
+}
+
 // Resource names a resource as kubectl takes it, e.g. "deployments" or "widgets.example.com".
 func Resource(group, resource string) string {
 	if builtinGroups[group] {
@@ -35,10 +48,14 @@ func Resource(group, resource string) string {
 
 // Scope is the namespace flag for a list: -n ns, -A for every namespace, nothing for cluster-scoped resources.
 func Scope(resource, namespace string) []string {
+	scopeMu.RLock()
+	cluster := clusterScoped[resource]
+	scopeMu.RUnlock()
+
 	switch {
 	case namespace != "":
 		return []string{"-n", namespace}
-	case clusterScoped[resource]:
+	case cluster:
 		return nil
 	default:
 		return []string{"-A"}

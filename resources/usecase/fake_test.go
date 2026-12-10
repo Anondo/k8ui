@@ -13,7 +13,8 @@ type fakeK8s struct {
 
 	table              func(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*service.TableData, error)
 	watchTable         func(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string, from *service.TableData, onEvent func(service.TableEvent)) error
-	describe           func(ctx context.Context, group, kind, namespace, name string) (string, error)
+	describe           func(ctx context.Context, group, version, resource, kind, namespace, name string) (string, error)
+	apiResources       func(ctx context.Context) ([]service.APIResourceData, error)
 	get                func(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	delete             func(ctx context.Context, group, version, resource, namespace, name string) error
 	list               func(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error)
@@ -41,8 +42,12 @@ func (f *fakeK8s) WatchTable(ctx context.Context, group, version, resource, name
 	return f.watchTable(ctx, group, version, resource, namespace, fieldSelector, labelSelector, from, onEvent)
 }
 
-func (f *fakeK8s) Describe(ctx context.Context, group, kind, namespace, name string) (string, error) {
-	return f.describe(ctx, group, kind, namespace, name)
+func (f *fakeK8s) Describe(ctx context.Context, group, version, resource, kind, namespace, name string) (string, error) {
+	return f.describe(ctx, group, version, resource, kind, namespace, name)
+}
+
+func (f *fakeK8s) APIResources(ctx context.Context) ([]service.APIResourceData, error) {
+	return f.apiResources(ctx)
 }
 
 func (f *fakeK8s) Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error) {

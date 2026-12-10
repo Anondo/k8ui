@@ -48,11 +48,21 @@ func newLiveScreen(n *nav.Navigator, ctx context.Context, d Deps) *liveScreen {
 
 // watch keeps a list up to date, calling apply with each update on the UI goroutine. It starts at once
 // if the screen is visible.
-func (l *liveScreen) watch(uc domain.ResourceUsecase, kind domain.Kind, query domain.Query, apply func(domain.ListUpdate)) {
+func (l *liveScreen) watch(uc domain.ResourceUsecase, kind domain.Kind, query domain.Query, apply func(domain.ListUpdate)) *watcher {
 
 	w := &watcher{uc: uc, kind: kind, query: query, apply: apply}
 	l.watchers = append(l.watchers, w)
 
+	if l.visible {
+		l.start(w, nil)
+	}
+	return w
+}
+
+// retarget makes w watch query instead, listing afresh.
+func (l *liveScreen) retarget(w *watcher, query domain.Query) {
+	l.stop(w)
+	w.query, w.state = query, 0
 	if l.visible {
 		l.start(w, nil)
 	}

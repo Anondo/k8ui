@@ -50,14 +50,9 @@ func rowActions(n *nav.Navigator, d Deps, kind domain.Kind, done func()) []actio
 	return acts
 }
 
-// deletable reports whether rows of kind can be deleted: the namespaced kinds, not namespaces or nodes.
+// deletable reports whether rows of kind can be deleted: any kind the server allows, but never nodes or namespaces.
 func deletable(kind domain.Kind) bool {
-	for _, k := range domain.NamespacedKinds {
-		if k == kind {
-			return true
-		}
-	}
-	return false
+	return kind != domain.KindNode && kind != domain.KindNamespace && !kind.NoDelete
 }
 
 // restartable reports whether rows of kind can be rollout-restarted.
@@ -227,6 +222,16 @@ func deleteDetails(kind domain.Kind) []string {
 		return []string{"Pods that use it may fail to start or restart."}
 	case "PersistentVolumeClaim":
 		return []string{"If the volume's reclaim policy is Delete, its data is lost."}
+	case "PersistentVolume":
+		return []string{"If its reclaim policy is Delete, its data is lost."}
+	case "StorageClass":
+		return []string{"New PVCs that ask for it can't get a volume."}
+	case "CustomResourceDefinition":
+		return []string{"[warn]Every object of this type is deleted too, in every namespace.[-]"}
+	case "Role", "ClusterRole":
+		return []string{"Whoever it grants access to loses that access."}
+	case "RoleBinding", "ClusterRoleBinding":
+		return []string{"Its users, groups and service accounts lose the access it grants."}
 	}
 
 	return nil

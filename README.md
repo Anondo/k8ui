@@ -24,6 +24,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 |---|---|---|
 | **Overview first** | Nodes and namespaces side by side, with a live `kubectl describe` of the selected one | `↑`/`↓`, `Enter` |
 | **Namespace view** | Every common resource type with live counts; coloured statuses make crash loops and unready pods stand out | `Enter` on a namespace |
+| **Any resource type** | Any type the cluster has, CRDs included (cert-manager Certificates, Argo CD Applications…), with its own columns, live updates, describe, YAML, edit and delete | `:` |
 | **Node view** | CPU, memory, disk and pod usage bars, plus the pods running on the node | `Enter` on a node |
 | **Live updates** | Lists follow the cluster as it changes, like `kubectl get -w` | `r` reloads everything |
 | **Filter** | Narrow any list by any column, ignoring case: `crash` finds crash-looping pods | `/` |
@@ -45,6 +46,28 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 <summary><b>Live updates</b>: what the title tells you</summary>
 
 Lists use Kubernetes watches, so a crashing pod or a finished rollout shows up at once. The title shows a green `●` while live, `⟳ reconnecting…` while a connection recovers, or `polling every 5s` where the cluster doesn't allow watching. Only the screen you're looking at is watched, and `r` reloads everything.
+</details>
+
+<details>
+<summary><b>Any resource type</b>: open anything with <code>:</code></summary>
+
+Press `:` on any screen (or click it in the Keys box) for every resource type the cluster offers, as `kubectl api-resources` lists them: built-in ones like Events, HPAs, Roles, StorageClasses and PersistentVolumes, and every CRD. Type part of a name, short name or API group (`cert`, `pvc`, `deploy`, `cert-manager.io`) to narrow the list, then press `Enter`.
+
+```
+╔══════════════ Open a resource type (4 of 63) /cert ═══════════════╗
+║Certificates               cert-manager.io                         ║
+║CertificateRequests        cert-manager.io                         ║
+║CertificateSigningRequests certificates.k8s.io      cluster-wide   ║
+║ClusterIssuers             cert-manager.io          cluster-wide   ║
+║Filter: cert                                                       ║
+║Namespaced types open in shop                                      ║
+╚═══════════════════════════════════════════════════════════════════╝
+```
+
+- The list shows the same columns as `kubectl get`, so a CRD's own columns (like READY) appear, and it updates live.
+- A namespaced type opens in the namespace you're viewing, or in all namespaces from the overview. If you may not list all namespaces, it opens in your `-n` or context namespace instead.
+- Describe, YAML (`y`), edit (`e`) and delete (`d`) work on every type, and types k8ui knows keep their keys, such as logs on pods. Deleting asks for the name, and Nodes and Namespaces can't be deleted.
+- In a namespace, the last row of the resource types, `: more types…`, opens the same list.
 </details>
 
 <details>
@@ -204,7 +227,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 ### Finding your way around
 
 1. The first screen lists **nodes** and **namespaces**. Use ↑/↓ to select and the description below follows. Press **Enter** to open one.
-2. In a namespace, pick a resource type on the left and press **Enter** to move to its items.
+2. In a namespace, pick a resource type on the left and press **Enter** to move to its items. For any other type, CRDs too, press **:** and type part of its name.
 3. On a pod, press **l** for logs (on a workload, **l** lists its pods to pick one), **s** for a shell, **f** to port-forward or **y** for YAML. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
 4. Press **Esc** to go back.
 
@@ -220,6 +243,7 @@ Every screen shows its main keys in the Keys box. Press **?** to see them all.
 | `PgUp`/`PgDn`, `Ctrl+B`/`Ctrl+F` | Page up / down (dialogs: arrows, `Home`/`End` and `PgUp`/`PgDn` only) |
 | `Esc` | Back, or close a dialog |
 | `r` / `Ctrl+R` | Reload everything now |
+| `:` | Open any resource type, CRDs too |
 | `F` | Port-forwards |
 | `K` | Switch kubeconfig context (stops port-forwards) |
 | `H` | Show / hide the kubectl commands k8ui runs |

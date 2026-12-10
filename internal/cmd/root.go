@@ -277,6 +277,9 @@ func runUI(clusterUsecase domain.ClusterUsecase, deps rtui.Deps, rec *cmdlog.Rec
 		}
 	})
 
+	// : opens any resource type the cluster has, CRDs included.
+	navigator.BindKey(':', func() { rtui.OpenKindPicker(navigator, deps) })
+
 	// H shows or hides the kubectl commands panel.
 	navigator.BindKey('H', func() {
 		showCommands = !navigator.DockShown()
@@ -374,6 +377,7 @@ func globalHelp() string {
 		"  r / Ctrl+R     Reload everything now (lists update live: a green ●)\n" +
 		"                 Node usage is polled " + polled + "\n" +
 		"  Esc            Back, or close a dialog\n" +
+		"  :              Open any resource type, CRDs too (type to find it)\n" +
 		"  F              Port-forwards\n" +
 		"  K              Switch kubeconfig context (stops port-forwards)\n" +
 		"  H              Show / hide the kubectl commands k8ui runs\n" +

@@ -145,8 +145,8 @@ func TestListError(t *testing.T) {
 func TestDescribe(t *testing.T) {
 
 	var got []string
-	svc := &fakeK8s{describe: func(_ context.Context, group, kind, namespace, name string) (string, error) {
-		got = []string{group, kind, namespace, name}
+	svc := &fakeK8s{describe: func(_ context.Context, group, version, resource, kind, namespace, name string) (string, error) {
+		got = []string{group, version, resource, kind, namespace, name}
 		return "Name: web", nil
 	}}
 
@@ -154,7 +154,7 @@ func TestDescribe(t *testing.T) {
 	if err != nil || out != "Name: web" {
 		t.Errorf("Describe() = %q, %v", out, err)
 	}
-	if want := []string{"apps", "Deployment", "ns", "web"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"apps", "v1", "deployments", "Deployment", "ns", "web"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Describe called with %q, want %q", got, want)
 	}
 }

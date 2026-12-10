@@ -73,3 +73,13 @@ func TestKubectlQuotesWhatAShellWouldSplit(t *testing.T) {
 		}
 	}
 }
+
+func TestClusterScopedFromDiscovery(t *testing.T) {
+	if got := Scope("clusterissuers", ""); !slices.Equal(got, []string{"-A"}) {
+		t.Fatalf("Scope(clusterissuers) before discovery = %q, want -A", got)
+	}
+	ClusterScoped("clusterissuers")
+	if got := Scope("clusterissuers", ""); got != nil {
+		t.Errorf("Scope(clusterissuers) = %q, want nothing once it's known to be cluster-scoped", got)
+	}
+}

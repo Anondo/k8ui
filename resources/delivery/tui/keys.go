@@ -60,7 +60,7 @@ func mainKeys(actions bool) string {
 		"  o / O     Sort / Reverse\n" +
 		"  Tab / T   Next panel / Theme\n" +
 		"  F / K / H Forwards / Context / Cmds\n" +
-		"  r / q     Refresh / Quit\n" +
+		"  : / r / q Types / Refresh / Quit\n" +
 		"  [accent]?         All keys[-]\n"
 }
 
@@ -94,7 +94,7 @@ func namespaceKeys(actions bool) string {
 		yaml +
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
-		"  Tab       Next panel\n" +
+		"  Tab / :   Next panel / Types\n" +
 		"  Esc / r   Back / Refresh\n" +
 		"  [accent]?         All keys[-]\n"
 }
@@ -106,6 +106,7 @@ func namespaceHelp(actions bool) string {
 		"  ↑/↓            Pick a resource type (counts refresh live)\n" +
 		"  Enter          Go to its items\n" +
 		"  /              Filter the resource types\n" +
+		"  : more types…  Last row: open any other type, CRDs too (or press :)\n" +
 		"\n" +
 		"[accent]Items[-]\n" +
 		"  ↑/↓ j/k        Select (the description follows)\n" +
@@ -133,7 +134,7 @@ func podListKeys(actions bool) string {
 		ifActions(actions, "  a         Actions\n") +
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
-		"  Tab       Next panel\n" +
+		"  Tab / :   Next panel / Types\n" +
 		"  Esc / r   Back / Refresh\n" +
 		"  [accent]?         All keys[-]\n"
 }

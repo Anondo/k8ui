@@ -61,11 +61,23 @@ func (r *recorded) WatchTable(ctx context.Context, group, version, resource, nam
 	return err
 }
 
-func (r *recorded) Describe(ctx context.Context, group, k, namespace, name string) (string, error) {
-	end := r.begin(ctx, cmdlog.Kubectl("describe", kind(k), name, cmdlog.Namespace(namespace)), false)
-	out, err := r.K8sService.Describe(ctx, group, k, namespace, name)
+func (r *recorded) Describe(ctx context.Context, group, version, resource, k, namespace, name string) (string, error) {
+	end := r.begin(ctx, cmdlog.Kubectl("describe", cmdlog.Resource(group, kind(k)), name, cmdlog.Namespace(namespace)), false)
+	out, err := r.K8sService.Describe(ctx, group, version, resource, k, namespace, name)
 	end(err)
 	return out, err
+}
+
+func (r *recorded) APIResources(ctx context.Context) ([]APIResourceData, error) {
+	end := r.begin(ctx, cmdlog.Kubectl("api-resources"), false)
+	rs, err := r.K8sService.APIResources(ctx)
+	end(err)
+	for _, res := range rs {
+		if !res.Namespaced {
+			cmdlog.ClusterScoped(res.Resource)
+		}
+	}
+	return rs, err
 }
 
 func (r *recorded) Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error) {

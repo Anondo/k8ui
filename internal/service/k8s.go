@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -13,10 +14,12 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -83,7 +86,8 @@ type K8sService interface {
 	ServerVersion(context.Context) (string, error)
 	Table(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string) (*TableData, error)
 	WatchTable(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string, from *TableData, onEvent func(TableEvent)) error
-	Describe(ctx context.Context, group, kind, namespace, name string) (string, error)
+	Describe(ctx context.Context, group, version, resource, kind, namespace, name string) (string, error)
+	APIResources(ctx context.Context) ([]APIResourceData, error)
 	Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	List(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error)
 	Delete(ctx context.Context, group, version, resource, namespace, name string) error
@@ -444,41 +448,142 @@ func (ks *K8sSvc) WatchTable(ctx context.Context, group, version, resource, name
 	}
 }
 
-// Describe returns `kubectl describe` output for a built-in kind, bounded by ctx.
-func (ks *K8sSvc) Describe(ctx context.Context, group, kind, namespace, name string) (string, error) {
+// Describe returns `kubectl describe` output, bounded by ctx; kinds without a describer of their own (CRDs) get kubectl's generic one.
+func (ks *K8sSvc) Describe(ctx context.Context, group, version, resource, kind, namespace, name string) (string, error) {
 
-	// kubectl's describers take no context, so apply the deadline as an HTTP timeout.
-	cfg := rest.CopyConfig(ks.restCfg)
-	if deadline, ok := ctx.Deadline(); ok {
-		cfg.Timeout = time.Until(deadline)
-		if cfg.Timeout <= 0 {
-			return "", ctx.Err()
-		}
+	cfg, err := deadlineConfig(ctx, ks.restCfg)
+	if err != nil {
+		return "", err
 	}
 
 	d, ok := describe.DescriberFor(schema.GroupKind{Group: group, Kind: kind}, cfg)
+	if !ok && version != "" && resource != "" {
+		scope := meta.RESTScopeRoot
+		if namespace != "" {
+			scope = meta.RESTScopeNamespace
+		}
+		d, ok = describe.GenericDescriberFor(&meta.RESTMapping{
+			Resource:         schema.GroupVersionResource{Group: group, Version: version, Resource: resource},
+			GroupVersionKind: schema.GroupVersionKind{Group: group, Version: version, Kind: kind},
+			Scope:            scope,
+		}, cfg)
+	}
 	if !ok {
 		return "", fmt.Errorf("no describer available for %s", kind)
 	}
 
+	return inBackground(ctx, func() (string, error) {
+		return d.Describe(namespace, name, describe.DescriberSettings{ShowEvents: true, ChunkSize: 500})
+	})
+}
+
+// deadlineConfig copies cfg with ctx's deadline as its HTTP timeout, for clients that take no context.
+func deadlineConfig(ctx context.Context, cfg *rest.Config) (*rest.Config, error) {
+	cfg = rest.CopyConfig(cfg)
+	if deadline, ok := ctx.Deadline(); ok {
+		cfg.Timeout = time.Until(deadline)
+		if cfg.Timeout <= 0 {
+			return nil, ctx.Err()
+		}
+	}
+	return cfg, nil
+}
+
+// inBackground runs f in the background so cancelling ctx (e.g. the user moved on) returns at once.
+func inBackground[T any](ctx context.Context, f func() (T, error)) (T, error) {
+
 	type result struct {
-		out string
+		v   T
 		err error
 	}
 
-	// Run in the background so cancellation (e.g. the user moved on) returns immediately.
 	done := make(chan result, 1)
 	go func() {
-		out, err := d.Describe(namespace, name, describe.DescriberSettings{ShowEvents: true, ChunkSize: 500})
-		done <- result{out, err}
+		v, err := f()
+		done <- result{v, err}
 	}()
 
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
+		var zero T
+		return zero, ctx.Err()
 	case r := <-done:
-		return r.out, r.err
+		return r.v, r.err
 	}
+}
+
+// APIResourceData is one resource type the server offers, as `kubectl api-resources` lists it.
+type APIResourceData struct {
+	Group, Version, Resource, Kind string
+	Namespaced                     bool
+	ShortNames                     []string
+	Verbs                          []string
+}
+
+// APIResources lists the listable resource types at their preferred versions; when some API groups fail, it returns the rest with an error naming them.
+func (ks *K8sSvc) APIResources(ctx context.Context) ([]APIResourceData, error) {
+
+	cfg, err := deadlineConfig(ctx, ks.restCfg)
+	if err != nil {
+		return nil, err
+	}
+
+	dc, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create discovery client: %v", err)
+	}
+
+	lists, err := inBackground(ctx, dc.ServerPreferredResources)
+
+	var out []APIResourceData
+	for _, list := range lists {
+		gv, perr := schema.ParseGroupVersion(list.GroupVersion)
+		if perr != nil {
+			continue
+		}
+		for _, r := range list.APIResources {
+			if strings.Contains(r.Name, "/") || !hasVerb(r.Verbs, "list") {
+				continue // subresources, and what can't be listed
+			}
+			out = append(out, APIResourceData{
+				Group: gv.Group, Version: gv.Version, Resource: r.Name, Kind: r.Kind,
+				Namespaced: r.Namespaced, ShortNames: r.ShortNames, Verbs: r.Verbs,
+			})
+		}
+	}
+
+	switch {
+	case err == nil:
+		return out, nil
+	case discovery.IsGroupDiscoveryFailedError(err) && len(out) > 0:
+		return out, partialDiscoveryError(err)
+	default:
+		return nil, fmt.Errorf("failed to list resource types: %w", err)
+	}
+}
+
+// partialDiscoveryError names the API groups that couldn't be listed, e.g. "metrics.k8s.io/v1beta1".
+func partialDiscoveryError(err error) error {
+	var failed *discovery.ErrGroupDiscoveryFailed
+	if !errors.As(err, &failed) {
+		return err
+	}
+	var groups []string
+	for gv := range failed.Groups {
+		groups = append(groups, gv.String())
+	}
+	sort.Strings(groups)
+	return fmt.Errorf("couldn't list %s", strings.Join(groups, ", "))
+}
+
+// hasVerb reports whether verbs includes verb.
+func hasVerb(verbs []string, verb string) bool {
+	for _, v := range verbs {
+		if v == verb {
+			return true
+		}
+	}
+	return false
 }
 
 // Get fetches one object as JSON; namespace "" for cluster-scoped kinds.

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/nav"
 	"github.com/rivo/tview"
 )
@@ -22,6 +23,8 @@ func TestKeysBoxesFit(t *testing.T) {
 		"main": mainKeys(true), "main read-only": mainKeys(false), "namespace": namespaceKeys(true), "namespace read-only": namespaceKeys(false),
 		"pod list": podListKeys(true), "pod list read-only": podListKeys(false),
 		"logs": logsKeys, "data": dataKeys, "yaml": yamlKeys(true), "yaml read-only": yamlKeys(false), "forwards": forwardsKeys,
+		"kind pods": kindKeys(true, domain.KindPod), "kind deployments": kindKeys(true, domain.NamespacedKinds[1]),
+		"kind secrets": kindKeys(true, domain.KindSecret), "kind services": kindKeys(true, domain.KindService), "kind other": kindKeys(false, domain.Kind{}),
 	} {
 		if n := strings.Count(strings.TrimRight(keys, "\n"), "\n") + 1; n > keysBoxLines {
 			t.Errorf("%s Keys box has %d lines, over %d", name, n, keysBoxLines)
@@ -35,6 +38,9 @@ func TestHelpTextsFitThePopup(t *testing.T) {
 	for name, help := range map[string]string{
 		"main": mainHelp(true), "namespace": namespaceHelp(true), "pod list": podListHelp(true), "node": nodeHelp(true),
 		"logs": logsHelp, "data": dataHelp, "yaml": yamlHelp(true), "forwards": forwardsHelp,
+		"kind pods": kindHelp(true, domain.KindPod), "kind deployments": kindHelp(true, domain.NamespacedKinds[1]),
+		"kind secrets": kindHelp(true, domain.KindSecret), "kind configmaps": kindHelp(true, domain.KindConfigMap),
+		"kind services": kindHelp(true, domain.KindService), "kind other": kindHelp(false, domain.Kind{}),
 	} {
 		for _, line := range strings.Split(colourTag.ReplaceAllString(help, ""), "\n") {
 			if n := len([]rune(line)); n > nav.HelpWidth {
@@ -53,6 +59,8 @@ func TestKeysBoxesFitAt80x24(t *testing.T) {
 		all := map[string]string{
 			"main": mainKeys(actions), "namespace": namespaceKeys(actions), "pod list": podListKeys(actions),
 			"logs": logsKeys, "values": dataKeys, "yaml": yamlKeys(actions), "forwards": forwardsKeys,
+			"kind pods": kindKeys(actions, domain.KindPod), "kind deployments": kindKeys(actions, domain.NamespacedKinds[1]),
+			"kind other": kindKeys(actions, domain.Kind{}),
 		}
 		for name, text := range all {
 			lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")

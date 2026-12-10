@@ -607,3 +607,20 @@ func TestFocusedPanelGetsTheFocusBorder(t *testing.T) {
 		t.Errorf("focus didn't come back to the panel's border after the dialog closed")
 	}
 }
+
+func TestNamespaceAndTopTag(t *testing.T) {
+
+	n, _ := newTestNav(t)
+	if n.Namespace() != "" || n.TopTag() != "" {
+		t.Errorf("empty stack: Namespace() = %q, TopTag() = %q", n.Namespace(), n.TopTag())
+	}
+
+	n.Push(&Screen{Name: "ns", Namespace: "web", View: tview.NewBox()})
+	n.Push(&Screen{Name: "Widgets", Tag: "kind", View: tview.NewBox()})
+	if got := n.Namespace(); got != "web" {
+		t.Errorf("Namespace() = %q, want the innermost one, web", got)
+	}
+	if got := n.TopTag(); got != "kind" {
+		t.Errorf("TopTag() = %q, want kind", got)
+	}
+}

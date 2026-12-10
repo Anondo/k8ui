@@ -25,6 +25,7 @@ type Screen struct {
 	OnEsc     func() bool       // optional; returns true when it handled Esc (e.g. cleared a filter), so the screen stays
 	OnHide    func()            // optional; another screen now covers this one (e.g. stop watching)
 	OnShow    func()            // optional; this screen is visible again after being covered
+	Tag       string            // optional; tells screens of one sort apart, e.g. resource type lists
 
 	lastFocus tview.Primitive // restored when returning to this screen
 	page      string
@@ -379,6 +380,25 @@ func (n *Navigator) TopName() string {
 	return ""
 }
 
+// TopTag returns the current screen's Tag.
+func (n *Navigator) TopTag() string {
+	if top := n.top(); top != nil {
+		return top.Tag
+	}
+	return ""
+}
+
+// Namespace returns the innermost namespace being viewed, "" if none.
+func (n *Navigator) Namespace() string {
+	namespace := ""
+	for _, s := range n.stack {
+		if s.Namespace != "" {
+			namespace = s.Namespace
+		}
+	}
+	return namespace
+}
+
 // ShowModal overlays p (e.g. a centred form) on the current screen and focuses focus; Esc closes it (UI goroutine only).
 func (n *Navigator) ShowModal(p, focus tview.Primitive) {
 
@@ -556,15 +576,8 @@ func (n *Navigator) refreshChrome() {
 
 	n.renderTitle()
 
-	namespace := ""
-	for _, s := range n.stack {
-		if s.Namespace != "" {
-			namespace = s.Namespace
-		}
-	}
-
 	if n.onNamespace != nil {
-		n.onNamespace(namespace)
+		n.onNamespace(n.Namespace())
 	}
 
 	if top := n.top(); top != nil {

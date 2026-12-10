@@ -25,8 +25,14 @@ func (s *stubK8s) Table(context.Context, string, string, string, string, string,
 func (s *stubK8s) WatchTable(context.Context, string, string, string, string, string, string, *TableData, func(TableEvent)) error {
 	return s.err
 }
-func (s *stubK8s) Describe(context.Context, string, string, string, string) (string, error) {
+func (s *stubK8s) Describe(context.Context, string, string, string, string, string, string) (string, error) {
 	return "", s.err
+}
+func (s *stubK8s) APIResources(context.Context) ([]APIResourceData, error) {
+	return []APIResourceData{
+		{Group: "example.com", Version: "v1", Resource: "widgets", Kind: "Widget", Namespaced: true},
+		{Group: "example.com", Version: "v1", Resource: "gadgets", Kind: "Gadget"},
+	}, s.err
 }
 func (s *stubK8s) Get(context.Context, string, string, string, string, string) ([]byte, error) {
 	return nil, s.err
@@ -98,8 +104,10 @@ func TestRecordedCommands(t *testing.T) {
 		{func(s K8sService) { _, _ = s.Table(ctx, "", "v1", "pods", "", "spec.nodeName=n1", "") }, []string{"kubectl get pods -A --field-selector spec.nodeName=n1"}},
 		{func(s K8sService) { _, _ = s.Table(ctx, "", "v1", "nodes", "", "", "") }, []string{"kubectl get nodes"}},
 		{func(s K8sService) { _ = s.WatchTable(ctx, "", "v1", "pods", "shop", "", "", &TableData{}, nil) }, []string{"kubectl get pods -n shop --watch-only"}},
-		{func(s K8sService) { _, _ = s.Describe(ctx, "apps", "Deployment", "shop", "api") }, []string{"kubectl describe deployment api -n shop"}},
-		{func(s K8sService) { _, _ = s.Describe(ctx, "", "Node", "", "n1") }, []string{"kubectl describe node n1"}},
+		{func(s K8sService) { _, _ = s.Describe(ctx, "apps", "v1", "deployments", "Deployment", "shop", "api") }, []string{"kubectl describe deployment api -n shop"}},
+		{func(s K8sService) { _, _ = s.Describe(ctx, "", "v1", "nodes", "Node", "", "n1") }, []string{"kubectl describe node n1"}},
+		{func(s K8sService) { _, _ = s.Describe(ctx, "example.com", "v1", "widgets", "Widget", "shop", "w1") }, []string{"kubectl describe widget.example.com w1 -n shop"}},
+		{func(s K8sService) { _, _ = s.APIResources(ctx) }, []string{"kubectl api-resources"}},
 		{func(s K8sService) { _, _ = s.Get(ctx, "example.com", "v1", "widgets", "shop", "w") }, []string{"kubectl get widgets.example.com w -n shop -o json"}},
 		{func(s K8sService) { _, _ = s.List(ctx, "autoscaling", "v2", "horizontalpodautoscalers", "shop", "") }, []string{"kubectl get horizontalpodautoscalers -n shop -o json"}},
 		{func(s K8sService) { _ = s.Delete(ctx, "", "v1", "pods", "shop", "api-0") }, []string{"kubectl delete pods api-0 -n shop"}},
@@ -242,5 +250,17 @@ func TestRecordedExposesItsRecorder(t *testing.T) {
 	src, ok := Recorded(&stubK8s{}, rec).(cmdlog.Source)
 	if !ok || src.CommandRecorder() != rec {
 		t.Fatal("the recorded service should be a cmdlog.Source for its recorder")
+	}
+}
+
+func TestRecordedAPIResourcesLearnsClusterScope(t *testing.T) {
+	rec := cmdlog.New(10)
+	svc := Recorded(&stubK8s{}, rec)
+	_, _ = svc.APIResources(context.Background())
+	_, _ = svc.Table(context.Background(), "example.com", "v1", "gadgets", "", "", "")
+	_, _ = svc.Table(context.Background(), "example.com", "v1", "widgets", "", "", "")
+	want := []string{"kubectl api-resources", "kubectl get gadgets.example.com", "kubectl get widgets.example.com -A"}
+	if got := commands(rec); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("recorded %q, want %q", got, want)
 	}
 }

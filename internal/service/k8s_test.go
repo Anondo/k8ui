@@ -284,7 +284,7 @@ func TestDescribeUnknownKind(t *testing.T) {
 
 	svc, _ := newTestSvc(t)
 
-	_, err := svc.Describe(context.Background(), "example.com", "Widget", "ns", "w")
+	_, err := svc.Describe(context.Background(), "example.com", "", "", "Widget", "ns", "w")
 	mustContain(t, err, "no describer available for Widget")
 }
 

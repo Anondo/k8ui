@@ -12,6 +12,14 @@ type Kind struct {
 	Version  string // API version, e.g. "v1"
 	Resource string // plural REST name, e.g. "deployments"
 	Kind     string // object kind, e.g. "Deployment"
+	NoDelete bool   // the server doesn't allow deleting these
+}
+
+// APIResource is a resource type the cluster offers, built-in or from a CRD.
+type APIResource struct {
+	Kind       Kind
+	Namespaced bool
+	ShortNames []string // e.g. "deploy" for Deployments
 }
 
 // Table is a kubectl-get style listing of one kind.
@@ -66,4 +74,8 @@ type ResourceUsecase interface {
 	Watch(ctx context.Context, kind Kind, query Query, opts WatchOptions, update func(ListUpdate))
 	Describe(ctx context.Context, kind Kind, namespace, name string) (string, error)
 	YAML(ctx context.Context, kind Kind, namespace, name string, redactSecretData bool) (string, error)
+	// APIResources lists the resource types the cluster offers, sorted by title; on a partial failure it returns those it got with an error.
+	APIResources(ctx context.Context) ([]APIResource, error)
+	// LastAPIResources returns what APIResources last got, nil before it has got any.
+	LastAPIResources() []APIResource
 }

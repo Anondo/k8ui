@@ -110,6 +110,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			kinds.SetCell(len(listed), 1, newCell(count, tcell.StyleDefault).SetAlign(tview.AlignRight))
 			listed = append(listed, i)
 		}
+		kinds.SetCell(len(listed), 0, newCell("[muted]: more types…[-]", tcell.StyleDefault))
 		kinds.SetTitle(kindFilter.Title(" Resources ", len(listed), len(domain.NamespacedKinds)))
 		kinds.Select(selected, 0)
 		quiet = false
@@ -128,60 +129,19 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		}
 	})
 
-	kinds.SetSelectedFunc(func(row, column int) { n.SetFocus(items.View()) })
+	// Enter on a type goes to its items; on the last row it opens the picker of every type.
+	kinds.SetSelectedFunc(func(row, column int) {
+		if row >= len(listed) {
+			OpenKindPicker(n, d)
+			return
+		}
+		n.SetFocus(items.View())
+	})
 
 	items.OnChange(func(r domain.Row) { desc.Show(domain.NamespacedKinds[current], namespace, r.Name) })
 	items.OnNone(func() { desc.SetMessage("No Resource Selected") })
 
-	// Enter on a workload (Deployment, StatefulSet, DaemonSet, ReplicaSet, Job) opens its pods.
-	items.OnEnter(func(r domain.Row) {
-		if k := domain.NamespacedKinds[current]; k.IsWorkload() {
-			n.Push(WorkloadPodsScreen(n, d, k, namespace, r.Name))
-		}
-	})
-
-	// l opens logs for a pod, or the pod list of a workload.
-	items.OnKey('l', func(r domain.Row) {
-		k := domain.NamespacedKinds[current]
-		switch {
-		case k == domain.KindPod:
-			n.Push(LogsScreen(n, d, namespace, r.Name))
-		case k.IsWorkload():
-			n.Push(WorkloadPodsScreen(n, d, k, namespace, r.Name))
-		}
-	})
-
-	// s opens a shell in a pod.
-	items.OnKey('s', func(r domain.Row) {
-		if domain.NamespacedKinds[current] == domain.KindPod {
-			openShell(n, d, namespace, r.Name)
-		}
-	})
-
-	// y shows any item's YAML.
-	items.OnKey('y', func(r domain.Row) {
-		n.Push(YAMLScreen(n, d, domain.NamespacedKinds[current], namespace, r.Name))
-	})
-
-	// f port-forwards a pod or service.
-	items.OnKey('f', func(r domain.Row) {
-		switch domain.NamespacedKinds[current] {
-		case domain.KindPod:
-			openForwardDialog(n, d, namespace, r.Name, false)
-		case domain.KindService:
-			openForwardDialog(n, d, namespace, r.Name, true)
-		}
-	})
-
-	// x opens a secret's values (masked until revealed) or a configmap's values.
-	items.OnKey('x', func(r domain.Row) {
-		switch domain.NamespacedKinds[current] {
-		case domain.KindSecret:
-			n.Push(SecretScreen(n, d, namespace, r.Name))
-		case domain.KindConfigMap:
-			n.Push(ConfigMapScreen(n, d, namespace, r.Name))
-		}
-	})
+	bindItemKeys(n, d, items, func() domain.Kind { return domain.NamespacedKinds[current] }, namespace)
 
 	listKinds()
 	showKind(current)

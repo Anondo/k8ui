@@ -68,6 +68,16 @@ func (f *List) Clear() bool {
 	return true
 }
 
+// Text returns the filter as typed.
+func (f *List) Text() string {
+	return f.text
+}
+
+// Input returns the filter box, e.g. to give it extra keys.
+func (f *List) Input() *tview.InputField {
+	return f.input
+}
+
 // Editing reports whether the box has focus.
 func (f *List) Editing() bool {
 	return f.input.HasFocus()

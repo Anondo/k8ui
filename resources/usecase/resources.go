@@ -5,6 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/cmdlog"
@@ -15,6 +19,9 @@ import (
 // Resources ...
 type Resources struct {
 	k8sSvc service.K8sService
+
+	mu    sync.Mutex
+	types []domain.APIResource // the last APIResources result
 }
 
 // NewResources ...
@@ -141,5 +148,69 @@ func hasNamespacedRows(rows []service.TableRowData) bool {
 
 // Describe returns `kubectl describe` output for one object.
 func (r *Resources) Describe(ctx context.Context, kind domain.Kind, namespace, name string) (string, error) {
-	return r.k8sSvc.Describe(ctx, kind.Group, kind.Kind, namespace, name)
+	return r.k8sSvc.Describe(ctx, kind.Group, kind.Version, kind.Resource, kind.Kind, namespace, name)
+}
+
+// APIResources lists the cluster's resource types; built-in ones k8ui already knows come back as those kinds.
+func (r *Resources) APIResources(ctx context.Context) ([]domain.APIResource, error) {
+
+	data, err := r.k8sSvc.APIResources(ctx)
+	if len(data) == 0 {
+		return nil, err
+	}
+
+	out := make([]domain.APIResource, 0, len(data))
+	for _, d := range data {
+		out = append(out, domain.APIResource{Kind: kindOf(d), Namespaced: d.Namespaced, ShortNames: d.ShortNames})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i].Kind, out[j].Kind
+		if at, bt := strings.ToLower(a.Title), strings.ToLower(b.Title); at != bt {
+			return at < bt
+		}
+		return a.Group < b.Group
+	})
+
+	r.mu.Lock()
+	r.types = out
+	r.mu.Unlock()
+
+	return out, err
+}
+
+// LastAPIResources returns the last APIResources result.
+func (r *Resources) LastAPIResources() []domain.APIResource {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.types
+}
+
+// knownKinds are the kinds screens compare against, so a discovered one is replaced by its known value.
+var knownKinds = append([]domain.Kind{domain.KindNode, domain.KindNamespace}, domain.NamespacedKinds...)
+
+// kindOf makes a Kind of a discovered resource type.
+func kindOf(d service.APIResourceData) domain.Kind {
+	for _, k := range knownKinds {
+		if k.Group == d.Group && k.Resource == d.Resource {
+			return k
+		}
+	}
+	return domain.Kind{
+		Title: plural(d.Kind, d.Resource), Group: d.Group, Version: d.Version, Resource: d.Resource, Kind: d.Kind,
+		NoDelete: !slices.Contains(d.Verbs, "delete"),
+	}
+}
+
+// plural titles a resource like "NetworkPolicies" from its kind and plural name, else uses the plural name.
+func plural(kind, resource string) string {
+	lower := strings.ToLower(kind)
+	switch {
+	case resource == lower:
+		return kind
+	case resource == lower+"s", resource == lower+"es":
+		return kind + resource[len(lower):]
+	case strings.HasSuffix(lower, "y") && resource == lower[:len(lower)-1]+"ies":
+		return kind[:len(kind)-1] + "ies"
+	}
+	return resource
 }
