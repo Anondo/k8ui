@@ -223,10 +223,10 @@ func (s *dataView) copySelected() {
 		err := clipboard.Copy(value)
 		s.n.Queue(func() {
 			if err != nil {
-				s.n.Notify("[red]⚠ copy failed: " + tview.Escape(err.Error()) + "[-]")
+				s.n.Notify("[bad]⚠ copy failed: " + tview.Escape(err.Error()) + "[-]")
 				return
 			}
-			s.n.Notify("[green]✓ copied " + tview.Escape(key) + "[-]")
+			s.n.Notify("[good]✓ copied " + tview.Escape(key) + "[-]")
 		})
 	}()
 }
@@ -251,7 +251,7 @@ func (s *dataView) render() {
 	if s.data == nil {
 		msg := s.errorText
 		if msg == "" {
-			msg = "[yellow]loading...[-]"
+			msg = "[warn]loading...[-]"
 		}
 		s.table.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 		setRowsSelectable(s.table, false)
@@ -265,7 +265,7 @@ func (s *dataView) render() {
 	s.table.SetCell(0, 2, newCell("VALUE", bold).SetSelectable(false).SetExpansion(3))
 
 	if len(s.data.Entries) == 0 {
-		s.table.SetCell(1, 0, newCell("[gray]"+strings.ToLower(s.src.label)+" has no data[-]", tcell.StyleDefault).SetSelectable(false))
+		s.table.SetCell(1, 0, newCell("[muted]"+strings.ToLower(s.src.label)+" has no data[-]", tcell.StyleDefault).SetSelectable(false))
 		setRowsSelectable(s.table, false)
 		s.renderValue()
 		return
@@ -279,7 +279,7 @@ func (s *dataView) render() {
 			selectRow = row
 		}
 
-		val := "[gray]" + secretMask + "[-]"
+		val := "[muted]" + secretMask + "[-]"
 		if s.isRevealed(e.Key) {
 			val = previewValue(e.Value)
 		}
@@ -318,9 +318,9 @@ func (s *dataView) renderValue() {
 
 	switch {
 	case !s.isRevealed(e.Key):
-		s.value.SetText(fmt.Sprintf("[gray]%s (%d bytes): Enter to reveal, c to copy without revealing[-]", secretMask, len(e.Value)))
+		s.value.SetText(fmt.Sprintf("[muted]%s (%d bytes): Enter to reveal, c to copy without revealing[-]", secretMask, len(e.Value)))
 	case isBinary(e.Value):
-		s.value.SetText(fmt.Sprintf("[gray]binary data (%d bytes): c copies the raw bytes[-]", len(e.Value)))
+		s.value.SetText(fmt.Sprintf("[muted]binary data (%d bytes): c copies the raw bytes[-]", len(e.Value)))
 	default:
 		s.value.SetText(tview.Escape(string(e.Value)))
 	}
@@ -381,7 +381,7 @@ func (s *dataView) title() string {
 		title += " (" + tview.Escape(s.data.Type) + ")"
 	}
 	if c := s.revealedCount(); c > 0 && s.src.sensitive {
-		title += fmt.Sprintf(" · [yellow]%d revealed[-]", c)
+		title += fmt.Sprintf(" · [warn]%d revealed[-]", c)
 	}
 	if s.stale != "" {
 		title += " " + s.stale
@@ -398,7 +398,7 @@ func (s *dataView) title() string {
 func previewValue(v []byte) string {
 
 	if isBinary(v) {
-		return "[gray]binary data[-]"
+		return "[muted]binary data[-]"
 	}
 
 	text := string(v)
@@ -413,7 +413,7 @@ func previewValue(v []byte) string {
 
 	out := tview.Escape(text)
 	if more {
-		out += "[gray]…[-]"
+		out += "[muted]…[-]"
 	}
 
 	return out

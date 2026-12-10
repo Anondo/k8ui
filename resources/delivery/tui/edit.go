@@ -100,7 +100,7 @@ func (e *editSession) start() {
 
 		e.n.Queue(func() {
 			if err != nil {
-				e.n.Notify("[red]✗ " + tview.Escape(err.Error()) + "[-]")
+				e.n.Notify("[bad]✗ " + tview.Escape(err.Error()) + "[-]")
 				return
 			}
 			e.original = text
@@ -115,18 +115,18 @@ func (e *editSession) open(text, note string) {
 
 	edited, err := e.edit(noteComment(note) + text)
 	if err != nil {
-		e.n.Notify("[red]✗ couldn't run your editor: " + tview.Escape(shorten(err.Error(), 90)+editorHint(err)) + "[-]")
+		e.n.Notify("[bad]✗ couldn't run your editor: " + tview.Escape(shorten(err.Error(), 90)+editorHint(err)) + "[-]")
 		return
 	}
 	edited = stripNote(edited)
 
 	switch {
 	case strings.TrimSpace(edited) == "":
-		e.n.Notify("[gray]edit of " + tview.Escape(e.ref) + " cancelled[-]")
+		e.n.Notify("[muted]edit of " + tview.Escape(e.ref) + " cancelled[-]")
 	case edited == text && note != "":
-		e.n.Notify("[gray]edit of " + tview.Escape(e.ref) + " cancelled: nothing saved[-]")
+		e.n.Notify("[muted]edit of " + tview.Escape(e.ref) + " cancelled: nothing saved[-]")
 	case sameYAML(edited, e.original):
-		e.n.Notify("[gray]no changes to " + tview.Escape(e.ref) + "[-]")
+		e.n.Notify("[muted]no changes to " + tview.Escape(e.ref) + "[-]")
 	default:
 		e.check(edited)
 	}
@@ -178,7 +178,7 @@ func (e *editSession) edit(content string) (string, error) {
 // check validates the edit on the server without saving it, then shows the diff to confirm.
 func (e *editSession) check(edited string) {
 
-	e.n.Notify("[yellow]⟳ checking the edit of " + tview.Escape(e.ref) + "…[-]")
+	e.n.Notify("[warn]⟳ checking the edit of " + tview.Escape(e.ref) + "…[-]")
 
 	e.apply(edited, true, func() {
 		e.n.Notify("") // checked: the dialog takes over
@@ -196,7 +196,7 @@ func (e *editSession) check(edited string) {
 func (e *editSession) save(edited string) {
 
 	e.apply(edited, false, func() {
-		e.n.Notify("[green]✓ saved " + tview.Escape(e.ref) + "[-]")
+		e.n.Notify("[good]✓ saved " + tview.Escape(e.ref) + "[-]")
 		if e.done != nil {
 			e.done()
 		}
@@ -239,7 +239,7 @@ func (e *editSession) conflict(edited string) {
 
 		e.n.Queue(func() {
 			if err != nil {
-				e.n.Notify("[red]✗ " + tview.Escape(e.ref) + " changed since you opened it, and reloading it failed: " + tview.Escape(err.Error()) + "[-]")
+				e.n.Notify("[bad]✗ " + tview.Escape(e.ref) + " changed since you opened it, and reloading it failed: " + tview.Escape(err.Error()) + "[-]")
 				return
 			}
 
@@ -389,21 +389,21 @@ func diffDetails(a, b string) []string {
 		// The line above a run of changes says where it is.
 		if i > 0 && all[i-1].op == ' ' {
 			if len(out) > 0 {
-				out = append(out, "[gray]…[-]")
+				out = append(out, "[muted]…[-]")
 			}
-			out = append(out, "[gray]  "+tview.Escape(all[i-1].text)+"[-]")
+			out = append(out, "[muted]  "+tview.Escape(all[i-1].text)+"[-]")
 		}
 
-		color := "green"
+		color := "good"
 		if l.op == '-' {
-			color = "red"
+			color = "bad"
 		}
 		out = append(out, "["+color+"]"+string(l.op)+" "+tview.Escape(l.text)+"[-]")
 		shown++
 	}
 
 	if total > shown {
-		out = append(out, fmt.Sprintf("[gray]… and %d more changed lines[-]", total-shown))
+		out = append(out, fmt.Sprintf("[muted]… and %d more changed lines[-]", total-shown))
 	}
 
 	return out

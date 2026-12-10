@@ -200,15 +200,15 @@ func (l *liveScreen) status() {
 	text := ""
 	switch {
 	case loaded && denied == len(l.watchers):
-		text = "[red]no access[-]"
+		text = "[bad]no access[-]"
 	case reconnecting:
-		text = "[yellow]⟳ reconnecting…[-]"
+		text = "[warn]⟳ reconnecting…[-]"
 	case polling && l.poll > 0:
-		text = "[gray]polling every " + l.poll.String() + "[-]"
+		text = "[muted]polling every " + l.poll.String() + "[-]"
 	case polling:
-		text = "[gray]not live: refresh with r[-]"
+		text = "[muted]not live: refresh with r[-]"
 	case loaded:
-		text = "[green]●[-]"
+		text = "[good]●[-]"
 	}
 
 	l.n.SetLive(l.screen, text)

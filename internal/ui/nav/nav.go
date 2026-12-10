@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Anondo/k8ui/internal/ui/theme"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -34,6 +35,7 @@ type Screen struct {
 type Navigator struct {
 	app   *tview.Application
 	frame *tview.Flex
+	root  *frame // frame, colouring the focused panel's border as it draws
 	pages *tview.Pages
 	keys  *tview.TextView
 	stack []*Screen
@@ -64,6 +66,9 @@ type Navigator struct {
 	modal      tview.Primitive // open dialog, if any; it gets all keys except Esc
 	modalFocus tview.Primitive // focus to restore when the dialog closes
 	modalEsc   func()          // runs on Esc instead of closing the dialog, if set
+	modalPanel tview.Primitive // the dialog's focused part, for the focus border
+
+	focused tview.Primitive // the panel last drawn with the focus border colour
 
 	dock       tview.Primitive // optional panel under the screens, e.g. the kubectl commands (see SetDock)
 	dockHeight int
@@ -105,6 +110,7 @@ func New(app *tview.Application, header tview.Primitive, interval time.Duration)
 	n.frame = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(top, 11, 1, false). // ~fixed height row for top
 		AddItem(n.pages, 0, 1, true)
+	n.root = &frame{Flex: n.frame, n: n}
 
 	n.frame.SetBorder(true)
 
@@ -146,7 +152,35 @@ func (n *Navigator) refreshTop(manual bool) {
 
 // Root returns the primitive to pass to app.SetRoot.
 func (n *Navigator) Root() tview.Primitive {
-	return n.frame
+	return n.root
+}
+
+// frame draws the navigator, first giving the focused panel the theme's focus border.
+type frame struct {
+	*tview.Flex
+	n *Navigator
+}
+
+// Draw colours the focused panel's border, then draws the frame.
+func (f *frame) Draw(screen tcell.Screen) {
+	f.n.colorFocus(f.n.focusedPanel())
+	f.Flex.Draw(screen)
+}
+
+// focusedPanel returns the dialog's or the top screen's panel that has focus, or nil; it asks the panels, since the app is locked while drawing.
+func (n *Navigator) focusedPanel() tview.Primitive {
+
+	candidates := []tview.Primitive{n.modalPanel}
+	if top := n.top(); top != nil {
+		candidates = append(candidates, top.Focus...)
+	}
+
+	for _, p := range candidates {
+		if p != nil && p.HasFocus() {
+			return p
+		}
+	}
+	return nil
 }
 
 // Queue runs f on the UI goroutine and redraws, waiting until it has run; call it only from
@@ -350,7 +384,7 @@ func (n *Navigator) ShowModal(p, focus tview.Primitive) {
 
 	n.CloseModal()
 
-	n.modal = p
+	n.modal, n.modalPanel = p, focus
 	n.modalFocus = n.app.GetFocus()
 	n.modalEsc = nil
 	n.pages.AddPage("modal", p, true, true)
@@ -365,7 +399,7 @@ func (n *Navigator) CloseModal() {
 	}
 
 	n.pages.RemovePage("modal")
-	n.modal = nil
+	n.modal, n.modalPanel = nil, nil
 	n.modalEsc = nil
 	if n.modalFocus != nil {
 		n.app.SetFocus(n.modalFocus)
@@ -564,14 +598,14 @@ func (n *Navigator) renderTitle() {
 
 	switch {
 	case n.inflight > 0:
-		title += " · [yellow]⟳ refreshing…[-]"
+		title += " · [warn]⟳ refreshing…[-]"
 	case n.notice != "":
 		title += " · " + n.notice
 	case n.updated.IsZero():
 	case n.failed:
-		title += " · [red]⚠ refresh failed " + n.updated.Format("15:04:05") + "[-]"
+		title += " · [bad]⚠ refresh failed " + n.updated.Format("15:04:05") + "[-]"
 	default:
-		title += " · [green]✓ refreshed " + n.updated.Format("15:04:05") + "[-]"
+		title += " · [good]✓ refreshed " + n.updated.Format("15:04:05") + "[-]"
 	}
 
 	n.frame.SetTitle(title + " ")
@@ -597,6 +631,29 @@ func keysBoxWidth(text string, width int) int {
 		need = max(need, tview.TaggedStringWidth(line))
 	}
 	return min(max(need+2, width/4), width/2)
+}
+
+// bordered is a primitive whose border colour can be read and set (every tview Box).
+type bordered interface {
+	GetBorderColor() tcell.Color
+	SetBorderColor(tcell.Color) *tview.Box
+}
+
+// colorFocus gives the newly focused panel the theme's focus border, and the previous one its plain border back; custom borders (e.g. a red danger dialog) are left alone.
+func (n *Navigator) colorFocus(focus tview.Primitive) {
+
+	if focus == n.focused {
+		return
+	}
+	t := theme.Current()
+
+	if b, ok := n.focused.(bordered); ok && b.GetBorderColor() == t.FocusBorder {
+		b.SetBorderColor(t.Border)
+	}
+	if b, ok := focus.(bordered); ok && b.GetBorderColor() == t.Border {
+		b.SetBorderColor(t.FocusBorder)
+	}
+	n.focused = focus
 }
 
 // handleKey implements the global keys: Tab/Shift+Tab, Esc, r and q, plus keys added with BindKey.

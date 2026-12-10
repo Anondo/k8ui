@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Anondo/k8ui/internal/ui/theme"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -13,10 +14,10 @@ import (
 func NewInput(onChange func(string)) *tview.InputField {
 	return tview.NewInputField().
 		SetLabel("Filter: ").
-		SetLabelColor(tcell.ColorYellow).
+		SetLabelColor(theme.Current().Accent).
 		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor).
 		SetPlaceholder("type to narrow the list · Enter keep · Esc clear").
-		SetPlaceholderTextColor(tcell.ColorGray).
+		SetPlaceholderTextColor(theme.Current().Muted).
 		SetChangedFunc(onChange)
 }
 
@@ -88,7 +89,7 @@ func (f *List) Title(title string, shown, total int) string {
 	if f.text == "" {
 		return title
 	}
-	return fmt.Sprintf("%s (%d of %d) [yellow]/%s[-] ", strings.TrimRight(title, " "), shown, total, tview.Escape(f.text))
+	return fmt.Sprintf("%s (%d of %d) [accent]/%s[-] ", strings.TrimRight(title, " "), shown, total, tview.Escape(f.text))
 }
 
 // Keys returns an input capture that opens the box on / and hands other keys to next (nil for none).

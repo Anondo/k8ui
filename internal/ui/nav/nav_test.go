@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anondo/k8ui/internal/ui/theme"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -334,7 +335,7 @@ func TestOnModalEsc(t *testing.T) {
 func TestHelpPopup(t *testing.T) {
 
 	n, app := newTestNav(t)
-	n.SetGlobalHelp("[yellow]Global[-]\n  q  Quit\n")
+	n.SetGlobalHelp("[accent]Global[-]\n  q  Quit\n")
 	n.Push(&Screen{Name: "Logs", View: tview.NewBox(), Help: "  f  Follow\n"})
 
 	n.handleKey(runeKey('?'))
@@ -408,8 +409,8 @@ func TestNotifyAndBadge(t *testing.T) {
 	n, _ := newTestNav(t)
 	n.Push(&Screen{Name: "main", View: tview.NewBox()})
 
-	n.SetBadge("[green]⇄ 1 forward[-]")
-	n.Notify("[green]✓ switched[-]")
+	n.SetBadge("[good]⇄ 1 forward[-]")
+	n.Notify("[good]✓ switched[-]")
 
 	got := title(n)
 	if !strings.Contains(got, "⇄ 1 forward") || !strings.Contains(got, "✓ switched") {
@@ -478,11 +479,11 @@ func TestModeFollowsTheBreadcrumb(t *testing.T) {
 
 	n, _ := newTestNav(t)
 	n.Push(&Screen{Name: "web", View: tview.NewBox()})
-	n.SetBadge("[green]⇄ 1 forward[-]")
+	n.SetBadge("[good]⇄ 1 forward[-]")
 
 	// Right after the breadcrumb, before the badge, so a narrow title can't cut it off.
-	n.SetMode("[yellow]read-only[-]")
-	if got := title(n); !strings.HasPrefix(got, " K8UI › web · [yellow]read-only[-] · ") || strings.Index(got, "read-only") > strings.Index(got, "forward") {
+	n.SetMode("[warn]read-only[-]")
+	if got := title(n); !strings.HasPrefix(got, " K8UI › web · [warn]read-only[-] · ") || strings.Index(got, "read-only") > strings.Index(got, "forward") {
 		t.Errorf("title = %q, want read-only right after the breadcrumb", got)
 	}
 
@@ -550,5 +551,59 @@ func TestDock(t *testing.T) {
 	n.ShowDock(true)
 	if n.frame.GetItemCount() != 3 || n.frame.GetItem(2) != other {
 		t.Fatal("SetDock should replace the dock")
+	}
+}
+
+func TestFocusedPanelGetsTheFocusBorder(t *testing.T) {
+
+	t.Cleanup(func() { theme.Apply(theme.Default) })
+	batman, _ := theme.Get("batman")
+	theme.Apply(batman)
+
+	n, app := newTestNav(t)
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(screen.Fini)
+	screen.SetSize(80, 30)
+	draw := func() { n.Root().SetRect(0, 0, 80, 30); n.Root().Draw(screen) }
+
+	left, right := tview.NewBox().SetBorder(true), tview.NewBox().SetBorder(true)
+	danger := tview.NewBox().SetBorder(true).SetBorderColor(batman.Bad)
+	n.Push(&Screen{Name: "main", View: tview.NewFlex().AddItem(left, 0, 1, true).AddItem(right, 0, 1, false).AddItem(danger, 0, 1, false), Focus: []tview.Primitive{left, right, danger}})
+
+	draw()
+	if left.GetBorderColor() != batman.FocusBorder || right.GetBorderColor() != batman.Border {
+		t.Fatalf("focused %v, other %v; want the focus colour only on the focused panel", left.GetBorderColor(), right.GetBorderColor())
+	}
+
+	// Moving focus moves the colour.
+	app.SetFocus(right)
+	draw()
+	if left.GetBorderColor() != batman.Border || right.GetBorderColor() != batman.FocusBorder {
+		t.Fatalf("after Tab: left %v, right %v", left.GetBorderColor(), right.GetBorderColor())
+	}
+
+	// A panel with its own border colour keeps it, focused or not.
+	app.SetFocus(danger)
+	draw()
+	app.SetFocus(left)
+	draw()
+	if danger.GetBorderColor() != batman.Bad {
+		t.Errorf("the danger panel's red border became %v", danger.GetBorderColor())
+	}
+
+	// A dialog's panel is coloured while it's open.
+	dialog := tview.NewBox().SetBorder(true)
+	n.ShowModal(dialog, dialog)
+	draw()
+	if dialog.GetBorderColor() != batman.FocusBorder || left.GetBorderColor() != batman.Border {
+		t.Errorf("dialog %v, left %v; want the dialog to have the focus colour", dialog.GetBorderColor(), left.GetBorderColor())
+	}
+	n.CloseModal()
+	draw()
+	if left.GetBorderColor() != batman.FocusBorder {
+		t.Errorf("focus didn't come back to the panel's border after the dialog closed")
 	}
 }

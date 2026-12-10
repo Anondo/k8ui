@@ -9,7 +9,7 @@ import (
 	"github.com/rivo/tview"
 )
 
-// colourTag matches tview colour tags like [yellow] and [-].
+// colourTag matches tview colour tags like [warn] and [-].
 var colourTag = regexp.MustCompile(`\[[a-z:-]*\]`)
 
 // keysBoxLines is how many lines the Keys box shows (the header row is 11 high, less the border).

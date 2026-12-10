@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/Anondo/k8ui/internal/ui/theme"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -36,10 +37,10 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 	width := confirmWidth
 	var prompt func(int) []string
 	if heavy {
-		lines = append(lines, "", "[red]This can't be undone.[-]")
+		lines = append(lines, "", "[bad]This can't be undone.[-]")
 		width, prompt = typedWidth(c.title, c.typed), typedPrompt(c.typed)
 	} else {
-		lines = append(lines, "", "[gray]y confirms · Esc or n cancels[-]")
+		lines = append(lines, "", "[muted]y confirms · Esc or n cancels[-]")
 	}
 
 	confirm := func() {
@@ -227,7 +228,7 @@ func showDialog(n *nav.Navigator, title string, info *tview.TextView, prompt fun
 	f.box.AddItem(form, 0, 0, true)
 	f.box.SetBorder(true)
 	if red {
-		f.box.SetBorderColor(tcell.ColorRed).SetTitleColor(tcell.ColorRed)
+		f.box.SetBorderColor(theme.Current().Bad).SetTitleColor(theme.Current().Bad)
 	}
 
 	f.col.AddItem(nil, 0, 1, false).AddItem(f.box, 0, 0, true).AddItem(nil, 0, 1, false)

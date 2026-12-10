@@ -63,7 +63,7 @@ func TestListNarrowsKeepsAndClears(t *testing.T) {
 	if *changes != 1 {
 		t.Errorf("changes = %d after the same text, want 1", *changes)
 	}
-	if got, want := f.Title(" Values ", 1, 3), " Values (1 of 3) [yellow]/BIN[-] "; got != want {
+	if got, want := f.Title(" Values ", 1, 3), " Values (1 of 3) [accent]/BIN[-] "; got != want {
 		t.Errorf("Title = %q, want %q", got, want)
 	}
 

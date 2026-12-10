@@ -73,7 +73,7 @@ func LogsScreen(n *nav.Navigator, d Deps, namespace, pod string) *nav.Screen {
 		SetWrap(true).
 		SetMaxLines(logMaxLines)
 	l.view.SetBorder(true)
-	l.view.SetText("[yellow]loading containers...[-]")
+	l.view.SetText("[warn]loading containers...[-]")
 	l.view.SetInputCapture(l.handleKey)
 	l.view.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
 		if action == tview.MouseScrollUp {
@@ -132,7 +132,7 @@ func (l *logsView) loadContainers(content *tview.Flex, screen *nav.Screen) {
 		}
 
 		if len(cs) == 0 {
-			l.view.SetText("[gray]pod has no containers[-]")
+			l.view.SetText("[muted]pod has no containers[-]")
 			return
 		}
 
@@ -245,7 +245,7 @@ func (l *logsView) fillList() {
 
 		name := tview.Escape(c.Name)
 		if c.Init {
-			name = "[gray]init:[-]" + name
+			name = "[muted]init:[-]" + name
 		}
 
 		l.list.SetCell(row, 0, newCell(name, tcell.StyleDefault).SetMaxWidth(nameW))
@@ -277,7 +277,7 @@ func (l *logsView) start(manual bool) {
 	l.streamCancel = cancel
 
 	l.lines = 0
-	l.view.SetText("[yellow]connecting...[-]")
+	l.view.SetText("[warn]connecting...[-]")
 	if l.follow {
 		l.view.ScrollToEnd()
 	}
@@ -412,13 +412,13 @@ func (l *logsView) write(text string, count int) {
 func (l *logsView) ended() {
 
 	if l.lines == 0 {
-		l.view.SetText("[gray]no log output[-]")
+		l.view.SetText("[muted]no log output[-]")
 		return
 	}
 
-	msg := "[gray]— stream ended (r to reconnect) —[-]\n"
+	msg := "[muted]— stream ended (r to reconnect) —[-]\n"
 	if l.previous {
-		msg = "[gray]— end of previous instance logs —[-]\n"
+		msg = "[muted]— end of previous instance logs —[-]\n"
 	}
 
 	l.write(msg, 0)
@@ -495,12 +495,12 @@ func (l *logsView) renderTitle() {
 	parts := []string{target}
 
 	if l.follow {
-		parts = append(parts, "[green]following[-]")
+		parts = append(parts, "[good]following[-]")
 	} else {
-		parts = append(parts, "[yellow]paused[-]")
+		parts = append(parts, "[warn]paused[-]")
 	}
 	if l.previous {
-		parts = append(parts, "[yellow]previous[-]")
+		parts = append(parts, "[warn]previous[-]")
 	}
 	if l.timestamps {
 		parts = append(parts, "timestamps")
@@ -533,14 +533,14 @@ func formatLogLine(s string) string {
 // stateText colours a container state: running green, waiting yellow (red when crashing), terminated gray (red on error).
 func stateText(state string) string {
 
-	color := "gray"
+	color := "muted"
 	switch {
 	case state == "Running":
-		color = "green"
+		color = "good"
 	case strings.Contains(state, "CrashLoopBackOff"), strings.Contains(state, "Error"), strings.Contains(state, "ImagePull"):
-		color = "red"
+		color = "bad"
 	case strings.HasPrefix(state, "Waiting"):
-		color = "yellow"
+		color = "warn"
 	}
 
 	return "[" + color + "]" + tview.Escape(state) + "[-]"

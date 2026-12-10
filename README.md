@@ -38,6 +38,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 | **Safe actions** | Rollout restart, scale, delete, cordon and drain, each confirmed first | `a`, or `R` `S` `d` `C` `D` |
 | **kubectl commands** | A panel listing the kubectl command for everything k8ui runs | `H` |
 | **Context switching** | Switch kubeconfig contexts without restarting | `K` |
+| **Themes** | 12 named colour themes with a live preview; your pick is remembered | `T` |
 | **Mouse** | Click to select, double-click to open, click anything in the Keys box to run it | |
 
 <details>
@@ -81,6 +82,28 @@ Press `H` (or click it in the Keys box), or start with `--show-commands`, to doc
 - Actions show the command you'd type, such as `kubectl scale deployments api -n shop --replicas=3` or `kubectl drain node-1 --ignore-daemonsets`, not the API calls behind them. A command repeated soon after is counted (`×3`) rather than listed again.
 - Commands leave out `--context`; a `# context dev` line marks which context the commands after it ran against.
 - Secret values never appear. The mouse wheel scrolls back through the last 500 commands.
+</details>
+
+<details>
+<summary><b>Themes</b>: pick a look</summary>
+
+Press `T` (or click it in the Keys box) to pick a theme. ↑/↓ previews each one beside the list in its own colours, `Enter` applies it and `Esc` keeps the one you have. Your port-forwards, the cluster connection and the kubectl commands panel carry on; k8ui goes back to the overview in the new colours.
+
+| Theme | Look |
+|---|---|
+| `default` | Your terminal's own colours, as k8ui has always looked |
+| `nord`, `dracula`, `gruvbox`, `catppuccin` | The popular editor palettes |
+| `solarized-dark`, `solarized-light` | Solarized, for dark and light terminals |
+| `mono` | Greyscale |
+| `batman`, `ironman`, `doctor-doom`, `captain-america` | Superhero colours |
+
+Themes set colours, borders and how the selected row is drawn. Every named theme is tested for readable contrast. Your pick is saved to `~/.k8ui/config.yaml` (`%AppData%\k8ui\config.yaml` on Windows), which can also be edited by hand:
+
+```yaml
+theme: nord
+```
+
+`--theme <name>` uses a theme for one run without saving it. If the settings file can't be read or names an unknown theme, k8ui starts in the default theme and says why in the title.
 </details>
 
 ## How to install
@@ -175,6 +198,7 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `--refresh` | `5s` | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch; at least `1s` (`0`: only on `r`) |
 | `--read-only` | off | Only look: no editing, deleting, restarting, scaling or node actions |
 | `--show-commands` | off | Start with the panel of kubectl commands k8ui runs open (`H` shows or hides it) |
+| `--theme` | the one picked with `T`, else `default` | Colour theme for this run, not saved (see [Themes](#features)) |
 | `-v`, `--version` | | Print the version and exit |
 
 ### Finding your way around
@@ -199,6 +223,7 @@ Every screen shows its main keys in the Keys box. Press **?** to see them all.
 | `F` | Port-forwards |
 | `K` | Switch kubeconfig context (stops port-forwards) |
 | `H` | Show / hide the kubectl commands k8ui runs |
+| `T` | Pick a colour theme (saved for next time) |
 | `?` | All keys for this screen |
 | `q` / `Q` | Quit (stops port-forwards) |
 

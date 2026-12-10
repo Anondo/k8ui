@@ -41,7 +41,7 @@ func (c *Cluster) ClusterInfo() (*tview.TextView, error) {
 	}
 
 	c.info = clusterInfo
-	c.version = "[yellow]loading...[-]"
+	c.version = "[warn]loading...[-]"
 	c.loading = true // the caller starts LoadVersion
 
 	c.box = tview.NewTextView().
@@ -67,7 +67,7 @@ func (c *Cluster) LoadVersion(queue func(func()), done func(error)) {
 
 	text := tview.Escape(ver)
 	if err != nil {
-		text = "[red]unreachable: " + tview.Escape(err.Error()) + "[-]"
+		text = "[bad]unreachable: " + tview.Escape(err.Error()) + "[-]"
 	}
 
 	queue(func() {

@@ -36,7 +36,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 	usage := tview.NewTextView().
 		SetDynamicColors(true).
 		SetWrap(false).
-		SetText("[yellow]loading...[-]")
+		SetText("[warn]loading...[-]")
 	usage.
 		SetBorder(true).
 		SetTitle(" Usage ")
@@ -66,7 +66,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 					usage.SetTitle(" Usage ")
 					usage.SetText(renderUsage(u))
 				case hasUsage:
-					usage.SetTitle(" Usage [red](refresh failed)[-] ")
+					usage.SetTitle(" Usage [bad](refresh failed)[-] ")
 				default:
 					usage.SetText(errorText("failed to load node usage", err))
 				}
@@ -148,7 +148,7 @@ func computeLine(r domain.ResourceUsage, metricsErr error, format func(int64) st
 
 	line := bar(barPct) + " " + strings.Join(parts, " · ")
 	if metricsErr != nil {
-		line += " · [gray]live usage unavailable[-]"
+		line += " · [muted]live usage unavailable[-]"
 	}
 
 	return line
@@ -158,7 +158,7 @@ func computeLine(r domain.ResourceUsage, metricsErr error, format func(int64) st
 func diskLine(d domain.ResourceUsage, diskErr error) string {
 
 	if diskErr != nil || d.Used < 0 {
-		line := "[gray]usage unavailable[-]"
+		line := "[muted]usage unavailable[-]"
 		if d.Total > 0 {
 			line = fmt.Sprintf("capacity %s · %s", formatBytes(d.Total), line)
 		}
@@ -173,14 +173,14 @@ func diskLine(d domain.ResourceUsage, diskErr error) string {
 // statusLine renders readiness, schedulability and kubelet version.
 func statusLine(u *domain.NodeUsage) string {
 
-	ready := "[green]Ready[-]"
+	ready := "[good]Ready[-]"
 	if !u.Ready {
-		ready = "[red]NotReady[-]"
+		ready = "[bad]NotReady[-]"
 	}
 
-	sched := "[green]Schedulable[-]"
+	sched := "[good]Schedulable[-]"
 	if !u.Schedulable {
-		sched = "[yellow]Cordoned[-]"
+		sched = "[warn]Cordoned[-]"
 	}
 
 	return ready + " · " + sched + " · kubelet " + tview.Escape(u.KubeletVersion)
@@ -197,15 +197,15 @@ func bar(pct int) string {
 		filled = 0
 	}
 
-	color := "green"
+	color := "good"
 	switch {
 	case pct >= 90:
-		color = "red"
+		color = "bad"
 	case pct >= 70:
-		color = "yellow"
+		color = "warn"
 	}
 
-	return "[" + color + "]" + strings.Repeat("█", filled) + "[-][gray]" + strings.Repeat("░", barWidth-filled) + "[-]"
+	return "[" + color + "]" + strings.Repeat("█", filled) + "[-][muted]" + strings.Repeat("░", barWidth-filled) + "[-]"
 }
 
 // percent returns a/b as a rounded integer percentage (0 when b is 0).

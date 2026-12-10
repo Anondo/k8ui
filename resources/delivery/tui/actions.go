@@ -7,6 +7,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/Anondo/k8ui/internal/ui/theme"
 	"github.com/rivo/tview"
 )
 
@@ -99,15 +100,15 @@ func showActionMenu(n *nav.Navigator, kind domain.Kind, r domain.Row, acts []act
 	target := objectRef(kind, r.Name)
 
 	if len(acts) == 0 {
-		n.Notify("[yellow]no actions for " + tview.Escape(target) + "[-]")
+		n.Notify("[warn]no actions for " + tview.Escape(target) + "[-]")
 		return
 	}
 
 	list := tview.NewList().
 		ShowSecondaryText(false).
 		SetHighlightFullLine(true).
-		SetSelectedBackgroundColor(tview.Styles.PrimaryTextColor).
-		SetSelectedTextColor(tview.Styles.PrimitiveBackgroundColor)
+		SetSelectedBackgroundColor(theme.Current().SelectionBg).
+		SetSelectedTextColor(theme.Current().SelectionFg)
 
 	width := len([]rune(target)) + 14
 	for _, a := range acts {
@@ -186,13 +187,13 @@ func podDeleteDetails(ownerKind, owner, phase string, err error) ([]string, bool
 
 	switch {
 	case err != nil:
-		return []string{"[yellow]Couldn't check whether a controller will replace this pod.[-]"}, true
+		return []string{"[warn]Couldn't check whether a controller will replace this pod.[-]"}, true
 	case ownerKind == "" && finished:
-		return []string{"[yellow]No controller owns this pod and it has finished (" + phase + "): its logs are lost.[-]"}, true
+		return []string{"[warn]No controller owns this pod and it has finished (" + phase + "): its logs are lost.[-]"}, true
 	case ownerKind == "":
-		return []string{"[yellow]No controller owns this pod: it won't come back.[-]"}, true
+		return []string{"[warn]No controller owns this pod: it won't come back.[-]"}, true
 	case finished:
-		return []string{"[yellow]Owned by " + by + ", but it has finished (" + phase + "): nothing replaces it, and its logs are lost.[-]"}, true
+		return []string{"[warn]Owned by " + by + ", but it has finished (" + phase + "): nothing replaces it, and its logs are lost.[-]"}, true
 	case ownerKind == "ReplicaSet" || ownerKind == "StatefulSet" || ownerKind == "DaemonSet":
 		return []string{"Managed by " + by + ": a new pod will replace it."}, false
 	case ownerKind == "Job":
@@ -247,10 +248,10 @@ func runActionSaying(n *nav.Navigator, change func(ctx context.Context) (string,
 
 		n.Queue(func() {
 			if err != nil {
-				n.Notify(fmt.Sprintf("[red]✗ %s[-]", tview.Escape(err.Error())))
+				n.Notify(fmt.Sprintf("[bad]✗ %s[-]", tview.Escape(err.Error())))
 				return
 			}
-			n.Notify("[green]✓ " + tview.Escape(success) + "[-]")
+			n.Notify("[good]✓ " + tview.Escape(success) + "[-]")
 			if done != nil {
 				done()
 			}

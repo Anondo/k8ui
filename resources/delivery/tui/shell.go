@@ -25,7 +25,7 @@ func openShell(n *nav.Navigator, d Deps, namespace, pod string) {
 		n.Queue(func() {
 
 			if err != nil {
-				n.Notify("[red]⚠ " + tview.Escape(err.Error()) + "[-]")
+				n.Notify("[bad]⚠ " + tview.Escape(err.Error()) + "[-]")
 				return
 			}
 
@@ -44,7 +44,7 @@ func openShell(n *nav.Navigator, d Deps, namespace, pod string) {
 
 			switch len(running) {
 			case 0:
-				n.Notify("[red]⚠ " + tview.Escape(pod) + " has no containers to shell into[-]")
+				n.Notify("[bad]⚠ " + tview.Escape(pod) + " has no containers to shell into[-]")
 			case 1:
 				runShell(n, d, namespace, pod, running[0].Name)
 			default:
@@ -127,17 +127,17 @@ func runShell(n *nav.Navigator, d Deps, namespace, pod, container string) {
 
 	switch {
 	case !suspended:
-		n.Notify("[red]⚠ could not hand over the terminal for a shell[-]")
+		n.Notify("[bad]⚠ could not hand over the terminal for a shell[-]")
 	case err != nil && noShell(err):
-		n.Notify("[red]⚠ no shell in " + target + ": the image has no /bin/sh (e.g. distroless)[-]")
+		n.Notify("[bad]⚠ no shell in " + target + ": the image has no /bin/sh (e.g. distroless)[-]")
 	case err != nil:
-		n.Notify("[red]⚠ shell in " + target + " failed: " + tview.Escape(shorten(err.Error(), 90)) + "[-]")
+		n.Notify("[bad]⚠ shell in " + target + " failed: " + tview.Escape(shorten(err.Error(), 90)) + "[-]")
 	case code == 126 || code == 127:
-		n.Notify(fmt.Sprintf("[red]⚠ no usable shell in %s (exit %d): the image may not include /bin/sh[-]", target, code))
+		n.Notify(fmt.Sprintf("[bad]⚠ no usable shell in %s (exit %d): the image may not include /bin/sh[-]", target, code))
 	case code != 0:
-		n.Notify(fmt.Sprintf("[gray]shell in %s exited with code %d[-]", target, code))
+		n.Notify(fmt.Sprintf("[muted]shell in %s exited with code %d[-]", target, code))
 	default:
-		n.Notify("[gray]shell in " + target + " closed[-]")
+		n.Notify("[muted]shell in " + target + " closed[-]")
 	}
 }
 

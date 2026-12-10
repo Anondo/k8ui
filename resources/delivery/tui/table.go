@@ -9,6 +9,7 @@ import (
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/filter"
 	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/Anondo/k8ui/internal/ui/theme"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"k8s.io/apimachinery/pkg/util/duration"
@@ -127,7 +128,7 @@ func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable 
 		return nil
 	})
 
-	t.SetMessage("[yellow]loading...[-]")
+	t.SetMessage("[warn]loading...[-]")
 
 	return t
 }
@@ -153,7 +154,7 @@ func (t *ResourceTable) titleText() string {
 	if t.filter == "" {
 		return t.title
 	}
-	return fmt.Sprintf("%s (%d of %d) [yellow]/%s[-] ",
+	return fmt.Sprintf("%s (%d of %d) [accent]/%s[-] ",
 		strings.TrimRight(t.title, " "), len(t.rows), len(t.all), tview.Escape(t.filter))
 }
 
@@ -219,7 +220,7 @@ func (t *ResourceTable) cycleSort() {
 		t.setSort(serverOrder)
 		// Server order looks like the unsorted start, so say that o got there.
 		if t.notice != nil {
-			t.notice("[gray]sorted: server order[-]")
+			t.notice("[muted]sorted: server order[-]")
 		}
 		return
 	}
@@ -331,7 +332,7 @@ func (t *ResourceTable) render(fallback int) {
 			if t.sort.desc {
 				arrow = "▼"
 			}
-			text += " [yellow]" + arrow + "[-]"
+			text += " [accent]" + arrow + "[-]"
 		}
 		t.view.SetCell(0, col, newCell(text, tcell.StyleDefault.Bold(true)).SetSelectable(false))
 	}
@@ -344,9 +345,9 @@ func (t *ResourceTable) render(fallback int) {
 	}
 
 	if len(t.rows) == 0 {
-		msg := "[gray]no resources found[-]"
+		msg := "[muted]no resources found[-]"
 		if len(t.all) > 0 {
-			msg = "[gray]nothing matches /" + tview.Escape(t.filter) + " · Esc clears the filter[-]"
+			msg = "[muted]nothing matches /" + tview.Escape(t.filter) + " · Esc clears the filter[-]"
 		}
 		t.view.SetCell(1, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 		setRowsSelectable(t.view, false)
@@ -516,15 +517,14 @@ func loadErr(ctx context.Context, err error) error {
 
 // errorText formats an error as escaped red text for tview.
 func errorText(prefix string, err error) string {
-	return "[red]" + tview.Escape(prefix+": "+err.Error()) + "[-]"
+	return "[bad]" + tview.Escape(prefix+": "+err.Error()) + "[-]"
 }
 
-// selectedRowStyle highlights the selected row with explicit colours, matching tview's lists. tview's default
-// inverts each cell, and cells using the terminal's default colour then get the terminal's default background,
-// which lets iTerm background images show through the highlighted row.
-var selectedRowStyle = tcell.StyleDefault.
-	Background(tview.Styles.PrimaryTextColor).
-	Foreground(tview.Styles.PrimitiveBackgroundColor)
+// selectedRowStyle highlights the selected row with the theme's explicit colours. tview's default inverts each cell,
+// and cells using the terminal's default colour then get its default background, letting iTerm background images through.
+func selectedRowStyle() tcell.Style {
+	return theme.Current().Selection()
+}
 
 // setRowsSelectable turns row selection on, or off while a table only shows a message: tview's ↓ loops forever when no cell can be selected.
 func setRowsSelectable(view *tview.Table, on bool) {
@@ -538,7 +538,7 @@ func newSelectableTable() *tview.Table {
 	table := tview.NewTable().
 		SetBorders(false).
 		SetSelectable(true, false).
-		SetSelectedStyle(selectedRowStyle)
+		SetSelectedStyle(selectedRowStyle())
 
 	table.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
 		if action != tview.MouseLeftDoubleClick || !table.InRect(event.Position()) {
@@ -557,10 +557,10 @@ func newSelectableTable() *tview.Table {
 	return table
 }
 
-// newCell returns a left-aligned, expanding table cell.
+// newCell returns a left-aligned, expanding table cell in the theme's colours where style leaves them default.
 func newCell(text string, style tcell.Style) *tview.TableCell {
 	return tview.NewTableCell(text).
-		SetStyle(style).
+		SetStyle(theme.Current().Fill(style)).
 		SetExpansion(1).
 		SetAlign(tview.AlignLeft)
 }

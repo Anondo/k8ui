@@ -67,7 +67,7 @@ func (d *DescribePane) Show(kind domain.Kind, namespace, name string) {
 	d.last = &target
 
 	d.view.SetTitle(" Description: " + tview.Escape(name) + " ")
-	d.view.SetText("[yellow]fetching description...[-]")
+	d.view.SetText("[warn]fetching description...[-]")
 	d.view.ScrollToBeginning()
 
 	d.mu.Lock()

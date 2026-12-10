@@ -46,11 +46,11 @@ func colorRow(headers, cells []string) []string {
 		case "READY":
 			color = readyColor(v)
 			switch status {
-			case "gray": // finished pods are never ready; that's expected
+			case "muted": // finished pods are never ready; that's expected
 				color = ""
-			case "yellow": // still starting: not ready yet isn't an error
-				if color == "red" {
-					color = "yellow"
+			case "warn": // still starting: not ready yet isn't an error
+				if color == "bad" {
+					color = "warn"
 				}
 			}
 		case "RESTARTS":
@@ -73,15 +73,15 @@ func statusColor(v string) string {
 	case v == "":
 		return ""
 	case containsAny(v, badStatusMarkers):
-		return "red"
+		return "bad"
 	case strings.Contains(v, "SchedulingDisabled"): // cordoned node, e.g. "Ready,SchedulingDisabled"
-		return "yellow"
+		return "warn"
 	case healthyStatuses[v]:
-		return "green"
+		return "good"
 	case doneStatuses[v]:
-		return "gray"
+		return "muted"
 	case progressStatuses[v], strings.HasPrefix(v, "Init:"): // Init:0/2 while init containers run
-		return "yellow"
+		return "warn"
 	default:
 		return ""
 	}
@@ -103,11 +103,11 @@ func readyColor(v string) string {
 
 	switch {
 	case want == 0:
-		return "gray"
+		return "muted"
 	case ready == 0:
-		return "red"
+		return "bad"
 	case ready < want:
-		return "yellow"
+		return "warn"
 	default:
 		return ""
 	}
@@ -118,7 +118,7 @@ func restartsColor(v string) string {
 
 	count, _, _ := strings.Cut(v, " ")
 	if n, err := strconv.Atoi(count); err == nil && n > 0 {
-		return "yellow"
+		return "warn"
 	}
 	return ""
 }

@@ -65,7 +65,7 @@ func TestResourceTableFirstLoadSelectsFirstRow(t *testing.T) {
 	if got := tbl.View().GetCell(0, 0).Text; got != "NAME" {
 		t.Errorf("header cell = %q, want NAME", got)
 	}
-	if got := tbl.View().GetCell(1, 1).Text; got != "[green]Running[-]" {
+	if got := tbl.View().GetCell(1, 1).Text; got != "[good]Running[-]" {
 		t.Errorf("status cell = %q, want it coloured", got)
 	}
 }
@@ -144,7 +144,7 @@ func TestResourceTableError(t *testing.T) {
 
 	tbl := NewResourceTable(" Pods ", nil)
 	tbl.SetError("failed to load pods", errors.New("boom"))
-	if got := tbl.View().GetCell(0, 0).Text; got != "[red]failed to load pods: boom[-]" {
+	if got := tbl.View().GetCell(0, 0).Text; got != "[bad]failed to load pods: boom[-]" {
 		t.Errorf("with no data the error replaces the table, got %q", got)
 	}
 
@@ -252,7 +252,7 @@ func TestLoadErr(t *testing.T) {
 
 func TestErrorText(t *testing.T) {
 	got := errorText("failed to list pods", errors.New("forbidden: [user]"))
-	if want := "[red]failed to list pods: forbidden: [user[][-]"; got != want {
+	if want := "[bad]failed to list pods: forbidden: [user[][-]"; got != want {
 		t.Errorf("errorText() = %q, want %q", got, want)
 	}
 }
@@ -464,7 +464,7 @@ func TestResourceTableSortKeys(t *testing.T) {
 	if got := shownNames(tbl); got != "pod-a,pod-b,pod-c" {
 		t.Errorf("by name: %s", got)
 	}
-	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [yellow]▲[-]" {
+	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [accent]▲[-]" {
 		t.Errorf("sorted header = %q", got)
 	}
 	if got := selectedName(t, tbl); got != "pod-a" {
@@ -476,7 +476,7 @@ func TestResourceTableSortKeys(t *testing.T) {
 	if got := shownNames(tbl); got != "pod-c,pod-b,pod-a" {
 		t.Errorf("by name reversed: %s", got)
 	}
-	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [yellow]▼[-]" {
+	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [accent]▼[-]" {
 		t.Errorf("reversed header = %q", got)
 	}
 
@@ -488,7 +488,7 @@ func TestResourceTableSortKeys(t *testing.T) {
 	if got := tbl.View().GetCell(0, 0).Text; got != "NAME" {
 		t.Errorf("NAME header = %q, want no arrow", got)
 	}
-	if got := tbl.View().GetCell(0, 1).Text; got != "RESTARTS [yellow]▼[-]" {
+	if got := tbl.View().GetCell(0, 1).Text; got != "RESTARTS [accent]▼[-]" {
 		t.Errorf("RESTARTS header = %q", got)
 	}
 
@@ -627,7 +627,7 @@ func TestResourceTableSortOnLongList(t *testing.T) {
 
 	// Clicking it while scrolled sorts by that column.
 	tbl.View().MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(2, 1, tcell.ButtonPrimary, tcell.ModNone), func(tview.Primitive) {})
-	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [yellow]▲[-]" {
+	if got := tbl.View().GetCell(0, 0).Text; got != "NAME [accent]▲[-]" {
 		t.Errorf("header click while scrolled: NAME header = %q", got)
 	}
 
@@ -673,7 +673,7 @@ func TestMessageOnlyTableTakesKeys(t *testing.T) {
 	for name, empty := range map[string]func(*ResourceTable){
 		"filter matches nothing": func(tbl *ResourceTable) { tbl.setFilter("zzz") },
 		"list became empty":      func(tbl *ResourceTable) { tbl.SetData(podTable()) },
-		"message replaces list":  func(tbl *ResourceTable) { tbl.SetMessage("[red]failed to load pods[-]") },
+		"message replaces list":  func(tbl *ResourceTable) { tbl.SetMessage("[bad]failed to load pods[-]") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			tbl, _ := filterTable(t)

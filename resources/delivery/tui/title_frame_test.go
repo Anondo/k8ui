@@ -94,7 +94,7 @@ func TestFitTitle(t *testing.T) {
 
 	// No width known (not drawn yet): only the 72-rune cap.
 	got := fitTitle(" Pods ", dialRefused, 0)
-	if !strings.HasPrefix(got, " Pods [red](refresh failed: failed to") || !strings.HasSuffix(got, "connection refused)[-] ") {
+	if !strings.HasPrefix(got, " Pods [bad](refresh failed: failed to") || !strings.HasSuffix(got, "connection refused)[-] ") {
 		t.Errorf("unlimited: %q, want the start and end of the reason", got)
 	}
 
@@ -116,7 +116,7 @@ func TestShortenStartAndCutTagged(t *testing.T) {
 	if got := shortenStart("abc", 4); got != "abc" {
 		t.Errorf("shortenStart(short) = %q, want it unchanged", got)
 	}
-	if got := cutTagged(" Pods [yellow]/web[-] ", 7); got != " Pods [yellow][-]…" {
+	if got := cutTagged(" Pods [accent]/web[-] ", 7); got != " Pods [accent][-]…" {
 		t.Errorf("cutTagged = %q, want the title cut before the filter", got)
 	}
 	if got := cutTagged("abc", 0); got != "" {

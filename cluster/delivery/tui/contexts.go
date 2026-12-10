@@ -15,7 +15,7 @@ func (c *Cluster) ContextPicker(n *nav.Navigator, warning string, onPick func(na
 
 	contexts := c.clusterUsecase.Contexts()
 	if len(contexts) == 0 {
-		n.Notify("[red]⚠ no contexts in the kubeconfig[-]")
+		n.Notify("[bad]⚠ no contexts in the kubeconfig[-]")
 		return
 	}
 
@@ -53,7 +53,7 @@ func (c *Cluster) ContextPicker(n *nav.Navigator, warning string, onPick func(na
 			name := ctx.Name
 			main := "  " + tview.Escape(name)
 			if ctx.Current {
-				main = "[green]● " + tview.Escape(name) + " (current)[-]"
+				main = "[good]● " + tview.Escape(name) + " (current)[-]"
 				current = shown
 			}
 

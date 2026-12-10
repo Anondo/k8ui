@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,9 +13,12 @@ import (
 	cusecase "github.com/Anondo/k8ui/cluster/usecase"
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/cmdlog"
+	"github.com/Anondo/k8ui/internal/config"
 	"github.com/Anondo/k8ui/internal/service"
 	"github.com/Anondo/k8ui/internal/ui/cmdpanel"
 	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/Anondo/k8ui/internal/ui/theme"
+	"github.com/Anondo/k8ui/internal/ui/themepicker"
 	rtui "github.com/Anondo/k8ui/resources/delivery/tui"
 	rusecase "github.com/Anondo/k8ui/resources/usecase"
 	"github.com/go-logr/logr"
@@ -43,6 +47,9 @@ const minRefresh = time.Second
 
 // checkFlags rejects flag values that parse but can't be used, before any UI starts.
 func checkFlags(*cobra.Command, []string) error {
+	if _, ok := theme.Get(themeName); themeName != "" && !ok {
+		return fmt.Errorf("invalid argument %q for \"--theme\" flag: pick one of %s", themeName, strings.Join(theme.Names(), ", "))
+	}
 	if refreshInterval != 0 && refreshInterval < minRefresh {
 		return fmt.Errorf("invalid argument %q for \"--refresh\" flag: must be 0 (off) or at least %s\nrun 'k8ui --help' to see the flags", refreshInterval, minRefresh)
 	}
@@ -57,6 +64,9 @@ var refreshInterval time.Duration
 
 // readOnly hides every action that changes the cluster (edit, delete, restart, scale, node actions).
 var readOnly bool
+
+// themeName is the --theme flag: a theme for this run, overriding the saved one ("" uses the saved one).
+var themeName string
 
 // showCommands shows the kubectl commands panel; H toggles it, and the choice survives a context switch.
 var showCommands bool
@@ -87,6 +97,7 @@ func init() {
 
 	f.BoolVar(&readOnly, "read-only", false, "only look: no editing, deleting, restarting, scaling or node actions")
 	f.BoolVar(&showCommands, "show-commands", false, "start with the panel of kubectl commands k8ui runs open (H shows or hides it)")
+	f.StringVar(&themeName, "theme", "", "colour theme for this run: "+strings.Join(theme.Names(), ", ")+" (default: the one picked with T, else default)")
 }
 
 func k8ui(cmd *cobra.Command, args []string) error {
@@ -98,7 +109,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	// Each context switch rebuilds the whole UI for the new cluster; runApp returns the context to switch to.
 	opts, prev := k8sOpts, k8sOpts
 	switching := false
-	notice := ""
+	notice := applyTheme()
 
 	// One history across context switches, each run marked with its context.
 	rec := cmdlog.New(commandHistory)
@@ -109,7 +120,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 		switch {
 		case err != nil && switching:
 			// The chosen context couldn't be loaded: go back to the previous one and say why.
-			notice = "[red]⚠ couldn't switch to " + tview.Escape(opts.Context) + ": " + tview.Escape(shorten(err.Error(), 90)) + "[-]"
+			notice = "[bad]⚠ couldn't switch to " + tview.Escape(opts.Context) + ": " + tview.Escape(shorten(err.Error(), 90)) + "[-]"
 			opts, switching = prev, false
 		case err != nil:
 			return err
@@ -120,9 +131,44 @@ func k8ui(cmd *cobra.Command, args []string) error {
 			opts.Context = next
 			opts.Namespace = "" // use the new context's own namespace
 			switching = true
-			notice = "[green]✓ switched to context " + tview.Escape(next) + "[-]"
+			notice = "[good]✓ switched to context " + tview.Escape(next) + "[-]"
 		}
 	}
+}
+
+// applyTheme applies --theme, else the saved theme, else the default; it returns a notice if the saved one couldn't be used.
+func applyTheme() string {
+
+	if t, ok := theme.Get(themeName); ok {
+		theme.Apply(t)
+		return ""
+	}
+
+	theme.Apply(theme.Default)
+
+	c, err := config.Load()
+	if err != nil {
+		return "[warn]⚠ " + tview.Escape(settingsPath()) + " " + tview.Escape(shorten(err.Error(), 60)) + ": using the default theme[-]"
+	}
+	if c.Theme == "" {
+		return ""
+	}
+
+	t, ok := theme.Get(c.Theme)
+	if !ok {
+		return "[warn]⚠ no theme " + tview.Escape(shorten(c.Theme, 30)) + " (" + tview.Escape(settingsPath()) + "): using default; T picks one[-]"
+	}
+	theme.Apply(t)
+	return ""
+}
+
+// settingsPath is the settings file for messages, with the home folder as ~.
+func settingsPath() string {
+	path, _ := config.Path()
+	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(path, home) {
+		return "~" + strings.TrimPrefix(path, home)
+	}
+	return path
 }
 
 // runApp runs the UI for one kubeconfig context until quit (returns "") or a context switch (returns its name).
@@ -135,22 +181,10 @@ func runApp(opts service.Options, notice string, rec *cmdlog.Recorder) (string, 
 	k8sService := service.Recorded(svc, rec)
 
 	clusterUsecase := cusecase.NewCluster(k8sService)
-	resourceUsecase := rusecase.NewResources(k8sService)
-	nodeUsecase := rusecase.NewNodes(k8sService)
-	logsUsecase := rusecase.NewLogs(k8sService)
-	dataUsecase := rusecase.NewData(k8sService)
 	forwardUsecase := rusecase.NewForwards(k8sService)
-	shellUsecase := rusecase.NewShell(k8sService)
 
-	// Port-forwards run in the background; quitting k8ui (or switching context) stops them.
+	// Port-forwards run in the background; quitting k8ui (or switching context) stops them, a new theme doesn't.
 	defer forwardUsecase.StopAll()
-
-	clusterDelivery := ctui.NewCluster(clusterUsecase)
-
-	clusterInfoBox, err := clusterDelivery.ClusterInfo()
-	if err != nil {
-		return "", err
-	}
 
 	clusterInfo, err := clusterUsecase.Info()
 	if err != nil {
@@ -159,6 +193,41 @@ func runApp(opts service.Options, notice string, rec *cmdlog.Recorder) (string, 
 
 	// Commands are short (no --context), so say which context they ran against.
 	rec.Note("context " + clusterInfo.CurrentContext)
+
+	deps := rtui.Deps{
+		Resources: rusecase.NewResources(k8sService),
+		Nodes:     rusecase.NewNodes(k8sService),
+		Logs:      rusecase.NewLogs(k8sService),
+		Data:      rusecase.NewData(k8sService),
+		Forwards:  forwardUsecase,
+		Shell:     rusecase.NewShell(k8sService),
+		Context:   clusterInfo.CurrentContext,
+		Namespace: clusterInfo.SelectedNamespace,
+		Poll:      refreshInterval,
+	}
+	if !readOnly {
+		deps.Actions = rusecase.NewActions(k8sService)
+	}
+
+	// A new theme rebuilds the UI in its colours; the connection, port-forwards and command history carry on.
+	for {
+		next, rethemed, err := runUI(clusterUsecase, deps, rec, notice)
+		if err != nil || rethemed == "" {
+			return next, err
+		}
+		notice = rethemed
+	}
+}
+
+// runUI builds the screens and runs them until quit, a context switch (returns its name) or a new theme (returns the notice saying so).
+func runUI(clusterUsecase domain.ClusterUsecase, deps rtui.Deps, rec *cmdlog.Recorder, notice string) (string, string, error) {
+
+	clusterDelivery := ctui.NewCluster(clusterUsecase)
+
+	clusterInfoBox, err := clusterDelivery.ClusterInfo()
+	if err != nil {
+		return "", "", err
+	}
 
 	app := newApp()
 	navigator := nav.New(app, clusterInfoBox, refreshInterval)
@@ -188,27 +257,16 @@ func runApp(opts service.Options, notice string, rec *cmdlog.Recorder) (string, 
 		clusterDelivery.Refresh(manual, navigator.Queue, track)
 	})
 
-	deps := rtui.Deps{
-		Resources: resourceUsecase,
-		Nodes:     nodeUsecase,
-		Logs:      logsUsecase,
-		Data:      dataUsecase,
-		Forwards:  forwardUsecase,
-		Shell:     shellUsecase,
-		Context:   clusterInfo.CurrentContext,
-		Namespace: clusterInfo.SelectedNamespace,
-		Poll:      refreshInterval,
-	}
 	if readOnly {
-		navigator.SetMode("[yellow]read-only[-]")
-	} else {
-		deps.Actions = rusecase.NewActions(k8sService)
+		navigator.SetMode("[warn]read-only[-]")
 	}
 
-	// Forward changes update the title badge and show notices, whatever screen is open.
-	forwardUsecase.Subscribe(func(f domain.Forward) {
+	// Forward changes update the title badge and show notices, whatever screen is open; forwards from before a new theme show at once.
+	unsubscribe := deps.Forwards.Subscribe(func(f domain.Forward) {
 		navigator.Queue(func() { rtui.OnForwardEvent(navigator, deps, f) })
 	})
+	defer unsubscribe()
+	rtui.ShowForwardsBadge(navigator, deps)
 
 	navigator.SetGlobalHelp(globalHelp())
 
@@ -225,13 +283,26 @@ func runApp(opts service.Options, notice string, rec *cmdlog.Recorder) (string, 
 		navigator.ShowDock(showCommands)
 	})
 
+	// T picks a theme: it's saved for next time, and the UI is rebuilt in it.
+	rethemed := ""
+	navigator.BindKey('T', func() {
+		themepicker.Show(navigator, func(t theme.Theme) {
+			theme.Apply(t)
+			rethemed = "[good]✓ theme " + t.Name + "[-]"
+			if err := saveTheme(t.Name); err != nil {
+				rethemed = "[warn]⚠ theme " + t.Name + ", not saved: " + tview.Escape(settingsPath()) + " " + tview.Escape(shorten(err.Error(), 60)) + "[-]"
+			}
+			navigator.Stop()
+		})
+	})
+
 	// K switches kubeconfig context (c is copy on the values and YAML screens): the UI is rebuilt for the chosen one.
 	switchTo := ""
 	navigator.BindKey('K', func() {
 
 		warning := ""
 		if n := runningForwards(deps); n > 0 {
-			warning = fmt.Sprintf("[yellow]switching stops %d port-forward(s)[-]", n)
+			warning = fmt.Sprintf("[warn]switching stops %d port-forward(s)[-]", n)
 		}
 
 		clusterDelivery.ContextPicker(navigator, warning, func(name string) {
@@ -247,11 +318,14 @@ func runApp(opts service.Options, notice string, rec *cmdlog.Recorder) (string, 
 	}
 
 	if err := app.Run(); err != nil {
-		return "", runError(err)
+		return "", "", runError(err)
 	}
 
-	return switchTo, nil
+	return switchTo, rethemed, nil
 }
+
+// saveTheme records the chosen theme in the settings file (a var so tests can see it).
+var saveTheme = config.SaveTheme
 
 // runError explains why the UI couldn't start; with no terminal to draw on, it says what k8ui needs.
 func runError(err error) error {
@@ -291,7 +365,7 @@ func globalHelp() string {
 	}
 
 	return "" +
-		"[yellow]Global[-]\n" +
+		"[accent]Global[-]\n" +
 		"  Tab / ⇧Tab     Next / previous panel\n" +
 		"  ↑/↓ j/k        Move in a list, or scroll a text panel\n" +
 		"  Home/End g/G   First / last row or line\n" +
@@ -303,6 +377,7 @@ func globalHelp() string {
 		"  F              Port-forwards\n" +
 		"  K              Switch kubeconfig context (stops port-forwards)\n" +
 		"  H              Show / hide the kubectl commands k8ui runs\n" +
+		"  T              Pick a colour theme (saved for next time)\n" +
 		"  ?              This help\n" +
 		"  q / Q          Quit (stops port-forwards)\n" +
 		"  Click          Select a row or focus a panel\n" +

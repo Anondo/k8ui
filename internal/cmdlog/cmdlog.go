@@ -112,7 +112,7 @@ func (r *Recorder) end(e *Entry, err error) {
 	switch {
 	case errors.Is(err, context.Canceled):
 		e.Status = Stopped
-	case err != nil && !(e.Long && errors.Is(err, io.EOF)):
+	case err != nil && (!e.Long || !errors.Is(err, io.EOF)):
 		e.Status, e.Err = Failed, err.Error()
 	case e.Long:
 		e.Status = Stopped

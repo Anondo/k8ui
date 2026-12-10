@@ -39,7 +39,7 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 		SetScrollable(true).
 		SetWrap(true)
 	view.SetBorder(true)
-	view.SetText("[yellow]loading...[-]")
+	view.SetText("[warn]loading...[-]")
 	frame := newTitleFrame(view.Box)
 	frame.AddItem(view, 0, 1, true)
 
@@ -49,9 +49,9 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 		title := " YAML: " + tview.Escape(ref)
 		switch {
 		case sensitive && revealed:
-			title += " · [yellow]secret values revealed[-]"
+			title += " · [warn]secret values revealed[-]"
 		case sensitive:
-			title += " · [gray]values masked (x to reveal)[-]"
+			title += " · [muted]values masked (x to reveal)[-]"
 		}
 		if !wrap {
 			title += " · no wrap"
@@ -135,10 +135,10 @@ func YAMLScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, name stri
 				err := clipboard.Copy([]byte(text))
 				n.Queue(func() {
 					if err != nil {
-						n.Notify("[red]⚠ copy failed: " + tview.Escape(err.Error()) + "[-]")
+						n.Notify("[bad]⚠ copy failed: " + tview.Escape(err.Error()) + "[-]")
 						return
 					}
-					n.Notify("[green]✓ copied YAML of " + tview.Escape(ref) + "[-]")
+					n.Notify("[good]✓ copied YAML of " + tview.Escape(ref) + "[-]")
 				})
 			}()
 			return nil
@@ -198,12 +198,12 @@ func highlightYAML(text string) string {
 
 		switch trimmed := strings.TrimSpace(line); {
 		case strings.HasPrefix(trimmed, "#"):
-			b.WriteString("[gray]" + tview.Escape(line) + "[-]")
+			b.WriteString("[muted]" + tview.Escape(line) + "[-]")
 		default:
 			if m := yamlKeyLine.FindStringSubmatch(line); m != nil {
-				b.WriteString(markDashes(m[1]) + "[aqua]" + tview.Escape(m[2]) + "[-]:" + m[3] + yamlValue(m[4]))
+				b.WriteString(markDashes(m[1]) + "[info]" + tview.Escape(m[2]) + "[-]:" + m[3] + yamlValue(m[4]))
 			} else if m := yamlListLine.FindStringSubmatch(line); m != nil {
-				b.WriteString(m[1] + "[gray]-[-] " + yamlValue(m[2]))
+				b.WriteString(m[1] + "[muted]-[-] " + yamlValue(m[2]))
 			} else {
 				b.WriteString(tview.Escape(line))
 			}
@@ -217,7 +217,7 @@ func highlightYAML(text string) string {
 
 // markDashes greys the list dashes in a key line's indent.
 func markDashes(indent string) string {
-	return strings.ReplaceAll(indent, "-", "[gray]-[-]")
+	return strings.ReplaceAll(indent, "-", "[muted]-[-]")
 }
 
 // yamlValue colours a scalar value: literals yellow, block markers grey, strings as-is.
@@ -227,9 +227,9 @@ func yamlValue(v string) string {
 	case v == "":
 		return ""
 	case yamlScalar.MatchString(v):
-		return "[yellow]" + tview.Escape(v) + "[-]"
+		return "[warn]" + tview.Escape(v) + "[-]"
 	case v == "|" || v == ">" || v == "|-" || v == ">-" || v == "|+" || v == ">+":
-		return "[gray]" + v + "[-]"
+		return "[muted]" + v + "[-]"
 	default:
 		return tview.Escape(v)
 	}
@@ -238,6 +238,6 @@ func yamlValue(v string) string {
 // notifyGone says in the title that ref was deleted, when err first shows it or a manual reload finds it again (marker is the stale marker shown until now).
 func notifyGone(n *nav.Navigator, ref, marker string, err error, manual bool) {
 	if apierrors.IsNotFound(err) && (marker != deletedMarker || manual) {
-		n.Notify("[red]⚠ " + tview.Escape(ref) + " was deleted[-]")
+		n.Notify("[bad]⚠ " + tview.Escape(ref) + " was deleted[-]")
 	}
 }

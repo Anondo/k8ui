@@ -58,16 +58,16 @@ func mainKeys(actions bool) string {
 		yaml +
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
-		"  Tab       Next panel\n" +
+		"  Tab / T   Next panel / Theme\n" +
 		"  F / K / H Forwards / Context / Cmds\n" +
 		"  r / q     Refresh / Quit\n" +
-		"  [yellow]?         All keys[-]\n"
+		"  [accent]?         All keys[-]\n"
 }
 
 // mainHelp is the overview's ? help; actions adds the node actions.
 func mainHelp(actions bool) string {
 	return "" +
-		"[yellow]Nodes & Namespaces[-]\n" +
+		"[accent]Nodes & Namespaces[-]\n" +
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  Enter          Open the node or namespace\n" +
 		"  y              YAML of the selected item\n" +
@@ -75,7 +75,7 @@ func mainHelp(actions bool) string {
 		filterHelp +
 		sortHelp +
 		"\n" +
-		"[yellow]Description[-]\n" +
+		"[accent]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
 }
 
@@ -96,18 +96,18 @@ func namespaceKeys(actions bool) string {
 		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
 		"  Esc / r   Back / Refresh\n" +
-		"  [yellow]?         All keys[-]\n"
+		"  [accent]?         All keys[-]\n"
 }
 
 // namespaceHelp is the namespace screen's ? help; actions adds the action keys.
 func namespaceHelp(actions bool) string {
 	return "" +
-		"[yellow]Resources (left)[-]\n" +
+		"[accent]Resources (left)[-]\n" +
 		"  ↑/↓            Pick a resource type (counts refresh live)\n" +
 		"  Enter          Go to its items\n" +
 		"  /              Filter the resource types\n" +
 		"\n" +
-		"[yellow]Items[-]\n" +
+		"[accent]Items[-]\n" +
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  Enter          Pods of a workload: Deployment, StatefulSet,\n" +
 		"                 DaemonSet, ReplicaSet, Job\n" +
@@ -120,7 +120,7 @@ func namespaceHelp(actions bool) string {
 		filterHelp +
 		sortHelp +
 		"\n" +
-		"[yellow]Description[-]\n" +
+		"[accent]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
 }
 
@@ -135,13 +135,13 @@ func podListKeys(actions bool) string {
 		"  o / O     Sort / Reverse\n" +
 		"  Tab       Next panel\n" +
 		"  Esc / r   Back / Refresh\n" +
-		"  [yellow]?         All keys[-]\n"
+		"  [accent]?         All keys[-]\n"
 }
 
 // nodeHelp is the node screen's ? help.
 func nodeHelp(actions bool) string {
 	return "" +
-		"[yellow]Usage (top)[-]\n" +
+		"[accent]Usage (top)[-]\n" +
 		"  CPU and memory: live use (metrics-server), requests and limits\n" +
 		"  against allocatable; disk from the kubelet. Bars turn yellow\n" +
 		"  at 70% and red at 90%.\n" +
@@ -152,7 +152,7 @@ func nodeHelp(actions bool) string {
 // podListHelp is the ? help of pod lists.
 func podListHelp(actions bool) string {
 	return "" +
-		"[yellow]Pods[-]\n" +
+		"[accent]Pods[-]\n" +
 		"  ↑/↓ j/k        Select (the description follows)\n" +
 		"  l              Logs\n" +
 		"  s              Shell\n" +
@@ -162,7 +162,7 @@ func podListHelp(actions bool) string {
 		filterHelp +
 		sortHelp +
 		"\n" +
-		"[yellow]Description[-]\n" +
+		"[accent]Description[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n"
 }
 
@@ -173,10 +173,10 @@ const (
 		"  p         Previous instance\n" +
 		"  w / t     Wrap / Timestamps\n" +
 		"  r / Esc   Reconnect / Back\n" +
-		"  [yellow]?         All keys[-]\n"
+		"  [accent]?         All keys[-]\n"
 
 	logsHelp = "" +
-		"[yellow]Logs[-]\n" +
+		"[accent]Logs[-]\n" +
 		"  f              Follow new lines on/off\n" +
 		"  ↑ PgUp k g     Scroll up (pauses following)\n" +
 		"  End G          Jump to the end (resumes following)\n" +
@@ -185,7 +185,7 @@ const (
 		"  w              Line wrap on/off\n" +
 		"  r              Reconnect (reloads the last 500 lines)\n" +
 		"\n" +
-		"[yellow]Containers (left, when the pod has several)[-]\n" +
+		"[accent]Containers (left, when the pod has several)[-]\n" +
 		"  ↑/↓            Switch container (restarts the stream)\n" +
 		"  Enter          Back to the logs\n" +
 		"  /              Filter the containers\n"
@@ -198,17 +198,17 @@ const (
 		"  x         Reveal / hide all\n" +
 		"  c         Copy value\n" +
 		"  Esc / r   Back / Refresh\n" +
-		"  [yellow]?         All keys[-]\n"
+		"  [accent]?         All keys[-]\n"
 
 	dataHelp = "" +
-		"[yellow]Keys (top)[-]\n" +
+		"[accent]Keys (top)[-]\n" +
 		"  ↑/↓            Select a key (its value shows below)\n" +
 		"  Enter          Reveal or hide the selected value\n" +
 		"  x              Reveal or hide all values\n" +
 		"  c              Copy the selected value (works while masked)\n" +
 		"  /              Filter the keys (x then acts on the keys listed)\n" +
 		"\n" +
-		"[yellow]Value (bottom)[-]\n" +
+		"[accent]Value (bottom)[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n" +
 		"\n" +
 		"  Secret values start masked; ConfigMap values start visible.\n"
@@ -223,13 +223,13 @@ func yamlKeys(actions bool) string {
 		"  x         Reveal (Secrets)\n" +
 		ifActions(actions, "  e         Edit\n") +
 		"  r / Esc   Reload / Back\n" +
-		"  [yellow]?         All keys[-]\n"
+		"  [accent]?         All keys[-]\n"
 }
 
 // yamlHelp is the YAML screen's ? help; actions adds editing.
 func yamlHelp(actions bool) string {
 	return "" +
-		"[yellow]YAML[-]\n" +
+		"[accent]YAML[-]\n" +
 		"  ↑/↓ PgUp/PgDn  Scroll\n" +
 		"  c              Copy the YAML as shown\n" +
 		"  w              Line wrap on/off\n" +
@@ -246,13 +246,13 @@ const (
 		"  d         Stop / remove\n" +
 		"  /         Filter\n" +
 		"  Esc / q   Back / Quit\n" +
-		"  [yellow]?         All keys[-]\n" +
+		"  [accent]?         All keys[-]\n" +
 		"\n" +
-		"[gray]Forwards keep running in the[-]\n" +
-		"[gray]background; quitting stops them.[-]\n"
+		"[muted]Forwards keep running in the[-]\n" +
+		"[muted]background; quitting stops them.[-]\n"
 
 	forwardsHelp = "" +
-		"[yellow]Port-forwards[-]\n" +
+		"[accent]Port-forwards[-]\n" +
 		"  ↑/↓            Select (details below)\n" +
 		"  d              Stop a running forward, or remove an ended one\n" +
 		"  /              Filter the forwards\n" +

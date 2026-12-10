@@ -83,13 +83,13 @@ func TestPreviewValue(t *testing.T) {
 	}{
 		{"plain", []byte("hunter2"), "hunter2"},
 		{"empty", []byte(""), ""},
-		{"multi-line shows first line", []byte("line1\nline2"), "line1[gray]…[-]"},
-		{"CRLF", []byte("a\r\nb"), "a[gray]…[-]"},
-		{"truncated", []byte(long), strings.Repeat("x", secretPreviewLen) + "[gray]…[-]"},
-		{"truncated by runes, not bytes", []byte(longRunes), strings.Repeat("é", secretPreviewLen) + "[gray]…[-]"},
+		{"multi-line shows first line", []byte("line1\nline2"), "line1[muted]…[-]"},
+		{"CRLF", []byte("a\r\nb"), "a[muted]…[-]"},
+		{"truncated", []byte(long), strings.Repeat("x", secretPreviewLen) + "[muted]…[-]"},
+		{"truncated by runes, not bytes", []byte(longRunes), strings.Repeat("é", secretPreviewLen) + "[muted]…[-]"},
 		{"escaped", []byte("[red]x"), "[red[]x"},
-		{"NUL byte", []byte{'a', 0, 'b'}, "[gray]binary data[-]"},
-		{"invalid UTF-8", []byte{0xff, 0xfe}, "[gray]binary data[-]"},
+		{"NUL byte", []byte{'a', 0, 'b'}, "[muted]binary data[-]"},
+		{"invalid UTF-8", []byte{0xff, 0xfe}, "[muted]binary data[-]"},
 	}
 
 	for _, tt := range tests {
@@ -182,19 +182,19 @@ func TestBar(t *testing.T) {
 		color  string
 		filled int
 	}{
-		{0, "green", 0},
-		{50, "green", 10},
-		{69, "green", 13},
-		{70, "yellow", 14},
-		{89, "yellow", 17},
-		{90, "red", 18},
-		{100, "red", 20},
-		{150, "red", 20}, // over-committed limits don't overflow the bar
-		{-5, "green", 0},
+		{0, "good", 0},
+		{50, "good", 10},
+		{69, "good", 13},
+		{70, "warn", 14},
+		{89, "warn", 17},
+		{90, "bad", 18},
+		{100, "bad", 20},
+		{150, "bad", 20}, // over-committed limits don't overflow the bar
+		{-5, "good", 0},
 	}
 
 	for _, tt := range tests {
-		want := "[" + tt.color + "]" + strings.Repeat("█", tt.filled) + "[-][gray]" + strings.Repeat("░", barWidth-tt.filled) + "[-]"
+		want := "[" + tt.color + "]" + strings.Repeat("█", tt.filled) + "[-][muted]" + strings.Repeat("░", barWidth-tt.filled) + "[-]"
 		if got := bar(tt.pct); got != want {
 			t.Errorf("bar(%d) = %q, want %q", tt.pct, got, want)
 		}
@@ -218,7 +218,7 @@ func TestComputeLine(t *testing.T) {
 
 	r.Used = -1
 	got = computeLine(r, errors.New("no metrics-server"), formatCPU)
-	if !strings.HasSuffix(got, " · [gray]live usage unavailable[-]") {
+	if !strings.HasSuffix(got, " · [muted]live usage unavailable[-]") {
 		t.Errorf("with a metrics error: %q", got)
 	}
 }
@@ -232,9 +232,9 @@ func TestDiskLine(t *testing.T) {
 		want string
 	}{
 		{"used", domain.ResourceUsage{Total: 1024, Used: 256}, nil, bar(25) + " used 256B of 1.0Ki (25%) · free 768B"},
-		{"error with capacity", domain.ResourceUsage{Total: 1024, Used: -1}, errors.New("forbidden"), "capacity 1.0Ki · [gray]usage unavailable[-]"},
-		{"error without capacity", domain.ResourceUsage{Used: -1}, errors.New("forbidden"), "[gray]usage unavailable[-]"},
-		{"unknown use", domain.ResourceUsage{Total: 1024, Used: -1}, nil, "capacity 1.0Ki · [gray]usage unavailable[-]"},
+		{"error with capacity", domain.ResourceUsage{Total: 1024, Used: -1}, errors.New("forbidden"), "capacity 1.0Ki · [muted]usage unavailable[-]"},
+		{"error without capacity", domain.ResourceUsage{Used: -1}, errors.New("forbidden"), "[muted]usage unavailable[-]"},
+		{"unknown use", domain.ResourceUsage{Total: 1024, Used: -1}, nil, "capacity 1.0Ki · [muted]usage unavailable[-]"},
 	}
 
 	for _, tt := range tests {
@@ -250,8 +250,8 @@ func TestStatusLine(t *testing.T) {
 		u    domain.NodeUsage
 		want string
 	}{
-		{domain.NodeUsage{Ready: true, Schedulable: true, KubeletVersion: "v1.31.2"}, "[green]Ready[-] · [green]Schedulable[-] · kubelet v1.31.2"},
-		{domain.NodeUsage{Ready: false, Schedulable: false, KubeletVersion: "v1.30.0"}, "[red]NotReady[-] · [yellow]Cordoned[-] · kubelet v1.30.0"},
+		{domain.NodeUsage{Ready: true, Schedulable: true, KubeletVersion: "v1.31.2"}, "[good]Ready[-] · [good]Schedulable[-] · kubelet v1.31.2"},
+		{domain.NodeUsage{Ready: false, Schedulable: false, KubeletVersion: "v1.30.0"}, "[bad]NotReady[-] · [warn]Cordoned[-] · kubelet v1.30.0"},
 	}
 
 	for _, tt := range tests {
@@ -328,14 +328,14 @@ func TestFormatLogLine(t *testing.T) {
 func TestStateText(t *testing.T) {
 
 	tests := map[string]string{
-		"Running":                        "[green]Running[-]",
-		"Waiting: ContainerCreating":     "[yellow]Waiting: ContainerCreating[-]",
-		"Waiting: CrashLoopBackOff":      "[red]Waiting: CrashLoopBackOff[-]",
-		"Waiting: ErrImagePull":          "[red]Waiting: ErrImagePull[-]",
-		"Waiting: ImagePullBackOff":      "[red]Waiting: ImagePullBackOff[-]",
-		"Terminated: Error (exit 1)":     "[red]Terminated: Error (exit 1)[-]",
-		"Terminated: Completed (exit 0)": "[gray]Terminated: Completed (exit 0)[-]",
-		"Unknown":                        "[gray]Unknown[-]",
+		"Running":                        "[good]Running[-]",
+		"Waiting: ContainerCreating":     "[warn]Waiting: ContainerCreating[-]",
+		"Waiting: CrashLoopBackOff":      "[bad]Waiting: CrashLoopBackOff[-]",
+		"Waiting: ErrImagePull":          "[bad]Waiting: ErrImagePull[-]",
+		"Waiting: ImagePullBackOff":      "[bad]Waiting: ImagePullBackOff[-]",
+		"Terminated: Error (exit 1)":     "[bad]Terminated: Error (exit 1)[-]",
+		"Terminated: Completed (exit 0)": "[muted]Terminated: Completed (exit 0)[-]",
+		"Unknown":                        "[muted]Unknown[-]",
 	}
 
 	for in, want := range tests {
@@ -351,11 +351,11 @@ func TestForwardStatusText(t *testing.T) {
 		f    domain.Forward
 		want string
 	}{
-		{domain.Forward{Status: domain.ForwardActive}, "[green]active[-]"},
-		{domain.Forward{Status: domain.ForwardStarting}, "[yellow]starting[-]"},
-		{domain.Forward{Status: domain.ForwardFailed, Err: "pod [x] gone"}, "[red]failed[-] [gray]pod [x[] gone[-]"},
-		{domain.Forward{Status: domain.ForwardClosed, Err: "lost"}, "[red]closed[-] [gray]lost[-]"},
-		{domain.Forward{Status: domain.ForwardActive, Err: "refused"}, "[green]active[-] [gray]refused[-]"},
+		{domain.Forward{Status: domain.ForwardActive}, "[good]active[-]"},
+		{domain.Forward{Status: domain.ForwardStarting}, "[warn]starting[-]"},
+		{domain.Forward{Status: domain.ForwardFailed, Err: "pod [x] gone"}, "[bad]failed[-] [muted]pod [x[] gone[-]"},
+		{domain.Forward{Status: domain.ForwardClosed, Err: "lost"}, "[bad]closed[-] [muted]lost[-]"},
+		{domain.Forward{Status: domain.ForwardActive, Err: "refused"}, "[good]active[-] [muted]refused[-]"},
 	}
 
 	for _, tt := range tests {
@@ -452,25 +452,25 @@ func TestHighlightYAML(t *testing.T) {
 	}, "\n")
 
 	want := strings.Join([]string{
-		"[gray]# a comment[-]",
-		"[aqua]apiVersion[-]: v1",
-		"[aqua]metadata[-]:",
-		"  [aqua]name[-]: web",
-		"  [aqua]labels[-]:",
-		"    [aqua]app[-]: \"[api[]\"",
-		"[aqua]spec[-]:",
-		"  [aqua]replicas[-]: [yellow]3[-]",
-		"  [aqua]paused[-]: [yellow]false[-]",
-		"  [aqua]ratio[-]: [yellow]-0.5[-]",
-		"  [aqua]empty[-]: [yellow]null[-]",
-		"  [aqua]url[-]: http://example.com:8080/x",
-		"  [aqua]containers[-]:",
-		"  [gray]-[-] [aqua]name[-]: app",
-		"    [aqua]args[-]:",
-		"    [gray]-[-] --verbose",
-		"    [gray]-[-] [yellow]42[-]",
-		"[aqua]data[-]:",
-		"  [aqua]script[-]: [gray]|[-]",
+		"[muted]# a comment[-]",
+		"[info]apiVersion[-]: v1",
+		"[info]metadata[-]:",
+		"  [info]name[-]: web",
+		"  [info]labels[-]:",
+		"    [info]app[-]: \"[api[]\"",
+		"[info]spec[-]:",
+		"  [info]replicas[-]: [warn]3[-]",
+		"  [info]paused[-]: [warn]false[-]",
+		"  [info]ratio[-]: [warn]-0.5[-]",
+		"  [info]empty[-]: [warn]null[-]",
+		"  [info]url[-]: http://example.com:8080/x",
+		"  [info]containers[-]:",
+		"  [muted]-[-] [info]name[-]: app",
+		"    [info]args[-]:",
+		"    [muted]-[-] --verbose",
+		"    [muted]-[-] [warn]42[-]",
+		"[info]data[-]:",
+		"  [info]script[-]: [muted]|[-]",
 		"    echo [hi[]",
 		"",
 	}, "\n")
@@ -496,12 +496,12 @@ func TestYAMLValue(t *testing.T) {
 
 	tests := map[string]string{
 		"":      "",
-		"3":     "[yellow]3[-]",
-		"-1.5":  "[yellow]-1.5[-]",
-		"true":  "[yellow]true[-]",
-		"~":     "[yellow]~[-]",
-		"|-":    "[gray]|-[-]",
-		">+":    "[gray]>+[-]",
+		"3":     "[warn]3[-]",
+		"-1.5":  "[warn]-1.5[-]",
+		"true":  "[warn]true[-]",
+		"~":     "[warn]~[-]",
+		"|-":    "[muted]|-[-]",
+		">+":    "[muted]>+[-]",
 		"hello": "hello",
 		"1.2.3": "1.2.3", // a version, not a number
 		"[a]":   "[a[]",
@@ -520,8 +520,8 @@ func TestCountText(t *testing.T) {
 		r    *kindResult
 		want string
 	}{
-		{&kindResult{err: errors.New("forbidden")}, "[red]![-]"},
-		{&kindResult{data: &domain.Table{}}, "[gray]0[-]"},
+		{&kindResult{err: errors.New("forbidden")}, "[bad]![-]"},
+		{&kindResult{data: &domain.Table{}}, "[muted]0[-]"},
 		{&kindResult{data: podTable("a", "b", "c")}, "3"},
 	}
 

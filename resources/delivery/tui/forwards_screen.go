@@ -43,7 +43,7 @@ func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 			fw.LocalPort, tview.Escape(fw.Namespace+"/"+fw.Target()), tview.Escape(fw.Pod), fw.PodPort,
 			forwardStatusText(domain.Forward{Status: fw.Status}), fw.Started.Format("15:04:05"), sinceText(fw.Started))
 		if fw.Err != "" {
-			text += "Error:    [red]" + tview.Escape(fw.Err) + "[-]\n"
+			text += "Error:    [bad]" + tview.Escape(fw.Err) + "[-]\n"
 		}
 		detail.SetText(text)
 	}
@@ -73,9 +73,9 @@ func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 		}
 
 		if len(shown) == 0 {
-			msg := "[gray]no port-forwards: press f on a pod or service[-]"
+			msg := "[muted]no port-forwards: press f on a pod or service[-]"
 			if len(all) > 0 {
-				msg = "[gray]nothing matches · Esc clears the filter[-]"
+				msg = "[muted]nothing matches · Esc clears the filter[-]"
 			}
 			table.SetCell(1, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 			setRowsSelectable(table, false)
@@ -91,7 +91,7 @@ func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 				selectRow = row
 			}
 
-			pod := "[gray]resolving...[-]"
+			pod := "[muted]resolving...[-]"
 			if fw.Pod != "" {
 				pod = tview.Escape(fmt.Sprintf("%s:%d", fw.Pod, fw.PodPort))
 			}
@@ -145,15 +145,15 @@ func forwardStatusText(f domain.Forward) string {
 	var text string
 	switch f.Status {
 	case domain.ForwardActive:
-		text = "[green]active[-]"
+		text = "[good]active[-]"
 	case domain.ForwardStarting:
-		text = "[yellow]starting[-]"
+		text = "[warn]starting[-]"
 	default:
-		text = "[red]" + string(f.Status) + "[-]"
+		text = "[bad]" + string(f.Status) + "[-]"
 	}
 
 	if f.Err != "" {
-		text += " [gray]" + tview.Escape(f.Err) + "[-]"
+		text += " [muted]" + tview.Escape(f.Err) + "[-]"
 	}
 
 	return text
@@ -176,6 +176,23 @@ func sinceText(t time.Time) string {
 // OnForwardEvent updates the title badge and notices for a forward change (UI goroutine only).
 func OnForwardEvent(n *nav.Navigator, d Deps, f domain.Forward) {
 
+	ShowForwardsBadge(n, d)
+
+	target := tview.Escape(f.Target())
+
+	switch {
+	case f.Removed:
+		n.Notify(fmt.Sprintf("[muted]⇄ stopped localhost:%d → %s[-]", f.LocalPort, target))
+	case f.Status == domain.ForwardActive && f.Err == "":
+		n.Notify(fmt.Sprintf("[good]✓ forwarding localhost:%d → %s[-]", f.LocalPort, target))
+	case f.Status == domain.ForwardFailed, f.Status == domain.ForwardClosed:
+		n.Notify(fmt.Sprintf("[bad]⚠ port-forward localhost:%d %s: %s[-]", f.LocalPort, f.Status, tview.Escape(f.Err)))
+	}
+}
+
+// ShowForwardsBadge puts the count of running port-forwards in the title, or clears it (UI goroutine only).
+func ShowForwardsBadge(n *nav.Navigator, d Deps) {
+
 	running := 0
 	for _, x := range d.Forwards.List() {
 		if x.Status == domain.ForwardActive || x.Status == domain.ForwardStarting {
@@ -187,19 +204,8 @@ func OnForwardEvent(n *nav.Navigator, d Deps, f domain.Forward) {
 	case 0:
 		n.SetBadge("")
 	case 1:
-		n.SetBadge("[green]⇄ 1 forward[-]")
+		n.SetBadge("[good]⇄ 1 forward[-]")
 	default:
-		n.SetBadge(fmt.Sprintf("[green]⇄ %d forwards[-]", running))
-	}
-
-	target := tview.Escape(f.Target())
-
-	switch {
-	case f.Removed:
-		n.Notify(fmt.Sprintf("[gray]⇄ stopped localhost:%d → %s[-]", f.LocalPort, target))
-	case f.Status == domain.ForwardActive && f.Err == "":
-		n.Notify(fmt.Sprintf("[green]✓ forwarding localhost:%d → %s[-]", f.LocalPort, target))
-	case f.Status == domain.ForwardFailed, f.Status == domain.ForwardClosed:
-		n.Notify(fmt.Sprintf("[red]⚠ port-forward localhost:%d %s: %s[-]", f.LocalPort, f.Status, tview.Escape(f.Err)))
+		n.SetBadge(fmt.Sprintf("[good]⇄ %d forwards[-]", running))
 	}
 }

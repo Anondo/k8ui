@@ -44,7 +44,7 @@ func newHarness(t *testing.T, deps Deps) *harness {
 	screen.SetSize(160, 50)
 
 	n := nav.New(app, tview.NewTextView().SetText("header"), 0)
-	n.SetGlobalHelp("[yellow]Global[-]\n  q  Quit\n")
+	n.SetGlobalHelp("[accent]Global[-]\n  q  Quit\n")
 	app.SetRoot(n.Root(), true).EnableMouse(true) // as in internal/cmd
 
 	done := make(chan struct{})

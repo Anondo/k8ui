@@ -61,7 +61,7 @@ func fitTitle(title, reason string, width int) string {
 
 // refreshFailed is the red title marker for content kept after a failed reload, with its trailing space.
 func refreshFailed(reason string) string {
-	return "[red]" + tview.Escape("(refresh failed: "+reason+")") + "[-] "
+	return "[bad]" + tview.Escape("(refresh failed: "+reason+")") + "[-] "
 }
 
 // shortenMiddle cuts s to at most max runes by replacing its middle with "…", keeping the start and the longer end.
@@ -98,7 +98,7 @@ func cutTagged(s string, width int) string {
 }
 
 // deletedMarker is the title marker for an object that no longer exists, showing its last copy.
-const deletedMarker = "[red](deleted: showing the last copy)[-]"
+const deletedMarker = "[bad](deleted: showing the last copy)[-]"
 
 // staleMarker says what a title shows after a failed reload: the deleted marker when the object is gone, else the reason to fit.
 func staleMarker(err error) (marker, reason string) {

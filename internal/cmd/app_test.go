@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anondo/k8ui/internal/service"
+	"github.com/Anondo/k8ui/internal/ui/theme"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -69,13 +71,22 @@ contexts:
 }
 
 // runK8ui runs the k8ui command in the background with opts, each run on a simulated screen sent to the returned channel.
-func runK8ui(t *testing.T, opts service.Options) (<-chan *simApp, <-chan error) {
+func runK8ui(t *testing.T, opts service.Options, before ...func()) (<-chan *simApp, <-chan error) {
 
 	t.Helper()
 	t.Setenv("KUBECONFIG", "")
 
+	// Settings go to a temporary home, never the real ~/.k8ui; each test starts on the default theme.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AppData", home)
+
 	savedOpts, savedRefresh, savedNewApp := k8sOpts, refreshInterval, newApp
-	t.Cleanup(func() { k8sOpts, refreshInterval, newApp = savedOpts, savedRefresh, savedNewApp })
+	t.Cleanup(func() {
+		k8sOpts, refreshInterval, newApp, themeName = savedOpts, savedRefresh, savedNewApp, ""
+		theme.Apply(theme.Default)
+	})
 
 	k8sOpts, refreshInterval = opts, 0
 
@@ -86,6 +97,10 @@ func runK8ui(t *testing.T, opts service.Options) (<-chan *simApp, <-chan error) 
 		screen.SetSize(160, 50)
 		apps <- &simApp{t: t, app: app, screen: screen}
 		return app
+	}
+
+	for _, f := range before {
+		f()
 	}
 
 	done := make(chan error, 1)
@@ -453,4 +468,183 @@ func (a *simApp) clickText(text string, offset int) {
 		}
 	}
 	a.t.Fatalf("%q isn't on screen", text)
+}
+
+// settingsFile is the settings file under the test's home.
+func settingsFile(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(os.Getenv("HOME"), ".k8ui", "config.yaml")
+}
+
+func TestRunPickingAThemeRebuildsAndSavesIt(t *testing.T) {
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+
+	a := next(t, apps)
+	a.waitFor("Nodes (Enter to open)", "Tab / T   Next panel / Theme")
+
+	// T lists the themes, the current one marked, with a preview.
+	a.rune('T')
+	a.waitFor(" Theme ", "default (current)", "batman", "captain-america", "Pods (shop)", "CrashLoop", "Enter apply")
+
+	// Pick batman (right after default): the UI is rebuilt in it, says so, and saves it.
+	a.key(tcell.KeyDown)
+	a.key(tcell.KeyEnter)
+
+	b := next(t, apps)
+	b.waitFor("Nodes (Enter to open)", "✓ theme batman")
+	if theme.Current().Name != "batman" {
+		t.Errorf("current theme = %q, want batman", theme.Current().Name)
+	}
+	if got, err := os.ReadFile(settingsFile(t)); err != nil || !strings.Contains(string(got), "theme: batman") {
+		t.Errorf("settings file = %q, %v; want the theme saved", got, err)
+	}
+
+	// The panel's background is the theme's, not the terminal's.
+	b.app.QueueUpdate(func() {})
+	for _, text := range []string{"Nodes (Enter to open)", "no resources found"} {
+		if fg, bg, _ := cellStyle(b, text).Decompose(); bg != theme.Current().Background || fg == tcell.ColorDefault {
+			t.Errorf("%q is %v on %v, want batman's colours, not the terminal's", text, fg, bg)
+		}
+	}
+
+	// The cluster connection carried on: no new context marker in the command history.
+	b.rune('H')
+	b.waitFor(" kubectl · ")
+	if n := strings.Count(b.text(), "# context dev"); n != 1 {
+		t.Errorf("found %d context markers, want 1 (a new theme isn't a new connection)", n)
+	}
+
+	b.rune('q')
+	wantExit(t, done, "")
+}
+
+// cellStyle returns the style of the first cell of text on screen.
+func cellStyle(a *simApp, text string) tcell.Style {
+	a.t.Helper()
+	for y, line := range strings.Split(a.text(), "\n") {
+		if i := strings.Index(line, text); i >= 0 {
+			_, style, _ := a.screen.Get(len([]rune(line[:i])), y)
+			return style
+		}
+	}
+	a.t.Fatalf("%q isn't on screen", text)
+	return tcell.StyleDefault
+}
+
+func TestRunPickingTheCurrentThemeChangesNothing(t *testing.T) {
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+
+	a := next(t, apps)
+	a.waitFor("Nodes (Enter to open)")
+	a.rune('T')
+	a.waitFor("default (current)")
+	a.key(tcell.KeyEnter)
+
+	select {
+	case <-apps:
+		t.Fatal("picking the current theme should not rebuild the UI")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if _, err := os.Stat(settingsFile(t)); err == nil {
+		t.Error("picking the current theme shouldn't write the settings")
+	}
+
+	a.rune('q')
+	wantExit(t, done, "")
+}
+
+func TestRunThemeSaveFailureStillApplies(t *testing.T) {
+
+	saved := saveTheme
+	t.Cleanup(func() { saveTheme = saved })
+	saveTheme = func(string) error { return errors.New("can't be written: read-only file system") }
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+
+	a := next(t, apps)
+	a.waitFor("Nodes (Enter to open)")
+	a.rune('T')
+	a.waitFor("default (current)")
+	a.key(tcell.KeyDown)
+	a.key(tcell.KeyEnter)
+
+	b := next(t, apps)
+	b.waitFor("⚠ theme batman, not saved: ~/.k8ui/config.yaml can't be written: read-only file system")
+
+	b.rune('q')
+	wantExit(t, done, "")
+}
+
+func TestRunStartsWithTheSavedOrFlaggedTheme(t *testing.T) {
+
+	srv := fakeCluster(t)
+
+	// writeSettings saves content as the settings file, once the test's home is set.
+	writeSettings := func(content string) func() {
+		return func() {
+			path := settingsFile(t)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Error(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+
+	cases := []struct {
+		name      string
+		flag      string
+		settings  string
+		wantTheme string
+		wantText  string
+	}{
+		{"saved theme", "", "theme: nord\n", "nord", ""},
+		{"flag beats the saved one", "dracula", "theme: nord\n", "dracula", ""},
+		{"unknown saved theme", "", "theme: joker\n", "default", "⚠ no theme joker (~/.k8ui/config.yaml): using default; T picks one"},
+		{"broken settings", "", "theme: [nord\n", "default", "⚠ ~/.k8ui/config.yaml isn't valid YAML (line 1): using the default theme"},
+		{"no settings", "", "", "default", ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+
+			var before []func()
+			if tc.settings != "" {
+				before = append(before, writeSettings(tc.settings))
+			}
+			before = append(before, func() { themeName = tc.flag })
+
+			apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)}, before...)
+			a := next(t, apps)
+			a.waitFor("Nodes (Enter to open)", tc.wantText)
+
+			if got := theme.Current().Name; got != tc.wantTheme {
+				t.Errorf("theme = %q, want %q", got, tc.wantTheme)
+			}
+
+			a.rune('q')
+			wantExit(t, done, "")
+		})
+	}
+}
+
+func TestThemeFlagIsChecked(t *testing.T) {
+
+	t.Cleanup(func() { themeName = "" })
+
+	themeName = "joker"
+	if err := checkFlags(nil, nil); err == nil || !strings.Contains(err.Error(), "pick one of default, batman") {
+		t.Errorf("checkFlags() = %v, want the theme names listed", err)
+	}
+
+	themeName = "Batman"
+	if err := checkFlags(nil, nil); err != nil {
+		t.Errorf("checkFlags() = %v, want theme names to ignore case", err)
+	}
 }

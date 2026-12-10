@@ -11,7 +11,7 @@ import (
 
 // frameTitle returns the navigator's frame title.
 func frameTitle(n *nav.Navigator) string {
-	return n.Root().(*tview.Flex).GetTitle()
+	return n.Root().(interface{ GetTitle() string }).GetTitle()
 }
 
 func TestOnForwardEvent(t *testing.T) {

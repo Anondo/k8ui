@@ -29,7 +29,7 @@ func confirmCordon(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 
 		n.Queue(func() {
 			if err != nil {
-				n.Notify("[red]✗ " + tview.Escape(err.Error()) + "[-]")
+				n.Notify("[bad]✗ " + tview.Escape(err.Error()) + "[-]")
 				return
 			}
 
@@ -67,7 +67,7 @@ func confirmDrain(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 
 		n.Queue(func() {
 			if err != nil {
-				n.Notify("[red]✗ " + tview.Escape(err.Error()) + "[-]")
+				n.Notify("[bad]✗ " + tview.Escape(err.Error()) + "[-]")
 				return
 			}
 
@@ -107,7 +107,7 @@ func drainDetails(plan *domain.DrainPlan) []string {
 
 	var lines []string
 	if plan.OnlyNode && len(evict)+len(unmanaged) > 0 {
-		lines = append(lines, "[red]This is the only schedulable node: evicted pods will have nowhere to go.[-]")
+		lines = append(lines, "[bad]This is the only schedulable node: evicted pods will have nowhere to go.[-]")
 	}
 	cordons := "Cordons it"
 	if plan.Cordoned {
@@ -139,13 +139,13 @@ func drainDetails(plan *domain.DrainPlan) []string {
 	}
 
 	if len(unmanaged) > 0 {
-		lines = append(lines, fmt.Sprintf("[yellow]No controller, so %s won't come back if evicted; they stay on the node unless you tick Force (Tab, then Space):[-]",
+		lines = append(lines, fmt.Sprintf("[warn]No controller, so %s won't come back if evicted; they stay on the node unless you tick Force (Tab, then Space):[-]",
 			pods(len(unmanaged))))
-		lines = append(lines, podLines(unmanaged, "yellow")...)
+		lines = append(lines, podLines(unmanaged, "warn")...)
 	}
 	if len(emptyDir) > 0 {
-		lines = append(lines, "[yellow]Their emptyDir data is lost:[-]")
-		lines = append(lines, podLines(emptyDir, "yellow")...)
+		lines = append(lines, "[warn]Their emptyDir data is lost:[-]")
+		lines = append(lines, podLines(emptyDir, "warn")...)
 	}
 
 	return lines
@@ -231,7 +231,7 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, for
 			run: func() {
 				stopping = true
 				cancel()
-				setStatus("[yellow]⟳ stopping…[-]")
+				setStatus("[warn]⟳ stopping…[-]")
 				showProgress()
 			},
 		})
@@ -246,7 +246,7 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, for
 	}
 
 	form.AddButton("Stop", askStop)
-	setStatus("[yellow]⟳ cordoning…[-]")
+	setStatus("[warn]⟳ cordoning…[-]")
 	showProgress()
 
 	go func() {
@@ -278,9 +278,9 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, for
 // drainProgressLine says how far a drain has got.
 func drainProgressLine(p domain.DrainProgress) string {
 	if p.Waiting {
-		return fmt.Sprintf("[yellow]⟳ evicted %d/%d; waiting for %s to terminate…[-]", p.Evicted, p.Total, pods(p.Terminating))
+		return fmt.Sprintf("[warn]⟳ evicted %d/%d; waiting for %s to terminate…[-]", p.Evicted, p.Total, pods(p.Terminating))
 	}
-	return fmt.Sprintf("[yellow]⟳ evicting: %d/%d…[-]", p.Evicted, p.Total)
+	return fmt.Sprintf("[warn]⟳ evicting: %d/%d…[-]", p.Evicted, p.Total)
 }
 
 // drainOutcome returns the dialog lines and the title notice for a finished drain; left are pods kept for want of Force.
@@ -291,36 +291,36 @@ func drainOutcome(name string, res domain.DrainResult, left []string, err error)
 		lines = append(lines, "Evicted: "+refList(res.Evicted))
 	}
 	if len(res.Blocked) > 0 {
-		lines = append(lines, "[yellow]A PodDisruptionBudget kept these from being evicted: "+refList(res.Blocked)+"[-]")
+		lines = append(lines, "[warn]A PodDisruptionBudget kept these from being evicted: "+refList(res.Blocked)+"[-]")
 	}
 	if len(res.Terminating) > 0 {
-		lines = append(lines, "[yellow]Still terminating: "+refList(res.Terminating)+"[-]")
+		lines = append(lines, "[warn]Still terminating: "+refList(res.Terminating)+"[-]")
 	}
 	if len(left) > 0 {
-		lines = append(lines, "[yellow]Left on the node, no controller (drain with Force to evict them): "+refList(left)+"[-]")
+		lines = append(lines, "[warn]Left on the node, no controller (drain with Force to evict them): "+refList(left)+"[-]")
 	}
 	if len(res.Late) > 0 {
-		lines = append(lines, "[yellow]Arrived after the plan, so not evicted: "+refList(res.Late)+"[-]")
+		lines = append(lines, "[warn]Arrived after the plan, so not evicted: "+refList(res.Late)+"[-]")
 	}
 	stayed := append(append(append([]string(nil), res.Blocked...), left...), res.Late...)
 
 	var head, notice string
 	switch {
 	case errors.Is(err, context.Canceled):
-		head = "[yellow]⚠ Stopped. " + name + " stays cordoned.[-]"
-		notice = "[yellow]⚠ drain of " + name + " stopped; it stays cordoned[-]"
+		head = "[warn]⚠ Stopped. " + name + " stays cordoned.[-]"
+		notice = "[warn]⚠ drain of " + name + " stopped; it stays cordoned[-]"
 	case errors.Is(err, context.DeadlineExceeded):
-		head = fmt.Sprintf("[red]✗ Timed out after %s. %s stays cordoned; pods with a long grace period may still be shutting down.[-]", drainTimeout, name)
-		notice = "[red]✗ drain of " + name + " timed out[-]"
+		head = fmt.Sprintf("[bad]✗ Timed out after %s. %s stays cordoned; pods with a long grace period may still be shutting down.[-]", drainTimeout, name)
+		notice = "[bad]✗ drain of " + name + " timed out[-]"
 	case err != nil:
-		head = "[red]✗ Drain stopped: " + tview.Escape(err.Error()) + "[-]"
-		notice = "[red]✗ drain of " + name + " stopped: " + tview.Escape(err.Error()) + "[-]"
+		head = "[bad]✗ Drain stopped: " + tview.Escape(err.Error()) + "[-]"
+		notice = "[bad]✗ drain of " + name + " stopped: " + tview.Escape(err.Error()) + "[-]"
 	case len(stayed) > 0:
-		head = fmt.Sprintf("[yellow]⚠ %s is cordoned, but %s stayed on it.[-]", name, pods(len(stayed)))
-		notice = fmt.Sprintf("[yellow]⚠ %s is cordoned, but %s stayed on it: %s[-]", name, pods(len(stayed)), refList(stayed))
+		head = fmt.Sprintf("[warn]⚠ %s is cordoned, but %s stayed on it.[-]", name, pods(len(stayed)))
+		notice = fmt.Sprintf("[warn]⚠ %s is cordoned, but %s stayed on it: %s[-]", name, pods(len(stayed)), refList(stayed))
 	default:
-		head = "[green]✓ Drained " + name + ": its pods are gone.[-]"
-		notice = "[green]✓ drained " + name + "[-]"
+		head = "[good]✓ Drained " + name + ": its pods are gone.[-]"
+		notice = "[good]✓ drained " + name + "[-]"
 	}
 
 	return append([]string{head}, lines...), notice

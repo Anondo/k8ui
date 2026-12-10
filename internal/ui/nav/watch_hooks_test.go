@@ -57,9 +57,9 @@ func TestLiveStatusFollowsTheTopScreen(t *testing.T) {
 
 	main := &Screen{Name: "", View: tview.NewBox()}
 	n.Push(main)
-	n.SetLive(main, "[green]●[-]")
+	n.SetLive(main, "[good]●[-]")
 	n.SetBadge("⇄ 1")
-	if got := title(n); got != " K8UI · [green]●[-] · ⇄ 1 " {
+	if got := title(n); got != " K8UI · [good]●[-] · ⇄ 1 " {
 		t.Errorf("title = %q, want the live status before the badge", got)
 	}
 

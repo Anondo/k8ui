@@ -110,11 +110,11 @@ func (p *Panel) Render() {
 	commands := 0
 	for row, e := range entries {
 
-		p.table.SetCell(row, 0, cell("[gray]"+e.Start.Format("15:04:05")+"[-]"))
+		p.table.SetCell(row, 0, cell("[muted]"+e.Start.Format("15:04:05")+"[-]"))
 
 		if e.Status == cmdlog.Note {
 			p.table.SetCell(row, 1, cell(""))
-			p.table.SetCell(row, 2, cell("[gray]# "+tview.Escape(e.Command)+"[-]").SetExpansion(1))
+			p.table.SetCell(row, 2, cell("[muted]# "+tview.Escape(e.Command)+"[-]").SetExpansion(1))
 			p.table.SetCell(row, 3, cell(""))
 			continue
 		}
@@ -122,7 +122,7 @@ func (p *Panel) Render() {
 
 		command := tview.Escape(e.Command)
 		if e.Count > 1 {
-			command += fmt.Sprintf(" [gray]×%d[-]", e.Count)
+			command += fmt.Sprintf(" [muted]×%d[-]", e.Count)
 		}
 
 		p.table.SetCell(row, 1, cell(mark(e.Status)))
@@ -142,13 +142,13 @@ func cell(text string) *tview.TableCell {
 func mark(s cmdlog.Status) string {
 	switch s {
 	case cmdlog.Running:
-		return "[green]●[-]"
+		return "[good]●[-]"
 	case cmdlog.Done:
-		return "[green]✓[-]"
+		return "[good]✓[-]"
 	case cmdlog.Failed:
-		return "[red]✗[-]"
+		return "[bad]✗[-]"
 	default:
-		return "[gray]■[-]"
+		return "[muted]■[-]"
 	}
 }
 
@@ -157,15 +157,15 @@ func outcome(e cmdlog.Entry) string {
 	switch e.Status {
 	case cmdlog.Running:
 		if e.Long {
-			return "[green]running[-]"
+			return "[good]running[-]"
 		}
-		return "[yellow]…[-]"
+		return "[warn]…[-]"
 	case cmdlog.Failed:
-		return "[red]" + tview.Escape(shorten(e.Err, errWidth)) + "[-]"
+		return "[bad]" + tview.Escape(shorten(e.Err, errWidth)) + "[-]"
 	case cmdlog.Stopped:
-		return "[gray]stopped after " + duration(e.Took) + "[-]"
+		return "[muted]stopped after " + duration(e.Took) + "[-]"
 	default:
-		return "[gray]" + duration(e.Took) + "[-]"
+		return "[muted]" + duration(e.Took) + "[-]"
 	}
 }
 

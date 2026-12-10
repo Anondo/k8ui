@@ -65,7 +65,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 
 		switch r := results[i]; {
 		case r == nil:
-			items.SetMessage("[yellow]loading...[-]")
+			items.SetMessage("[warn]loading...[-]")
 		case r.err != nil:
 			items.SetError("failed to load "+strings.ToLower(k.Title), r.err)
 		default:
@@ -102,7 +102,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			if i == current {
 				selected = len(listed)
 			}
-			count := "[yellow]…[-]"
+			count := "[warn]…[-]"
 			if results[i] != nil {
 				count = countText(results[i])
 			}
@@ -224,18 +224,18 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		case found:
 			seen = true
 			if state == "Terminating" {
-				state = "[yellow]Terminating[-]"
+				state = "[warn]Terminating[-]"
 			} else {
 				state = ""
 			}
 		case seen:
-			state = "[red](namespace deleted)[-]"
+			state = "[bad](namespace deleted)[-]"
 		}
 		if state == nsMarker {
 			return
 		}
 		if !found {
-			n.Notify("[red]⚠ namespace " + tview.Escape(namespace) + " was deleted[-]")
+			n.Notify("[bad]⚠ namespace " + tview.Escape(namespace) + " was deleted[-]")
 		}
 		nsMarker = state
 		showKind(current)
@@ -301,9 +301,9 @@ func countText(r *kindResult) string {
 
 	switch {
 	case r.err != nil:
-		return "[red]![-]"
+		return "[bad]![-]"
 	case len(r.data.Rows) == 0:
-		return "[gray]0[-]"
+		return "[muted]0[-]"
 	default:
 		return fmt.Sprintf("%d", len(r.data.Rows))
 	}

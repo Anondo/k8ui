@@ -55,7 +55,7 @@ func openScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, done fu
 
 		n.Queue(func() {
 			if err != nil {
-				n.Notify("[red]✗ " + tview.Escape(err.Error()) + "[-]")
+				n.Notify("[bad]✗ " + tview.Escape(err.Error()) + "[-]")
 				return
 			}
 			showScale(n, d, kind, r, replicas, hpa, done)
@@ -73,9 +73,9 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	countLine := len(dialogLines(d, r.Namespace, nil)) + 1 // the line updated as you type
 	details = append(details, scaleLine(current, strconv.Itoa(int(current))))
 	if hpa != "" {
-		details = append(details, "", "[yellow]HorizontalPodAutoscaler "+tview.Escape(hpa)+" manages this workload and will change the count back.[-]")
+		details = append(details, "", "[warn]HorizontalPodAutoscaler "+tview.Escape(hpa)+" manages this workload and will change the count back.[-]")
 	}
-	lines := append(dialogLines(d, r.Namespace, details), "", "[gray]Enter scales · Esc cancels[-]")
+	lines := append(dialogLines(d, r.Namespace, details), "", "[muted]Enter scales · Esc cancels[-]")
 
 	info := newDialogText(lines)
 	form := newDialogForm()
@@ -111,7 +111,7 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 
 		switch {
 		case want == int(current):
-			n.Notify(fmt.Sprintf("[yellow]%s already has %d replicas[-]", tview.Escape(target), current))
+			n.Notify(fmt.Sprintf("[warn]%s already has %d replicas[-]", tview.Escape(target), current))
 		case bigJump(current, want):
 			showConfirm(n, d, confirmation{
 				title:     "Scale " + target + fmt.Sprintf(" to %d", want),
@@ -164,7 +164,7 @@ func scaleLine(current int32, typed string) string {
 
 // rejectedLine shows why a typed count can't be used, e.g. "Replicas   3 → ⚠ not a whole number".
 func rejectedLine(current int32, err error) string {
-	return fmt.Sprintf("Replicas   %d → [red]⚠ %s[-]", current, tview.Escape(err.Error()))
+	return fmt.Sprintf("Replicas   %d → [bad]⚠ %s[-]", current, tview.Escape(err.Error()))
 }
 
 // parseReplicas reads a typed replica count: a whole number from 0 to the int32 maximum, spaces and a leading + allowed.

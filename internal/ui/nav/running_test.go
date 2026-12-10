@@ -251,7 +251,7 @@ func TestKeysBoxFitsItsLinesAt80x24(t *testing.T) {
 
 func TestKeysBoxWidth(t *testing.T) {
 
-	text := "  f / x     Port-forward / Values\n  [yellow]?         All keys[-]\n" // longest line: 33 columns
+	text := "  f / x     Port-forward / Values\n  [warn]?         All keys[-]\n" // longest line: 33 columns
 	cases := []struct{ width, want int }{
 		{80, 35},  // grows past 1/4 (20) to fit
 		{200, 50}, // 1/4 is already wide enough

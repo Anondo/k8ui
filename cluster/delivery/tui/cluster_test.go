@@ -245,7 +245,7 @@ func TestContextPicker(t *testing.T) {
 
 func TestContextPickerWarning(t *testing.T) {
 
-	list, _, _ := pickerFixture(t, []domain.ContextInfo{{Name: "dev", Current: true}}, "[yellow]switching stops 2 port-forward(s)[-]")
+	list, _, _ := pickerFixture(t, []domain.ContextInfo{{Name: "dev", Current: true}}, "[warn]switching stops 2 port-forward(s)[-]")
 	if list == nil {
 		t.Fatal("ContextPicker should open a focused list")
 	}
@@ -284,7 +284,7 @@ func TestContextPickerFilters(t *testing.T) {
 	for _, r := range "view" {
 		send(box, tcell.KeyRune, r)
 	}
-	if main, _ := list.GetItemText(0); list.GetItemCount() != 1 || !strings.Contains(main, "qa-viewer") || !strings.Contains(list.GetTitle(), "(1 of 3) [yellow]/view") {
+	if main, _ := list.GetItemText(0); list.GetItemCount() != 1 || !strings.Contains(main, "qa-viewer") || !strings.Contains(list.GetTitle(), "(1 of 3) [accent]/view") {
 		t.Fatalf("filtered list: %d items, first %q, title %q", list.GetItemCount(), main, list.GetTitle())
 	}
 

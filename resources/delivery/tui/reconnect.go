@@ -31,7 +31,7 @@ func newReconnector(n *nav.Navigator, ctx context.Context, retry func()) *reconn
 // failed shows reconnecting and schedules a retry, backing off each time; one retry is pending at most.
 func (r *reconnector) failed() {
 
-	r.n.SetLive(r.screen, "[yellow]⟳ reconnecting…[-]")
+	r.n.SetLive(r.screen, "[warn]⟳ reconnecting…[-]")
 	if r.pending {
 		return
 	}

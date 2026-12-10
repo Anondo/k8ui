@@ -38,9 +38,9 @@ func openForwardDialog(n *nav.Navigator, d Deps, namespace, name string, service
 		n.Queue(func() {
 			switch {
 			case err != nil:
-				n.Notify("[red]⚠ " + tview.Escape(err.Error()) + "[-]")
+				n.Notify("[bad]⚠ " + tview.Escape(err.Error()) + "[-]")
 			case service && len(ports) == 0:
-				n.Notify("[red]⚠ " + tview.Escape(label) + " has no TCP ports to forward[-]")
+				n.Notify("[bad]⚠ " + tview.Escape(label) + " has no TCP ports to forward[-]")
 			default:
 				showForwardForm(n, d, domain.ForwardRequest{Namespace: namespace, Service: service, Name: name}, label, ports)
 			}
@@ -98,7 +98,7 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 	show := func(err error) {
 		problem.SetText("")
 		if err != nil {
-			problem.SetText("[red]⚠ " + tview.Escape(err.Error()) + "[-]")
+			problem.SetText("[bad]⚠ " + tview.Escape(err.Error()) + "[-]")
 		}
 	}
 
@@ -120,7 +120,7 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 		}
 
 		n.CloseModal()
-		n.Notify(fmt.Sprintf("[yellow]⇄ starting localhost:%d → %s[-]", f.LocalPort, tview.Escape(f.Target())))
+		n.Notify(fmt.Sprintf("[warn]⇄ starting localhost:%d → %s[-]", f.LocalPort, tview.Escape(f.Target())))
 	}
 
 	// The reason shows as you type (an empty field only counts on Forward); Enter in a port field forwards, staying in the field if it can't.

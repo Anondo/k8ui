@@ -369,7 +369,7 @@ func TestWrappedHeightWrapsWords(t *testing.T) {
 	if got, chars := wrappedHeight([]string{line}, 30), (len(line)+29)/30; got <= chars {
 		t.Errorf("wrappedHeight = %d, want more than the %d rows of a character wrap", got, chars)
 	}
-	if got := wrappedHeight([]string{"", "[red]short[-]"}, 30); got != 2 {
+	if got := wrappedHeight([]string{"", "[bad]short[-]"}, 30); got != 2 {
 		t.Errorf("empty and tagged lines: %d rows, want 2", got)
 	}
 }
