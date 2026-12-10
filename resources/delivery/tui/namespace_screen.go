@@ -41,6 +41,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		sorts[i] = serverOrder
 	}
 	current := 0
+	var metrics *podMetrics
 	nsMarker := "" // the namespace's own state in the items title: Terminating, or deleted once seen gone
 
 	// showKind fills the items table from the cached result for kind i.
@@ -55,8 +56,12 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 			items.SetSort(sorts[i])
 		}
 
+		switched := i != current
 		current = i
 		k := domain.NamespacedKinds[i]
+		if switched && metrics != nil {
+			metrics.poll() // only does anything on Pods
+		}
 		title := " " + k.Title + " "
 		if nsMarker != "" {
 			title += nsMarker + " "
@@ -143,6 +148,11 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 
 	bindItemKeys(n, d, items, func() domain.Kind { return domain.NamespacedKinds[current] }, namespace)
 
+	// Pods get live CPU and MEM columns.
+	metrics = addPodMetrics(n, ctx, d, items, func() domain.Query { return domain.Query{Namespace: namespace} },
+		func() bool { return domain.NamespacedKinds[current] == domain.KindPod })
+	metrics.poll()
+
 	listKinds()
 	showKind(current)
 
@@ -222,6 +232,7 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		Help:      namespaceHelp(d.Actions != nil),
 		Refresh: func(manual bool) {
 			// The lists are live; r lists them again and reloads the description, and each poll retries a failed one.
+			metrics.poll()
 			if manual {
 				live.refresh()
 				desc.Refresh()

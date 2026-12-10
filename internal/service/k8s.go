@@ -76,7 +76,13 @@ type TableRowData struct {
 	Namespace string
 	Name      string
 	Cells     []string
-	Created   time.Time // the object's creationTimestamp, zero if the row didn't carry it
+	Created   time.Time     // the object's creationTimestamp, zero if the row didn't carry it
+	Resources *PodResources // a pod's summed requests and limits; nil for other kinds
+}
+
+// PodResources are a pod's requests and limits as kubectl describe sums them: millicores and bytes, 0 when unset.
+type PodResources struct {
+	CPURequest, CPULimit, MemRequest, MemLimit int64
 }
 
 // K8sService ...
@@ -88,6 +94,7 @@ type K8sService interface {
 	WatchTable(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string, from *TableData, onEvent func(TableEvent)) error
 	Describe(ctx context.Context, group, version, resource, kind, namespace, name string) (string, error)
 	APIResources(ctx context.Context) ([]APIResourceData, error)
+	PodMetrics(ctx context.Context, namespace, labelSelector string) (map[string]PodMetric, error)
 	Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	List(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error)
 	Delete(ctx context.Context, group, version, resource, namespace, name string) error
@@ -309,7 +316,8 @@ func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace
 
 	req := ks.clientSet.Discovery().RESTClient().Get().
 		AbsPath(resourcePath(group, version, resource, namespace)).
-		SetHeader("Accept", tableAccept)
+		SetHeader("Accept", tableAccept).
+		Param("includeObject", includeObject(group, resource))
 
 	if fieldSelector != "" {
 		req = req.Param("fieldSelector", fieldSelector)
@@ -341,6 +349,14 @@ func (ks *K8sSvc) Table(ctx context.Context, group, version, resource, namespace
 	}
 
 	return td, nil
+}
+
+// includeObject asks for whole pods in table rows, for their requests and limits; other kinds need only metadata.
+func includeObject(group, resource string) string {
+	if group == "" && resource == "pods" {
+		return "Object"
+	}
+	return "Metadata"
 }
 
 // defaultColumns picks kubectl's default (non -o wide) columns, the priority-0 ones, returning their
@@ -378,7 +394,11 @@ func tableRow(r metav1.TableRow, cols []int) (TableRowData, string) {
 		meta.Name = cells[0]
 	}
 
-	return TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells, Created: meta.CreationTimestamp.Time}, meta.ResourceVersion
+	row := TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells, Created: meta.CreationTimestamp.Time}
+	if meta.Kind == "Pod" {
+		row.Resources = podResources(r.Object.Raw)
+	}
+	return row, meta.ResourceVersion
 }
 
 // WatchTable follows changes to a listing made by Table, from its version, calling onEvent with each
@@ -390,6 +410,7 @@ func (ks *K8sSvc) WatchTable(ctx context.Context, group, version, resource, name
 	req := ks.clientSet.Discovery().RESTClient().Get().
 		AbsPath(resourcePath(group, version, resource, namespace)).
 		SetHeader("Accept", tableAccept).
+		Param("includeObject", includeObject(group, resource)).
 		Param("watch", "true").
 		Param("resourceVersion", from.ResourceVersion)
 	if fieldSelector != "" {

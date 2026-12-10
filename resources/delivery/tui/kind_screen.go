@@ -45,6 +45,11 @@ func KindScreen(n *nav.Navigator, d Deps, res domain.APIResource, namespace stri
 	live := newLiveScreen(n, ctx, d)
 	live.ages(items)
 
+	// Pods get live CPU and MEM columns.
+	metrics := addPodMetrics(n, ctx, d, items, func() domain.Query { return domain.Query{Namespace: namespace} },
+		func() bool { return kind == domain.KindPod })
+	metrics.poll()
+
 	var w *watcher
 	w = live.watch(d.Resources, kind, domain.Query{Namespace: namespace}, func(u domain.ListUpdate) {
 
@@ -75,6 +80,7 @@ func KindScreen(n *nav.Navigator, d Deps, res domain.APIResource, namespace stri
 		Keys:      kindKeys(d.Actions != nil, kind),
 		Help:      kindHelp(d.Actions != nil, kind),
 		Refresh: func(manual bool) {
+			metrics.poll()
 			if manual {
 				live.refresh()
 				desc.Refresh()
@@ -133,7 +139,8 @@ func kindHelp(actions bool, kind domain.Kind) string {
 	case kind == domain.KindPod:
 		special = "  l              Logs\n" +
 			"  s              Shell\n" +
-			"  f              Port-forward\n"
+			"  f              Port-forward\n" +
+			podUsageHelp
 	case kind.IsWorkload():
 		special = "  Enter / l      Its pods\n"
 	case kind == domain.KindService:

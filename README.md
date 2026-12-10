@@ -29,6 +29,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 | **Live updates** | Lists follow the cluster as it changes, like `kubectl get -w` | `r` reloads everything |
 | **Filter** | Narrow any list by any column, ignoring case: `crash` finds crash-looping pods | `/` |
 | **Sort** | By meaning: AGE newest first, READY not-ready first, RESTARTS most first, names naturally (`pod-2` before `pod-10`) | `o` / `O`, or click a header |
+| **Pod CPU & memory** | Live use of every pod, with its share of the limit (else the request): yellow from 70%, red from 90% | `o` sorts highest first |
 | **Workloads to pods** | A Deployment, StatefulSet, DaemonSet, ReplicaSet or Job lists its pods | `Enter` |
 | **Logs** | Follow, pause, previous instance, timestamps, wrapping and a container picker | `l` |
 | **Shell** | A shell in any container (bash, falling back to sh) | `s` |
@@ -68,6 +69,23 @@ Press `:` on any screen (or click it in the Keys box) for every resource type th
 - A namespaced type opens in the namespace you're viewing, or in all namespaces from the overview. If you may not list all namespaces, it opens in your `-n` or context namespace instead.
 - Describe, YAML (`y`), edit (`e`) and delete (`d`) work on every type, and types k8ui knows keep their keys, such as logs on pods. Deleting asks for the name, and Nodes and Namespaces can't be deleted.
 - In a namespace, the last row of the resource types, `: more types…`, opens the same list.
+</details>
+
+<details>
+<summary><b>Pod CPU & memory</b>: what the numbers mean</summary>
+
+Every pod list has CPU and MEM columns right after STATUS, from metrics-server (what `kubectl top pods` shows):
+
+```
+NAME          READY STATUS   CPU        MEM         RESTARTS
+api-7cd795…   1/1   Running  280m 93%   200Mi 78%   0
+worker-0      1/1   Running  50m        96Mi        0
+```
+
+- The percentage is of the pod's limit, where CPU gets throttled and memory gets the pod OOMKilled. With no limit it's of the request, and with neither there's no percentage.
+- It turns yellow from 70% and red from 90%, like the node usage bars, and sorting (`o`) puts the highest first.
+- The numbers refresh with `--refresh` (every 5s by default), only for the list on screen.
+- Without metrics-server the columns show `–` and the title says why, once.
 </details>
 
 <details>

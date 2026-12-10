@@ -24,8 +24,11 @@ type fakeResources struct {
 	descCalls int
 	types     []domain.APIResource // APIResources returns these
 	typesErr  error
-	lastTypes []domain.APIResource // what LastAPIResources returns
-	noAccess  map[string]bool      // by kind.Resource and namespace ("" = all): Watch reports no access
+	lastTypes []domain.APIResource        // what LastAPIResources returns
+	noAccess  map[string]bool             // by kind.Resource and namespace ("" = all): Watch reports no access
+	metrics   map[string]domain.PodMetric // PodMetrics returns these
+	metricErr error
+	metricQs  []domain.Query
 }
 
 func newFakeResources() *fakeResources {
@@ -103,6 +106,27 @@ func (f *fakeResources) APIResources(context.Context) ([]domain.APIResource, err
 		f.lastTypes = f.types
 	}
 	return f.types, f.typesErr
+}
+
+func (f *fakeResources) PodMetrics(_ context.Context, q domain.Query) (map[string]domain.PodMetric, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.metricQs = append(f.metricQs, q)
+	return f.metrics, f.metricErr
+}
+
+// setMetrics sets what PodMetrics returns.
+func (f *fakeResources) setMetrics(m map[string]domain.PodMetric, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.metrics, f.metricErr = m, err
+}
+
+// metricQueries returns the PodMetrics queries so far.
+func (f *fakeResources) metricQueries() []domain.Query {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]domain.Query(nil), f.metricQs...)
 }
 
 func (f *fakeResources) LastAPIResources() []domain.APIResource {

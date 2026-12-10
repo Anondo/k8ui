@@ -83,8 +83,13 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 		}))
 	loadUsage(false)
 
+	// Pod use is polled with the node's; metrics can't be narrowed to one node, so every namespace's are fetched.
+	metrics := addPodMetrics(n, ctx, d, pods, func() domain.Query { return domain.Query{} }, nil)
+	metrics.poll()
+
 	refresh := func(manual bool) {
 		loadUsage(manual)
+		metrics.poll()
 		if manual {
 			live.refresh()
 			desc.Refresh()

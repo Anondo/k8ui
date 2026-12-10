@@ -80,6 +80,13 @@ func (r *recorded) APIResources(ctx context.Context) ([]APIResourceData, error) 
 	return rs, err
 }
 
+func (r *recorded) PodMetrics(ctx context.Context, namespace, labelSelector string) (map[string]PodMetric, error) {
+	end := r.begin(ctx, cmdlog.Kubectl("top", "pods", cmdlog.Scope("pods", namespace), cmdlog.Selectors(labelSelector, "")), false)
+	m, err := r.K8sService.PodMetrics(ctx, namespace, labelSelector)
+	end(err)
+	return m, err
+}
+
 func (r *recorded) Get(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error) {
 	end := r.begin(ctx, cmdlog.Kubectl("get", cmdlog.Resource(group, resource), name, cmdlog.Namespace(namespace), "-o", "json"), false)
 	b, err := r.K8sService.Get(ctx, group, version, resource, namespace, name)

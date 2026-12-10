@@ -79,3 +79,39 @@ func TestPlural(t *testing.T) {
 		}
 	}
 }
+
+func TestPodMetrics(t *testing.T) {
+
+	var gotNS, gotSel string
+	svc := &fakeK8s{podMetrics: func(_ context.Context, ns, sel string) (map[string]service.PodMetric, error) {
+		gotNS, gotSel = ns, sel
+		return map[string]service.PodMetric{"web/web-0": {CPU: 250, Memory: 100}}, nil
+	}}
+	uc := NewResources(svc)
+
+	got, err := uc.PodMetrics(context.Background(), domain.Query{Namespace: "web", LabelSelector: "app=web", FieldSelector: "spec.nodeName=n1"})
+	if err != nil || got["web/web-0"] != (domain.PodMetric{CPU: 250, Memory: 100}) {
+		t.Errorf("PodMetrics() = %v, %v", got, err)
+	}
+	if gotNS != "web" || gotSel != "app=web" {
+		t.Errorf("asked for %q, %q", gotNS, gotSel)
+	}
+
+	svc.podMetrics = func(context.Context, string, string) (map[string]service.PodMetric, error) {
+		return nil, errors.New("down")
+	}
+	if _, err := uc.PodMetrics(context.Background(), domain.Query{}); err == nil {
+		t.Error("PodMetrics() hid the failure")
+	}
+}
+
+func TestPodRowsCarryResources(t *testing.T) {
+	res := &service.PodResources{CPURequest: 1, CPULimit: 2, MemRequest: 3, MemLimit: 4}
+	tbl := toTable([]string{"NAME"}, []service.TableRowData{{Name: "p", Cells: []string{"p"}, Resources: res}, {Name: "q", Cells: []string{"q"}}}, domain.Query{Namespace: "web"})
+	if r := tbl.Rows[0].Resources; r == nil || *r != (domain.PodResources{CPURequest: 1, CPULimit: 2, MemRequest: 3, MemLimit: 4}) {
+		t.Errorf("Resources = %+v", r)
+	}
+	if tbl.Rows[1].Resources != nil {
+		t.Error("a row without resources got some")
+	}
+}

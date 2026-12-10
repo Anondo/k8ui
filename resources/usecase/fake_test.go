@@ -15,6 +15,7 @@ type fakeK8s struct {
 	watchTable         func(ctx context.Context, group, version, resource, namespace, fieldSelector, labelSelector string, from *service.TableData, onEvent func(service.TableEvent)) error
 	describe           func(ctx context.Context, group, version, resource, kind, namespace, name string) (string, error)
 	apiResources       func(ctx context.Context) ([]service.APIResourceData, error)
+	podMetrics         func(ctx context.Context, namespace, labelSelector string) (map[string]service.PodMetric, error)
 	get                func(ctx context.Context, group, version, resource, namespace, name string) ([]byte, error)
 	delete             func(ctx context.Context, group, version, resource, namespace, name string) error
 	list               func(ctx context.Context, group, version, resource, namespace, fieldSelector string) ([]byte, error)
@@ -44,6 +45,10 @@ func (f *fakeK8s) WatchTable(ctx context.Context, group, version, resource, name
 
 func (f *fakeK8s) Describe(ctx context.Context, group, version, resource, kind, namespace, name string) (string, error) {
 	return f.describe(ctx, group, version, resource, kind, namespace, name)
+}
+
+func (f *fakeK8s) PodMetrics(ctx context.Context, namespace, labelSelector string) (map[string]service.PodMetric, error) {
+	return f.podMetrics(ctx, namespace, labelSelector)
 }
 
 func (f *fakeK8s) APIResources(ctx context.Context) ([]service.APIResourceData, error) {

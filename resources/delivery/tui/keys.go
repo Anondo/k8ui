@@ -35,6 +35,11 @@ func ifActions(actions bool, text string) string {
 	return ""
 }
 
+// podUsageHelp explains the CPU and MEM columns of pod lists.
+const podUsageHelp = "" +
+	"  CPU / MEM      Live use, and its % of the limit (else the request);\n" +
+	"                 yellow from 70%, red from 90% · needs metrics-server\n"
+
 // sortHelp describes column sorting of resource tables.
 const sortHelp = "" +
 	"  o              Sort by the next column (letter o, for order;\n" +
@@ -116,6 +121,7 @@ func namespaceHelp(actions bool) string {
 		"  s              Shell into a pod\n" +
 		"  f              Port-forward a pod or service\n" +
 		"  x              Values of a Secret (masked) or ConfigMap\n" +
+		podUsageHelp +
 		"  y              YAML of the selected item\n" +
 		ifActions(actions, actionsHelp) +
 		filterHelp +
@@ -159,6 +165,7 @@ func podListHelp(actions bool) string {
 		"  s              Shell\n" +
 		"  f              Port-forward\n" +
 		"  y              YAML\n" +
+		podUsageHelp +
 		ifActions(actions, podActionsHelp) +
 		filterHelp +
 		sortHelp +

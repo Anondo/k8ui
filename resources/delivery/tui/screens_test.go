@@ -654,5 +654,9 @@ func TestServerOrderNoticeOnScreens(t *testing.T) {
 	h.rune('o')
 	h.waitFor("STATUS ▲")
 	h.rune('o')
+	h.waitFor("CPU ▼") // pod use sorts highest first
+	h.rune('o')
+	h.waitFor("MEM ▼")
+	h.rune('o')
 	h.waitFor("sorted: server order")
 }

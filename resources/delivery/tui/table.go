@@ -32,6 +32,8 @@ type ResourceTable struct {
 	onEnter  func(domain.Row)
 	notice   func(string) // shows a passing notice, e.g. that o went back to server order
 	keys     map[rune]func(domain.Row)
+	raw      *domain.Table                     // the last data given, before decorate
+	decorate func(*domain.Table) *domain.Table // adds columns, e.g. pod CPU and MEM; nil for none
 
 	filter string                // case-insensitive substring a row must contain in one of its cells
 	input  *tview.InputField     // filter box under the table, shown while editing
@@ -301,10 +303,27 @@ func (t *ResourceTable) SetData(data *domain.Table) {
 
 	prevRow, _ := t.view.GetSelection()
 
+	t.raw = data
+	if t.decorate != nil {
+		data = t.decorate(data)
+	}
+
 	t.headers = data.Headers
 	t.all = data.Rows
 
 	t.render(prevRow)
+}
+
+// SetDecorator adds columns to every listing shown, from f; Redecorate applies it again to the last one.
+func (t *ResourceTable) SetDecorator(f func(*domain.Table) *domain.Table) {
+	t.decorate = f
+}
+
+// Redecorate shows the last listing again with fresh added columns, e.g. new pod metrics.
+func (t *ResourceTable) Redecorate() {
+	if t.raw != nil && len(t.all) > 0 {
+		t.SetData(t.raw)
+	}
 }
 
 // render redraws the rows that match the filter, in sort order. The selected object stays selected if
@@ -444,7 +463,7 @@ func ageText(created, now time.Time) string {
 func (t *ResourceTable) SetMessage(msg string) {
 
 	t.view.Clear()
-	t.headers, t.all, t.rows = nil, nil, nil
+	t.headers, t.all, t.rows, t.raw = nil, nil, nil, nil
 	t.layout.setTitle(t.titleText(), "")
 	t.view.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 	setRowsSelectable(t.view, false)

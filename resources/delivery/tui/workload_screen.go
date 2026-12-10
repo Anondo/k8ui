@@ -35,6 +35,8 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 	// The pods are found by the workload's label selector, then watched. selGuard is UI goroutine only.
 	var selGuard guard
 	resolved := false
+	selector := ""
+	metrics := addPodMetrics(n, ctx, d, pods, func() domain.Query { return domain.Query{Namespace: namespace, LabelSelector: selector} }, func() bool { return resolved })
 
 	findPods := func(manual bool) {
 
@@ -45,10 +47,10 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 		go func() {
 
 			reqCtx, reqCancel := context.WithTimeout(ctx, requestTimeout)
-			selector, err := d.Logs.PodSelector(reqCtx, kind, namespace, name)
+			sel, err := d.Logs.PodSelector(reqCtx, kind, namespace, name)
 			reqCancel()
 
-			if err == nil && selector == "" {
+			if err == nil && sel == "" {
 				err = fmt.Errorf("%s has an empty selector", ref)
 			}
 
@@ -58,7 +60,8 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 					pods.SetError("failed to find pods", err)
 					return
 				}
-				resolved = true
+				resolved, selector = true, sel
+				metrics.poll()
 				live.watch(d.Resources, domain.KindPod, domain.Query{Namespace: namespace, LabelSelector: selector}, showIn(pods, domain.KindPod,
 					func(data *domain.Table) {
 						pods.SetTitle(fmt.Sprintf("%s(%d) ", title, len(data.Rows)))
@@ -76,6 +79,7 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 		case manual:
 			live.refresh()
 		}
+		metrics.poll()
 		if manual {
 			desc.Refresh()
 		} else {

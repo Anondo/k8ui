@@ -34,7 +34,7 @@ var (
 	fractionRe = regexp.MustCompile(`^(\d+)/(\d+)$`)
 	ageRe      = regexp.MustCompile(`^(\d+[smhdy])+$`)
 	ageUnitRe  = regexp.MustCompile(`(\d+)([smhdy])`)
-	amountRe   = regexp.MustCompile(`^(\d+(?:\.\d+)?)(m|k|Ki|Mi|Gi|Ti|Pi|Ei|M|G|T|P|E)?$`)
+	amountRe   = regexp.MustCompile(`^(\d+(?:\.\d+)?)(m|k|Ki|Mi|Gi|Ti|Pi|Ei|M|G|T|P|E)?( \d+%)?$`)
 	digitsRe   = regexp.MustCompile(`\d+|\D+`)
 )
 
@@ -50,11 +50,11 @@ var (
 // defaultDescending lists the columns whose first sort is largest-first, because the top is what matters:
 // the pods restarting the most. Everything else starts ascending, so AGE shows the newest first and READY
 // puts not-ready (0/1) above ready.
-var defaultDescending = map[string]bool{"RESTARTS": true}
+var defaultDescending = map[string]bool{"RESTARTS": true, metricCPU: true, metricMem: true}
 
 // placeholder reports values with nothing to compare, like "" or "<none>"; they always sort last.
 func placeholder(v string) bool {
-	return v == "" || strings.HasPrefix(v, "<")
+	return v == "" || v == noMetric || strings.HasPrefix(v, "<")
 }
 
 // kindOf picks the most specific kind that every non-placeholder value parses as (text if none).

@@ -55,6 +55,8 @@ func colorRow(headers, cells []string) []string {
 			}
 		case "RESTARTS":
 			color = restartsColor(v)
+		case metricCPU, metricMem:
+			color = usageColor(v)
 		}
 
 		out[i] = tview.Escape(v)
@@ -118,6 +120,24 @@ func restartsColor(v string) string {
 
 	count, _, _ := strings.Cut(v, " ")
 	if n, err := strconv.Atoi(count); err == nil && n > 0 {
+		return "warn"
+	}
+	return ""
+}
+
+// usageColor flags a pod's use from 70% of its limit (or request) yellow and from 90% red, as the node bars do; values look like "280m 93%".
+func usageColor(v string) string {
+	_, pct, ok := strings.Cut(v, " ")
+	if !ok {
+		return ""
+	}
+	n, err := strconv.Atoi(strings.TrimSuffix(pct, "%"))
+	switch {
+	case err != nil:
+		return ""
+	case n >= 90:
+		return "bad"
+	case n >= 70:
 		return "warn"
 	}
 	return ""

@@ -28,6 +28,9 @@ func (s *stubK8s) WatchTable(context.Context, string, string, string, string, st
 func (s *stubK8s) Describe(context.Context, string, string, string, string, string, string) (string, error) {
 	return "", s.err
 }
+func (s *stubK8s) PodMetrics(context.Context, string, string) (map[string]PodMetric, error) {
+	return nil, s.err
+}
 func (s *stubK8s) APIResources(context.Context) ([]APIResourceData, error) {
 	return []APIResourceData{
 		{Group: "example.com", Version: "v1", Resource: "widgets", Kind: "Widget", Namespaced: true},
@@ -108,6 +111,8 @@ func TestRecordedCommands(t *testing.T) {
 		{func(s K8sService) { _, _ = s.Describe(ctx, "", "v1", "nodes", "Node", "", "n1") }, []string{"kubectl describe node n1"}},
 		{func(s K8sService) { _, _ = s.Describe(ctx, "example.com", "v1", "widgets", "Widget", "shop", "w1") }, []string{"kubectl describe widget.example.com w1 -n shop"}},
 		{func(s K8sService) { _, _ = s.APIResources(ctx) }, []string{"kubectl api-resources"}},
+		{func(s K8sService) { _, _ = s.PodMetrics(ctx, "shop", "") }, []string{"kubectl top pods -n shop"}},
+		{func(s K8sService) { _, _ = s.PodMetrics(ctx, "", "app=api") }, []string{"kubectl top pods -A -l app=api"}},
 		{func(s K8sService) { _, _ = s.Get(ctx, "example.com", "v1", "widgets", "shop", "w") }, []string{"kubectl get widgets.example.com w -n shop -o json"}},
 		{func(s K8sService) { _, _ = s.List(ctx, "autoscaling", "v2", "horizontalpodautoscalers", "shop", "") }, []string{"kubectl get horizontalpodautoscalers -n shop -o json"}},
 		{func(s K8sService) { _ = s.Delete(ctx, "", "v1", "pods", "shop", "api-0") }, []string{"kubectl delete pods api-0 -n shop"}},

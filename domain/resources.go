@@ -33,7 +33,18 @@ type Row struct {
 	Namespace string
 	Name      string
 	Cells     []string
-	Created   time.Time // creationTimestamp, so AGE can be kept current; zero if unknown
+	Created   time.Time     // creationTimestamp, so AGE can be kept current; zero if unknown
+	Resources *PodResources // a pod's requests and limits; nil for other kinds
+}
+
+// PodResources are a pod's summed requests and limits: millicores and bytes, 0 when unset.
+type PodResources struct {
+	CPURequest, CPULimit, MemRequest, MemLimit int64
+}
+
+// PodMetric is a pod's live use: millicores and bytes.
+type PodMetric struct {
+	CPU, Memory int64
 }
 
 // Query narrows a listing; empty fields mean all namespaces / no filter.
@@ -76,6 +87,8 @@ type ResourceUsecase interface {
 	YAML(ctx context.Context, kind Kind, namespace, name string, redactSecretData bool) (string, error)
 	// APIResources lists the resource types the cluster offers, sorted by title; on a partial failure it returns those it got with an error.
 	APIResources(ctx context.Context) ([]APIResource, error)
+	// PodMetrics returns the live use of the pods query's namespace and labels cover, by "namespace/name".
+	PodMetrics(ctx context.Context, query Query) (map[string]PodMetric, error)
 	// LastAPIResources returns what APIResources last got, nil before it has got any.
 	LastAPIResources() []APIResource
 }

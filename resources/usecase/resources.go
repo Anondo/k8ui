@@ -58,7 +58,11 @@ func toTable(headers []string, rows []service.TableRowData, query domain.Query) 
 		if withNamespace {
 			cells = append([]string{row.Namespace}, cells...)
 		}
-		tbl.Rows = append(tbl.Rows, domain.Row{Namespace: row.Namespace, Name: row.Name, Cells: cells, Created: row.Created})
+		r := domain.Row{Namespace: row.Namespace, Name: row.Name, Cells: cells, Created: row.Created}
+		if res := row.Resources; res != nil {
+			r.Resources = &domain.PodResources{CPURequest: res.CPURequest, CPULimit: res.CPULimit, MemRequest: res.MemRequest, MemLimit: res.MemLimit}
+		}
+		tbl.Rows = append(tbl.Rows, r)
 	}
 
 	return tbl
@@ -176,6 +180,19 @@ func (r *Resources) APIResources(ctx context.Context) ([]domain.APIResource, err
 	r.mu.Unlock()
 
 	return out, err
+}
+
+// PodMetrics returns live pod use from metrics-server; field selectors can't narrow it, so they're left out.
+func (r *Resources) PodMetrics(ctx context.Context, query domain.Query) (map[string]domain.PodMetric, error) {
+	m, err := r.k8sSvc.PodMetrics(ctx, query.Namespace, query.LabelSelector)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]domain.PodMetric, len(m))
+	for k, v := range m {
+		out[k] = domain.PodMetric{CPU: v.CPU, Memory: v.Memory}
+	}
+	return out, nil
 }
 
 // LastAPIResources returns the last APIResources result.
