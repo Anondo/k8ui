@@ -13,6 +13,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 )
 
 // fastWorkloadLogs shortens the retries; call it before newHarness so they're restored after the app stops.
@@ -209,10 +210,14 @@ func TestWorkloadLogsSave(t *testing.T) {
 	}
 }
 
-// setField replaces the text of the focused dialog field.
+// setField replaces the text of the focused dialog field at once: typing a long path key by key can outlast a wait on a slow machine.
 func setField(h *harness, text string) {
-	h.key(tcell.KeyCtrlU)
-	h.typing(text)
+	h.t.Helper()
+	field, ok := h.focus().(*tview.InputField)
+	if !ok {
+		h.t.Fatalf("focus is on %T, not a field", h.focus())
+	}
+	h.ui(func() { field.SetText(text) })
 }
 
 func TestWorkloadLogsTooManyPods(t *testing.T) {

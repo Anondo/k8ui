@@ -198,3 +198,43 @@ func TestMetricColumnsSortByUse(t *testing.T) {
 		t.Errorf("sorted by CPU = %v, want c d a, then b without a number", got)
 	}
 }
+
+func TestPodMetricsRedrawOnlyForNewNumbers(t *testing.T) {
+
+	deps, res, _, _, _ := testDeps()
+	pods := meteredPods()
+	res.set("pods", pods, nil)
+	res.setMetrics(meteredUsage(), nil)
+
+	h := newHarness(t, deps)
+	s := h.push(func(n *navT, d Deps) *screenT { return KindScreen(n, d, podsRes, "web") })
+	h.waitFor("280m 93%")
+
+	// The listing changes underneath, unseen until the table is drawn again.
+	h.ui(func() { pods.Rows[2].Cells[0] = "redrawn" })
+
+	poll := func() {
+		t.Helper()
+		before := len(res.metricQueries())
+		h.ui(func() { s.Refresh(false) })
+		h.eventually("a poll", func() bool { return len(res.metricQueries()) > before })
+		h.settle()
+	}
+
+	// The same numbers: nothing is drawn again.
+	poll()
+	h.waitFor("web-2")
+	if strings.Contains(h.text(), "redrawn") {
+		t.Error("a poll with the same numbers redrew the list")
+	}
+
+	// New numbers: drawn.
+	res.setMetrics(map[string]domain.PodMetric{"web/web-0": {CPU: 30, Memory: 200 * mi}}, nil)
+	poll()
+	h.waitFor("30m 10%", "redrawn")
+
+	// Losing them is a change too.
+	res.setMetrics(nil, errors.New("metrics-server unavailable: gone"))
+	poll()
+	h.waitGone("30m 10%")
+}

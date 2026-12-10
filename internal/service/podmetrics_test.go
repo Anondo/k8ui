@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	resourcehelper "k8s.io/kubectl/pkg/util/resource"
 )
 
 func TestPodTablesCarryRequestsAndLimits(t *testing.T) {
@@ -76,4 +78,54 @@ func TestPodMetrics(t *testing.T) {
 	api.handle("/apis/metrics.k8s.io/v1beta1/pods", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("[")) }))
 	_, err = svc.PodMetrics(context.Background(), "", "")
 	mustContain(t, err, "failed to decode pod metrics")
+}
+
+func TestPodResourcesMatchAFullDecode(t *testing.T) {
+
+	pods := []string{
+		// Plain, with limits and requests in two containers.
+		`{"kind":"Pod","spec":{"containers":[{"name":"a","resources":{"requests":{"cpu":"100m","memory":"64Mi"},"limits":{"cpu":"300m","memory":"256Mi"}}},{"name":"b","resources":{"requests":{"cpu":"50m"}}}]}}`,
+		// A big init container, a sidecar (restartable init container) and pod overhead.
+		`{"kind":"Pod","spec":{"initContainers":[{"name":"setup","resources":{"requests":{"cpu":"2","memory":"1Gi"},"limits":{"cpu":"2"}}},` +
+			`{"name":"proxy","restartPolicy":"Always","resources":{"requests":{"cpu":"100m","memory":"32Mi"},"limits":{"cpu":"200m","memory":"64Mi"}}}],` +
+			`"containers":[{"name":"app","resources":{"requests":{"cpu":"500m","memory":"128Mi"},"limits":{"cpu":"1","memory":"512Mi"}}}],` +
+			`"overhead":{"cpu":"10m","memory":"8Mi"}}}`,
+		// Resized in place: the status's resources count.
+		`{"kind":"Pod","spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"100m"}}}]},` +
+			`"status":{"containerStatuses":[{"name":"app","resources":{"requests":{"cpu":"300m"}},"allocatedResources":{"cpu":"200m"}}]}}`,
+		// Resize infeasible: only what the status says.
+		`{"kind":"Pod","spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"900m"}}}]},` +
+			`"status":{"conditions":[{"type":"PodResizePending","status":"True","reason":"Infeasible"}],` +
+			`"containerStatuses":[{"name":"app","resources":{"requests":{"cpu":"300m"}},"allocatedResources":{"cpu":"200m"}}]}}`,
+	}
+
+	for i, raw := range pods {
+		var pod v1.Pod
+		if err := json.Unmarshal([]byte(raw), &pod); err != nil {
+			t.Fatal(err)
+		}
+		reqs, lims := resourcehelper.PodRequestsAndLimits(&pod)
+		want := PodResources{
+			CPURequest: reqs.Cpu().MilliValue(), CPULimit: lims.Cpu().MilliValue(),
+			MemRequest: reqs.Memory().Value(), MemLimit: lims.Memory().Value(),
+		}
+		if got := podResources([]byte(raw)); got == nil || *got != want {
+			t.Errorf("pod %d: %+v, want %+v", i, got, want)
+		}
+	}
+
+	for _, raw := range []string{``, `{"kind":"Pod"}`, `{"kind":"Pod","spec":{"containers":"x"}}`, `{"kind":"Pod","spec":{},"status":{"conditions":"x"}}`} {
+		if got := podResources([]byte(raw)); got != nil {
+			t.Errorf("podResources(%q) = %+v, want nil", raw, got)
+		}
+	}
+}
+
+func TestTableRowKeepsMetadataOfOddObjects(t *testing.T) {
+	// A spec that isn't a pod's shape doesn't cost the row its name.
+	raw := `{"kind":"Widget","metadata":{"namespace":"web","name":"w1","resourceVersion":"7"},"spec":"odd"}`
+	row, rv := tableRow(metav1.TableRow{Cells: []interface{}{"x"}, Object: runtime.RawExtension{Raw: []byte(raw)}}, []int{0})
+	if row.Namespace != "web" || row.Name != "w1" || rv != "7" || row.Resources != nil {
+		t.Errorf("row = %+v, version %q", row, rv)
+	}
 }

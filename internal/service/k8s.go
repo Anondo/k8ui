@@ -389,20 +389,45 @@ func tableRow(r metav1.TableRow, cols []int) (TableRowData, string) {
 	}
 
 	// Rows carry object metadata by default; fall back to the first cell for the name.
-	var meta metav1.PartialObjectMetadata
-	_ = json.Unmarshal(r.Object.Raw, &meta)
+	var obj rowObject
+	if json.Unmarshal(r.Object.Raw, &obj) != nil {
+		obj = rowObject{} // an object whose spec isn't a pod's shape: its metadata alone
+		var m struct {
+			Kind     string  `json:"kind"`
+			Metadata rowMeta `json:"metadata"`
+		}
+		_ = json.Unmarshal(r.Object.Raw, &m)
+		obj.Kind, obj.Metadata = m.Kind, m.Metadata
+	}
+	meta := obj.Metadata
 	if meta.Name == "" && len(cells) > 0 {
 		meta.Name = cells[0]
 	}
 
 	row := TableRowData{Namespace: meta.Namespace, Name: meta.Name, Cells: cells, Created: meta.CreationTimestamp.Time}
-	switch meta.Kind {
+	switch obj.Kind {
 	case "Pod":
-		row.Resources = podResources(r.Object.Raw)
+		row.Resources = podResourcesOf(obj.Spec, obj.Status)
 	case "Event":
 		row.Event = eventData(r.Object.Raw)
 	}
 	return row, meta.ResourceVersion
+}
+
+// rowObject is the part of a row's object a table uses, read in one pass: the rest (e.g. managedFields) is skipped.
+type rowObject struct {
+	Kind     string     `json:"kind"`
+	Metadata rowMeta    `json:"metadata"`
+	Spec     *podSpec   `json:"spec"`   // a pod's resources; only Metadata objects, pods and events are asked for
+	Status   *podStatus `json:"status"` // likewise
+}
+
+// rowMeta is the metadata a table row keeps.
+type rowMeta struct {
+	Namespace         string      `json:"namespace"`
+	Name              string      `json:"name"`
+	CreationTimestamp metav1.Time `json:"creationTimestamp"`
+	ResourceVersion   string      `json:"resourceVersion"`
 }
 
 // WatchTable follows changes to a listing made by Table, from its version, calling onEvent with each

@@ -17,10 +17,76 @@ type PodMetric struct {
 
 // podResources sums a pod's requests and limits from its JSON; nil if it can't be read.
 func podResources(raw []byte) *PodResources {
-	var pod v1.Pod
-	if len(raw) == 0 || json.Unmarshal(raw, &pod) != nil {
+	var obj rowObject
+	if len(raw) == 0 || json.Unmarshal(raw, &obj) != nil {
 		return nil
 	}
+	return podResourcesOf(obj.Spec, obj.Status)
+}
+
+// podSpec is the part of a pod's spec its requests and limits come from.
+type podSpec struct {
+	Containers     []containerResources `json:"containers"`
+	InitContainers []containerResources `json:"initContainers"`
+	Overhead       v1.ResourceList      `json:"overhead"`
+}
+
+// podStatus is the part of a pod's status a resized pod's requests come from.
+type podStatus struct {
+	Conditions []struct {
+		Type   v1.PodConditionType `json:"type"`
+		Status v1.ConditionStatus  `json:"status"`
+		Reason string              `json:"reason"`
+	} `json:"conditions"`
+	ContainerStatuses     []statusResources `json:"containerStatuses"`
+	InitContainerStatuses []statusResources `json:"initContainerStatuses"`
+}
+
+// containerResources is the part of a container's spec its pod's requests and limits come from.
+type containerResources struct {
+	Name          string                     `json:"name"`
+	Resources     v1.ResourceRequirements    `json:"resources"`
+	RestartPolicy *v1.ContainerRestartPolicy `json:"restartPolicy"`
+}
+
+// statusResources is the part of a container's status a resized pod's requests come from.
+type statusResources struct {
+	Name               string                   `json:"name"`
+	Resources          *v1.ResourceRequirements `json:"resources"`
+	AllocatedResources v1.ResourceList          `json:"allocatedResources"`
+}
+
+// podResourcesOf sums the requests and limits of a pod's spec and status as kubectl describe does; nil without a spec.
+func podResourcesOf(s *podSpec, st *podStatus) *PodResources {
+
+	if s == nil {
+		return nil
+	}
+	if st == nil {
+		st = &podStatus{}
+	}
+
+	pod := v1.Pod{
+		Spec: v1.PodSpec{Overhead: s.Overhead},
+	}
+	for _, c := range st.Conditions {
+		pod.Status.Conditions = append(pod.Status.Conditions, v1.PodCondition{Type: c.Type, Status: c.Status, Reason: c.Reason})
+	}
+	for _, c := range s.Containers {
+		pod.Spec.Containers = append(pod.Spec.Containers, v1.Container{Name: c.Name, Resources: c.Resources})
+	}
+	for _, c := range s.InitContainers {
+		pod.Spec.InitContainers = append(pod.Spec.InitContainers, v1.Container{Name: c.Name, Resources: c.Resources, RestartPolicy: c.RestartPolicy})
+	}
+	toStatuses := func(in []statusResources) []v1.ContainerStatus {
+		var out []v1.ContainerStatus
+		for _, c := range in {
+			out = append(out, v1.ContainerStatus{Name: c.Name, Resources: c.Resources, AllocatedResources: c.AllocatedResources})
+		}
+		return out
+	}
+	pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses = toStatuses(st.ContainerStatuses), toStatuses(st.InitContainerStatuses)
+
 	reqs, lims := resourcehelper.PodRequestsAndLimits(&pod)
 	return &PodResources{
 		CPURequest: reqs.Cpu().MilliValue(), CPULimit: lims.Cpu().MilliValue(),

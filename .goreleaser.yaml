@@ -84,7 +84,8 @@ release:
 # The release notes, from the conventional commits since the previous tag.
 changelog:
   use: git
-  sort: asc
+  sort: "" # git's order: by date, newest first (asc and desc sort by message text)
+  abbrev: 7 # short commit hashes
   groups:
     - title: Features
       regexp: '^.*?feat(\(.+\))??!?:.+$'

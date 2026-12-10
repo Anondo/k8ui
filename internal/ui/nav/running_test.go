@@ -77,6 +77,7 @@ func TestQueueRunsOnUIGoroutine(t *testing.T) {
 func TestNoticeClearsAfterLinger(t *testing.T) {
 
 	n, _ := runningNav(t, 0)
+	statusLinger = 500 * time.Millisecond // long enough to be seen on a slow machine; set before the app uses it
 	n.Queue(func() {
 		n.Push(&Screen{Name: "main", View: tview.NewBox()})
 		n.Notify("hello there")
@@ -96,6 +97,7 @@ func TestNoticeClearsAfterLinger(t *testing.T) {
 func TestRefreshStatusClearsAfterLinger(t *testing.T) {
 
 	n, _ := runningNav(t, 0)
+	statusLinger = 500 * time.Millisecond // long enough to be seen on a slow machine; set before the app uses it
 
 	n.Queue(func() {
 		n.Push(&Screen{Name: "main", View: tview.NewBox()})

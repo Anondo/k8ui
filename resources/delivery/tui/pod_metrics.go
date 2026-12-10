@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -62,6 +63,7 @@ func (m *podMetrics) poll() {
 			if m.ctx.Err() != nil {
 				return
 			}
+			before := m.usage
 			switch {
 			case err == nil:
 				m.usage, m.warned = usage, false
@@ -71,7 +73,8 @@ func (m *podMetrics) poll() {
 			default:
 				m.usage = nil
 			}
-			if m.on() {
+			// Redraw only for new numbers: a pod list can be long, and polls come every few seconds.
+			if m.on() && !maps.Equal(before, m.usage) {
 				m.table.Redecorate()
 			}
 		})
