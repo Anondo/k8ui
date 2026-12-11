@@ -113,7 +113,7 @@ func New(app *tview.Application, header tview.Primitive, interval time.Duration)
 		AddItem(n.keys, 0, 0, false) // sized by headerRow.Draw
 
 	n.frame = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(top, 11, 1, false). // ~fixed height row for top
+		AddItem(top, headerRows, 1, false). // ~fixed height row for top
 		AddItem(n.pages, 0, 1, true)
 	n.root = &frame{Flex: n.frame, n: n}
 
@@ -166,10 +166,25 @@ type frame struct {
 	n *Navigator
 }
 
-// Draw colours the focused panel's border, then draws the frame.
+// Draw colours the focused panel's border, fits the dock to the height, then draws the frame.
 func (f *frame) Draw(screen tcell.Screen) {
 	f.n.colorFocus(f.n.focusedPanel())
+	if f.n.dockShown {
+		_, _, _, h := f.GetInnerRect()
+		f.ResizeItem(f.n.dock, dockRows(h, f.n.dockHeight), 0)
+	}
 	f.Flex.Draw(screen)
+}
+
+// headerRows is the height of the Cluster Info and Keys row.
+const headerRows = 11
+
+// minScreenRows is what the screens keep when the dock is open, so their lists still show rows.
+const minScreenRows = 8
+
+// dockRows is the dock's height inside a frame h rows tall: as asked, less what the screens need, but never under one line and its borders.
+func dockRows(h, want int) int {
+	return max(3, min(want, h-headerRows-minScreenRows))
 }
 
 // focusedPanel returns the dialog's or the top screen's panel that has focus, or nil; it asks the panels, since the app is locked while drawing.

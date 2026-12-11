@@ -554,6 +554,32 @@ func TestDock(t *testing.T) {
 	}
 }
 
+func TestDockLeavesTheScreensRoom(t *testing.T) {
+
+	n, _ := newTestNav(t)
+	dock := tview.NewBox()
+	n.SetDock(dock, 8)
+	n.ShowDock(true)
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(screen.Fini)
+
+	// Short terminals shrink the dock, to one line at 80x24, so the screens keep their rows; tall ones give it all it asked for.
+	for _, tc := range []struct{ rows, dock, pages int }{{24, 3, 8}, {20, 3, 4}, {30, 8, 9}, {50, 8, 29}} {
+		screen.SetSize(80, tc.rows)
+		n.Root().SetRect(0, 0, 80, tc.rows)
+		n.Root().Draw(screen)
+		_, _, _, dh := dock.GetRect()
+		_, _, _, ph := n.pages.GetRect()
+		if dh != tc.dock || ph != tc.pages {
+			t.Errorf("at 80x%d: dock %d rows, screens %d; want %d and %d", tc.rows, dh, ph, tc.dock, tc.pages)
+		}
+	}
+}
+
 func TestFocusedPanelGetsTheFocusBorder(t *testing.T) {
 
 	t.Cleanup(func() { theme.Apply(theme.Default) })
