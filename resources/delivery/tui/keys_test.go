@@ -13,6 +13,9 @@ import (
 // colourTag matches tview colour tags like [warn] and [-].
 var colourTag = regexp.MustCompile(`\[[a-z:-]*\]`)
 
+// styleTag matches the tags k8ui styles text with: theme roles, [-] and attributes like [::b].
+var styleTag = regexp.MustCompile(`\[(accent|good|warn|bad|muted|info|-|-?::[a-zA-Z-]*)\]`)
+
 // keysBoxLines is how many lines the Keys box shows (the header row is 11 high, less the border).
 const keysBoxLines = 9
 
@@ -37,14 +40,19 @@ func TestHelpTextsFitThePopup(t *testing.T) {
 
 	for name, help := range map[string]string{
 		"main": mainHelp(true), "namespace": namespaceHelp(true), "pod list": podListHelp(true), "node": nodeHelp(true),
-		"logs": logsHelp, "data": dataHelp, "yaml": yamlHelp(true), "forwards": forwardsHelp,
+		"logs": logsHelp, "workload logs": workloadLogsHelp, "data": dataHelp, "yaml": yamlHelp(true), "forwards": forwardsHelp,
 		"kind pods": kindHelp(true, domain.KindPod), "kind deployments": kindHelp(true, domain.NamespacedKinds[1]),
 		"kind secrets": kindHelp(true, domain.KindSecret), "kind configmaps": kindHelp(true, domain.KindConfigMap),
 		"kind services": kindHelp(true, domain.KindService), "kind other": kindHelp(false, domain.Kind{}),
 	} {
-		for _, line := range strings.Split(colourTag.ReplaceAllString(help, ""), "\n") {
-			if n := len([]rune(line)); n > nav.HelpWidth {
-				t.Errorf("%s help line is %d columns, over %d: %q", name, n, nav.HelpWidth, line)
+		for _, line := range strings.Split(help, "\n") {
+			// Bracketed text that isn't a style tag must be escaped ([x[]), or tview swallows it as a colour.
+			plain := []rune(strings.ReplaceAll(styleTag.ReplaceAllString(line, ""), "[]", "]"))
+			if n := tview.TaggedStringWidth(line); n != len(plain) {
+				t.Errorf("%s help line shows %d of its %d columns: %q", name, n, len(plain), line)
+			}
+			if len(plain) > nav.HelpWidth {
+				t.Errorf("%s help line is %d columns, over %d: %q", name, len(plain), nav.HelpWidth, line)
 			}
 		}
 	}

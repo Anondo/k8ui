@@ -231,7 +231,7 @@ const (
 
 	workloadLogsHelp = "" +
 		"[accent]Logs of all the pods[-]\n" +
-		"  Each line starts with its pod, e.g. [ckjwt] for api-7cd7959ccd-ckjwt.\n" +
+		"  Lines start with their pod, e.g. [ckjwt[] for api-7cd7959ccd-ckjwt.\n" +
 		"  New pods join and deleted ones are marked; up to 20 pods.\n" +
 		"\n" +
 		"  f              Follow new lines on/off\n" +
