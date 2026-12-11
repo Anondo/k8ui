@@ -442,7 +442,7 @@ func TestNodeStatsWithoutMetricsOrDisk(t *testing.T) {
 	if got.CPU.Used != -1 || got.Memory.Used != -1 {
 		t.Errorf("CPU/Memory Used = %d/%d, want -1 when metrics are unavailable", got.CPU.Used, got.Memory.Used)
 	}
-	mustContain(t, got.MetricsErr, "metrics-server unavailable")
+	mustContain(t, got.MetricsErr, "metrics-server not installed")
 
 	if got.Disk.Total != 1024 || got.Disk.Used != -1 {
 		t.Errorf("Disk = %+v, want capacity from the node and Used -1", got.Disk)

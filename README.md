@@ -87,7 +87,7 @@ worker-0      1/1   Running  50m        96Mi        0
 - The percentage is of the pod's limit, where CPU gets throttled and memory gets the pod OOMKilled. With no limit it's of the request, and with neither there's no percentage.
 - It turns yellow from 70% and red from 90%, like the node usage bars, and sorting (`o`) puts the highest first.
 - The numbers refresh with `--refresh` (every 5s by default), only for the list on screen.
-- Without metrics-server the columns show `–` and the title says why, once.
+- Without metrics-server, or without permission to read it, the columns show `–` and the title says why (e.g. `not allowed` or `metrics-server not installed`), once.
 </details>
 
 <details>

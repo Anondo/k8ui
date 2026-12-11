@@ -3,13 +3,17 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	resourcehelper "k8s.io/kubectl/pkg/util/resource"
 )
 
@@ -74,7 +78,7 @@ func TestPodMetrics(t *testing.T) {
 
 	// No metrics-server, or a reply that isn't metrics.
 	_, err = svc.PodMetrics(context.Background(), "", "")
-	mustContain(t, err, "metrics-server unavailable")
+	mustContain(t, err, "metrics-server not installed")
 	api.handle("/apis/metrics.k8s.io/v1beta1/pods", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("[")) }))
 	_, err = svc.PodMetrics(context.Background(), "", "")
 	mustContain(t, err, "failed to decode pod metrics")
@@ -127,5 +131,24 @@ func TestTableRowKeepsMetadataOfOddObjects(t *testing.T) {
 	row, rv := tableRow(metav1.TableRow{Cells: []interface{}{"x"}, Object: runtime.RawExtension{Raw: []byte(raw)}}, []int{0})
 	if row.Namespace != "web" || row.Name != "w1" || rv != "7" || row.Resources != nil {
 		t.Errorf("row = %+v, version %q", row, rv)
+	}
+}
+
+func TestMetricsErrorSaysWhy(t *testing.T) {
+
+	gr := schema.GroupResource{Group: "metrics.k8s.io", Resource: "pods"}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{apierrors.NewForbidden(gr, "", errors.New("rbac")), "not allowed: "},
+		{apierrors.NewUnauthorized("bad token"), "not allowed: "},
+		{apierrors.NewNotFound(gr, ""), "metrics-server not installed: "},
+		{apierrors.NewServiceUnavailable("no endpoints"), "metrics-server unavailable: "},
+		{errors.New("dial tcp 127.0.0.1:6443: connect: connection refused"), "can't reach the API server: dial tcp"},
+	} {
+		if got := metricsError(tc.err).Error(); !strings.HasPrefix(got, tc.want) {
+			t.Errorf("metricsError(%v) = %q, want it to start with %q", tc.err, got, tc.want)
+		}
 	}
 }

@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	resourcehelper "k8s.io/kubectl/pkg/util/resource"
 )
@@ -105,7 +107,7 @@ func (ks *K8sSvc) PodMetrics(ctx context.Context, namespace, labelSelector strin
 
 	body, err := req.Do(ctx).Raw()
 	if err != nil {
-		return nil, fmt.Errorf("metrics-server unavailable: %w", statusError(body, err))
+		return nil, metricsError(statusError(body, err))
 	}
 
 	var list struct {
@@ -138,4 +140,18 @@ func (ks *K8sSvc) PodMetrics(ctx context.Context, namespace, labelSelector strin
 	}
 
 	return out, nil
+}
+
+// metricsError says why metrics couldn't be read: not allowed, metrics-server missing or down, or the API server out of reach.
+func metricsError(err error) error {
+	var status apierrors.APIStatus
+	switch {
+	case apierrors.IsForbidden(err), apierrors.IsUnauthorized(err):
+		return fmt.Errorf("not allowed: %w", err)
+	case apierrors.IsNotFound(err):
+		return fmt.Errorf("metrics-server not installed: %w", err)
+	case errors.As(err, &status):
+		return fmt.Errorf("metrics-server unavailable: %w", err)
+	}
+	return fmt.Errorf("can't reach the API server: %w", err)
 }

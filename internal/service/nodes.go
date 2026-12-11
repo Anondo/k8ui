@@ -92,7 +92,7 @@ func (ks *K8sSvc) nodeMetrics(ctx context.Context, name string) (int64, int64, e
 		Do(ctx).
 		Raw()
 	if err != nil {
-		return 0, 0, fmt.Errorf("metrics-server unavailable: %v", err)
+		return 0, 0, metricsError(statusError(body, err))
 	}
 
 	var m struct {
