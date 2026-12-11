@@ -858,3 +858,80 @@ func TestCyclingBackToServerOrderSaysSo(t *testing.T) {
 		t.Errorf("sort %+v, want server order", tbl.Sort())
 	}
 }
+
+// wideTable is a pod list too wide for 40 columns: a long name and six more columns.
+func wideTable() *domain.Table {
+	return &domain.Table{
+		Headers: []string{"NAME", "READY", "STATUS", "CPU", "MEM", "RESTARTS", "AGE"},
+		Rows: []domain.Row{{Name: "a-very-long-pod-name-that-hits-the-limit", Cells: []string{
+			"a-very-long-pod-name-that-hits-the-limit", "1/1", "Running", "0m", "3Mi", "0", "10h"}}},
+	}
+}
+
+func TestCutColumnsAreMarkedAndScrollStays(t *testing.T) {
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	screen.SetSize(40, 6)
+
+	tbl := NewResourceTable(" Pods ", nil)
+	tbl.SetData(wideTable())
+	tbl.View().Focus(func(tview.Primitive) {})
+	rows := func() (header, bottom string) {
+		tbl.Layout().SetRect(0, 0, 40, 6)
+		tbl.Layout().Draw(screen)
+		line := func(y int) string {
+			var b strings.Builder
+			for x := range 40 {
+				r, _, _ := screen.Get(x, y)
+				b.WriteString(r)
+			}
+			return b.String()
+		}
+		return line(1), line(5)
+	}
+	key := func(k tcell.Key) {
+		if capture := tbl.View().GetInputCapture(); capture != nil && capture(tcell.NewEventKey(k, 0, tcell.ModNone)) == nil {
+			return
+		}
+		tbl.View().InputHandler()(tcell.NewEventKey(k, 0, tcell.ModNone), func(tview.Primitive) {})
+	}
+
+	// The name fills the width: the bottom border says six columns are off to the right.
+	if header, bottom := rows(); strings.Contains(header, "READY") || !strings.Contains(bottom, "6 more columns →") {
+		t.Fatalf("narrow list: header %q, bottom %q; want the cut marked", header, bottom)
+	}
+
+	// → shows them all (the name gives way), and stays so across draws and a refresh; more → change nothing.
+	key(tcell.KeyRight)
+	for i, step := range []func(){func() {}, func() {}, func() { tbl.SetData(wideTable()) }, func() { key(tcell.KeyRight) }} {
+		step()
+		if header, bottom := rows(); !strings.Contains(header, "AGE") || strings.Contains(bottom, "more") {
+			t.Fatalf("after → (step %d): header %q, bottom %q; want every column and no marker", i, header, bottom)
+		}
+	}
+
+	// ← goes back to the start, marked again.
+	key(tcell.KeyLeft)
+	if header, bottom := rows(); strings.Contains(header, "READY") || !strings.Contains(bottom, "6 more columns →") {
+		t.Errorf("after ←: header %q, bottom %q; want the start, marked", header, bottom)
+	}
+}
+
+func TestColumnsHint(t *testing.T) {
+	tbl := NewResourceTable(" Pods ", nil)
+	if got := tbl.columnsHint(func() {}); got != "" {
+		t.Errorf("an empty table's hint = %q, want none", got)
+	}
+	for _, tc := range []struct {
+		left, right int
+		want        string
+	}{{0, 1, "1 more column →"}, {2, 0, "← 2 more columns"}, {1, 3, "← 1 · 3 more →"}} {
+		if got := hintText(tc.left, tc.right); got != tc.want {
+			t.Errorf("hintText(%d, %d) = %q, want %q", tc.left, tc.right, got, tc.want)
+		}
+	}
+}

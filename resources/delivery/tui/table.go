@@ -67,6 +67,7 @@ func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable 
 
 	t.layout = newTitleFrame(t.view.Box)
 	t.layout.AddItem(t.view, 0, 1, true)
+	t.layout.footer = t.columnsHint
 
 	t.input = filter.NewInput(t.setFilter)
 
@@ -105,6 +106,11 @@ func NewResourceTable(title string, focus func(tview.Primitive)) *ResourceTable 
 
 	// Keys bound with OnKey act on the selected row.
 	t.view.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyRight {
+			if _, right, _ := t.hiddenColumns(); right == 0 {
+				return nil // nothing more to the right: scrolling on would only hide columns
+			}
+		}
 		if event.Key() != tcell.KeyRune {
 			return event
 		}
@@ -337,7 +343,7 @@ func (t *ResourceTable) Redecorate() {
 func (t *ResourceTable) render(fallback int) {
 
 	prev, hadPrev := t.Selected()
-	offsetRow, _ := t.view.GetOffset()
+	offsetRow, offsetColumn := t.view.GetOffset() // kept across refreshes: a list scrolled sideways (→) stays scrolled
 
 	t.rows = nil
 	for _, r := range t.all {
@@ -408,7 +414,7 @@ func (t *ResourceTable) render(fallback int) {
 		return
 	}
 
-	t.view.SetOffset(offsetRow, 0)
+	t.view.SetOffset(offsetRow, offsetColumn)
 
 	// Same object still listed: re-select it silently so the description isn't refetched.
 	for i, row := range t.rows {
@@ -609,6 +615,90 @@ func newSelectableTable() *tview.Table {
 	})
 
 	return table
+}
+
+// columnsHint draws the table with draw and says which columns are off screen and that ←/→ scroll to them, e.g. "3 more columns →"; "" when all show.
+func (t *ResourceTable) columnsHint(draw func()) string {
+
+	_, offset := t.view.GetOffset()
+	left, right, packed := t.hiddenColumns()
+	draw()
+	if packed {
+		row, _ := t.view.GetOffset()
+		t.view.SetOffset(row, offset) // tview resets it after packing columns from the right; kept, so the next draw doesn't unpack them
+	}
+
+	return hintText(left, right)
+}
+
+// hintText says how many columns are off screen on each side, e.g. "← 1 · 3 more →"; "" for none.
+func hintText(left, right int) string {
+	switch {
+	case left > 0 && right > 0:
+		return fmt.Sprintf("← %d · %d more →", left, right)
+	case left > 0:
+		return fmt.Sprintf("← %d more %s", left, columnsWord(left))
+	case right > 0:
+		return fmt.Sprintf("%d more %s →", right, columnsWord(right))
+	}
+	return ""
+}
+
+// columnsWord is "column" or "columns" for n.
+func columnsWord(n int) string {
+	if n == 1 {
+		return "column"
+	}
+	return "columns"
+}
+
+// hiddenColumns counts the columns the next draw leaves out, left and right of those shown, working them out as tview's Table.Draw does:
+// from the column offset, each column as wide as its widest visible cell plus a separator, until the width is used up (a cut one still
+// shows); scrolled past the last column, it fills from the right instead.
+func (t *ResourceTable) hiddenColumns() (left, right int, packed bool) {
+
+	columns := t.view.GetColumnCount()
+	_, _, width, height := t.view.GetInnerRect()
+	rowOffset, offset := t.view.GetOffset()
+	if columns == 0 || width <= 0 || height <= 0 || len(t.rows) == 0 {
+		return 0, 0, false
+	}
+	offset = max(0, min(offset, columns-1))
+
+	rows := []int{0} // the fixed header row, then those scrolled into view
+	for row := 1 + rowOffset; row < t.view.GetRowCount() && len(rows) < height; row++ {
+		rows = append(rows, row)
+	}
+	widest := func(column int) int {
+		w := 0
+		for _, row := range rows {
+			if cell := t.view.GetCell(row, column); cell != nil {
+				w = max(w, tview.TaggedStringWidth(cell.Text))
+			}
+		}
+		return w
+	}
+
+	// fill adds columns from first by step until the width is used up, returning the first left out (-1 for none) and the width used.
+	fill := func(first, step int) (out, used int) {
+		for column := first; column >= 0 && column < columns; column += step {
+			if used >= width {
+				return column, used
+			}
+			used += min(widest(column), width-used) + 1
+		}
+		return -1, used
+	}
+
+	out, used := fill(offset, 1)
+	if out < 0 && offset > 0 && used < width {
+		out, _ = fill(columns-1, -1)
+		return out + 1, 0, true // -1 (all fit) gives 0
+	}
+	if out < 0 {
+		return offset, 0, false
+	}
+	return offset, columns - out, false
 }
 
 // newCell returns a left-aligned, expanding table cell in the theme's colours where style leaves them default.

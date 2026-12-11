@@ -13,8 +13,9 @@ type titleFrame struct {
 	*tview.Flex
 	box    *tview.Box
 	title  string
-	reason string // why the last reload failed; empty when the content is current
-	width  int    // title width at the last draw; 0 until drawn
+	reason string                   // why the last reload failed; empty when the content is current
+	width  int                      // title width at the last draw; 0 until drawn
+	footer func(draw func()) string // when set, draws the view with draw and returns text for the bottom border's right end ("" for none)
 }
 
 // newTitleFrame returns an empty frame for box; add box's view to it as its only full-width item.
@@ -33,7 +34,25 @@ func (f *titleFrame) Draw(screen tcell.Screen) {
 	_, _, w, _ := f.GetRect()
 	f.width = max(1, w-2)
 	f.box.SetTitle(fitTitle(f.title, f.reason, f.width))
-	f.Flex.Draw(screen)
+	if f.footer == nil {
+		f.Flex.Draw(screen)
+		return
+	}
+	f.drawFooter(screen, f.footer(func() { f.Flex.Draw(screen) }))
+}
+
+// drawFooter writes text into the box's bottom border, right-aligned and in the border's colour, if it fits.
+func (f *titleFrame) drawFooter(screen tcell.Screen, text string) {
+	x, y, w, h := f.box.GetRect()
+	if text == "" {
+		return
+	}
+	text = " " + text + " "
+	width := tview.TaggedStringWidth(text)
+	if h < 2 || width > w-4 {
+		return
+	}
+	tview.Print(screen, text, x+w-2-width, y+h-1, width, tview.AlignLeft, f.box.GetBorderColor())
 }
 
 // fitTitle appends the red refresh-failed reason to title within width cells (0: no limit): the reason loses its middle, then its start,

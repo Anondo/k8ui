@@ -47,7 +47,8 @@ const sortHelp = "" +
 	"  O              Reverse the sort\n" +
 	"  click header   Sort by that column; click again to reverse\n" +
 	"                 AGE sorts newest first, READY not-ready first,\n" +
-	"                 RESTARTS most first\n"
+	"                 RESTARTS most first\n" +
+	"  ← / →          Scroll to columns cut off (\"3 more columns →\")\n"
 
 // mainKeys is the overview's Keys box; actions adds the a menu.
 func mainKeys(actions bool) string {

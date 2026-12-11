@@ -89,6 +89,7 @@ worker-0      1/1   Running  50m        96Mi        0
 - It turns yellow from 70% and red from 90%, like the node usage bars, and sorting (`o`) puts the highest first.
 - The numbers refresh with `--refresh` (every 5s by default), only for the list on screen.
 - Without metrics-server, or without permission to read it, the columns show `–` and the title says why (e.g. `not allowed` or `metrics-server not installed`), once.
+- On a narrow terminal, any list's columns that don't fit are counted on its bottom border (`3 more columns →`); `←`/`→` scroll to them.
 </details>
 
 <details>

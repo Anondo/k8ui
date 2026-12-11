@@ -8,6 +8,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
 
@@ -103,8 +104,9 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 
 	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, nil)
 
-	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(usage, 7, 0, false).
+	view := &nodeLayout{Flex: tview.NewFlex().SetDirection(tview.FlexRow), usage: usage, pods: pods.Layout(), desc: desc.View()}
+	view.
+		AddItem(usage, usageRows, 0, false).
 		AddItem(pods.Layout(), 0, 3, true).
 		AddItem(desc.View(), 0, 2, false)
 
@@ -247,4 +249,35 @@ func formatBytes(b int64) string {
 	}
 
 	return fmt.Sprintf("%.1f%ci", float64(b)/float64(div), "KMGTP"[exp])
+}
+
+// usageRows is the Usage box's height: its five lines and borders.
+const usageRows = 7
+
+// nodeLayout gives the Usage box fewer rows on a short screen, down to one line, and the pod list its header and a row before the description gets any.
+type nodeLayout struct {
+	*tview.Flex
+	usage, pods, desc tview.Primitive
+}
+
+// listRows is the least the pod list needs: its header, a row and borders.
+const listRows = 4
+
+// Draw sizes the boxes for the height, then draws.
+func (l *nodeLayout) Draw(screen tcell.Screen) {
+	_, _, _, h := l.GetRect()
+	usage := max(3, min(usageRows, h-listRows-3)) // 3: the description's borders and a line
+	l.ResizeItem(l.usage, usage, 0)
+	if rest := h - usage; rest*3/5 < listRows {
+		pods := listRows
+		if rest-listRows < 3 {
+			pods = rest // too little left to show a description: the list takes it
+		}
+		l.ResizeItem(l.pods, pods, 0)
+		l.ResizeItem(l.desc, 0, 1)
+	} else {
+		l.ResizeItem(l.pods, 0, 3)
+		l.ResizeItem(l.desc, 0, 2)
+	}
+	l.Flex.Draw(screen)
 }

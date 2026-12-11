@@ -458,3 +458,29 @@ func TestDrainDetailsSayTheNodeIsAlreadyCordoned(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeScreenKeepsItsPodListOnShortScreens(t *testing.T) {
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+
+	usage, pods, desc := tview.NewBox(), tview.NewBox(), tview.NewBox()
+	l := &nodeLayout{Flex: tview.NewFlex().SetDirection(tview.FlexRow), usage: usage, pods: pods, desc: desc}
+	l.AddItem(usage, usageRows, 0, false).AddItem(pods, 0, 3, true).AddItem(desc, 0, 2, false)
+
+	// The screen's rows: tall, at 80x24, and at 80x24 with the kubectl panel open. The pod list always keeps a header and a row.
+	for _, tc := range []struct{ h, usage, pods, desc int }{{30, 7, 13, 10}, {11, 4, 4, 3}, {8, 3, 5, 0}} {
+		screen.SetSize(80, tc.h)
+		l.SetRect(0, 0, 80, tc.h)
+		l.Draw(screen)
+		_, _, _, uh := usage.GetRect()
+		_, _, _, ph := pods.GetRect()
+		_, _, _, dh := desc.GetRect()
+		if uh != tc.usage || ph != tc.pods || dh != tc.desc {
+			t.Errorf("%d rows: usage %d, pods %d, description %d; want %d, %d, %d", tc.h, uh, ph, dh, tc.usage, tc.pods, tc.desc)
+		}
+	}
+}
