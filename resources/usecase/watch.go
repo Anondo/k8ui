@@ -25,6 +25,7 @@ var (
 //   - the version is too old to watch from (410 Gone): list again;
 //   - the cluster doesn't allow watching (403, 405): list every opts.Poll instead, reporting a failed poll like a failed list;
 //   - the user may not list it (403): report no access and try again, backing off;
+//   - the type is gone (404, e.g. its CRD was deleted): report it and try again, backing off;
 //   - anything else (e.g. the network): report it, wait (backing off), and list again.
 //
 // Every opts.Resync it lists again anyway, so time-based columns (AGE, "5m ago") don't go stale.
@@ -70,10 +71,13 @@ func (r *Resources) Watch(ctx context.Context, kind domain.Kind, query domain.Qu
 	}
 }
 
-// failedState is how a failed list is reported: no access when the server refuses (403), else reconnecting (e.g. network, expired credentials).
+// failedState is how a failed list is reported: no access when the server refuses (403), the type gone when it isn't served (404), else reconnecting (e.g. network, expired credentials).
 func failedState(err error) domain.WatchState {
-	if apierrors.IsForbidden(err) {
+	switch {
+	case apierrors.IsForbidden(err):
 		return domain.WatchNoAccess
+	case apierrors.IsNotFound(err):
+		return domain.WatchTypeGone
 	}
 	return domain.WatchReconnecting
 }

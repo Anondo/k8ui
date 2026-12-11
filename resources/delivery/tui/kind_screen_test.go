@@ -107,6 +107,25 @@ func TestKindScreenFallsBackWhenAllNamespacesAreDenied(t *testing.T) {
 	}
 }
 
+func TestKindScreenSaysWhenItsTypeIsGone(t *testing.T) {
+
+	h, res := kindHarness(t, nil)
+	h.push(func(n *navT, d Deps) *screenT { return KindScreen(n, d, widgets, "") })
+	h.waitFor("w1", "w2")
+
+	// The CRD is deleted: the title and the list say the type is gone, not that k8ui is reconnecting.
+	res.push("widgets", domain.ListUpdate{State: domain.WatchTypeGone, Err: errors.New("the server could not find the requested resource")})
+	s := h.waitFor("type gone", "The cluster no longer has Widgets: the type, or the CRD that defined it, was removed.")
+	if strings.Contains(s, "reconnecting") || strings.Contains(s, "w1") || !strings.Contains(s, "No Resource Selected") {
+		t.Errorf("a gone type should show neither reconnecting nor its old rows:\n%s", s)
+	}
+
+	// Created again: live with its rows.
+	res.push("widgets", domain.ListUpdate{State: domain.WatchLive, Table: widgetTable()})
+	h.waitFor("w1", "●")
+	h.waitGone("type gone")
+}
+
 func TestKindPickerSaysWhatFailed(t *testing.T) {
 
 	t.Run("nothing listed", func(t *testing.T) {

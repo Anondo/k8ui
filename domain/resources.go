@@ -78,6 +78,7 @@ const (
 	WatchReconnecting                       // the connection dropped; trying again
 	WatchPolling                            // the cluster doesn't allow watching it: listed every WatchOptions.Poll
 	WatchNoAccess                           // the user may not list it (403); tried again now and then in case that changes
+	WatchTypeGone                           // the cluster no longer serves the type (404), e.g. its CRD was deleted; tried again now and then in case it's back
 )
 
 // ListUpdate is the latest state of a watched listing.

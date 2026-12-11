@@ -7,6 +7,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/rivo/tview"
 )
 
 // watchResync is how often watched lists are listed again anyway, to freshen text like RESTARTS "5m ago" that a watch only updates when the object changes.
@@ -185,7 +186,7 @@ func (l *liveScreen) stop(w *watcher) {
 	}
 }
 
-// status shows the watches' combined state in the title: no access if none may be listed, else reconnecting if any is, else polling if any
+// status shows the watches' combined state in the title: no access if none may be listed, else type gone or reconnecting if any is, else polling if any
 // is, else live once all have loaded (lists without access say so themselves).
 func (l *liveScreen) status() {
 
@@ -193,11 +194,13 @@ func (l *liveScreen) status() {
 		return
 	}
 
-	reconnecting, polling, loaded, denied := false, false, len(l.watchers) > 0, 0
+	reconnecting, polling, loaded, denied, gone := false, false, len(l.watchers) > 0, 0, false
 	for _, w := range l.watchers {
 		switch w.state {
 		case domain.WatchReconnecting:
 			reconnecting = true
+		case domain.WatchTypeGone:
+			gone = true
 		case domain.WatchPolling:
 			polling = true
 		case domain.WatchNoAccess:
@@ -211,6 +214,8 @@ func (l *liveScreen) status() {
 	switch {
 	case loaded && denied == len(l.watchers):
 		text = "[bad]no access[-]"
+	case gone:
+		text = "[bad]type gone[-]"
 	case reconnecting:
 		text = "[warn]⟳ reconnecting…[-]"
 	case polling && l.poll > 0:
@@ -234,7 +239,10 @@ func showIn(t *ResourceTable, kind domain.Kind, onLoaded func(*domain.Table)) fu
 				onLoaded(u.Table)
 			}
 		}
-		if u.Err != nil {
+		switch {
+		case u.State == domain.WatchTypeGone:
+			t.SetMessage("[bad]" + tview.Escape("The cluster no longer has "+kind.Title+": the type, or the CRD that defined it, was removed.") + "[-]")
+		case u.Err != nil:
 			t.SetError("failed to load "+strings.ToLower(kind.Title), u.Err)
 		}
 	}

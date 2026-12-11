@@ -361,6 +361,27 @@ func TestWatchReportsNoAccess(t *testing.T) {
 	})
 }
 
+func TestWatchReportsATypeGone(t *testing.T) {
+
+	fastWatches(t)
+
+	gone := apierrors.NewNotFound(schema.GroupResource{Group: "example.com", Resource: "gadgets"}, "")
+	c := &watchCluster{listErr: gone, watches: []func(context.Context, *service.TableData, func(service.TableEvent)) error{block}}
+	u := startWatch(t, c, domain.Query{}, domain.WatchOptions{})
+
+	// A type the server doesn't serve (its CRD deleted) is gone, not a dropped connection.
+	up := u.waitFor(t, "the failure", func(up domain.ListUpdate) bool { return up.Err != nil })
+	if up.State != domain.WatchTypeGone {
+		t.Errorf("list of a missing type = %v %v, want the type gone", up.State, up.Err)
+	}
+
+	// It's tried again, so a CRD created again shows up without a restart.
+	c.mu.Lock()
+	c.listErr, c.rows = nil, []service.TableRowData{row("", "gizmo", "1m")}
+	c.mu.Unlock()
+	u.waitFor(t, "the list", func(up domain.ListUpdate) bool { return up.State == domain.WatchLive && names(up.Table) == "gizmo 1m" })
+}
+
 func TestWatchResyncs(t *testing.T) {
 
 	fastWatches(t)

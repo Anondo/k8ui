@@ -70,6 +70,7 @@ Press `:` on any screen (or click it in the Keys box) for every resource type th
 - The list shows the same columns as `kubectl get`, so a CRD's own columns (like READY) appear, and it updates live.
 - A namespaced type opens in the namespace you're viewing, or in all namespaces from the overview. If you may not list all namespaces, it opens in your `-n` or context namespace instead.
 - Describe, YAML (`y`), edit (`e`) and delete (`d`) work on every type, and types k8ui knows keep their keys, such as logs on pods. Deleting asks for the name, and Nodes and Namespaces can't be deleted.
+- If a type goes away while its list is open, such as a CRD being deleted, the title says `type gone` and the list says why; it comes back by itself if the type is created again.
 - In a namespace, the last row of the resource types, `: more types…`, opens the same list.
 </details>
 

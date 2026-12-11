@@ -499,6 +499,9 @@ func (t *ResourceTable) SetMessage(msg string) {
 	t.layout.setTitle(t.titleText(), "")
 	t.view.SetCell(0, 0, newCell(msg, tcell.StyleDefault).SetSelectable(false))
 	setRowsSelectable(t.view, false)
+	if t.view.HasFocus() {
+		t.notifyChange() // no row now: a description of the last one would be stale
+	}
 }
 
 // Selected returns the currently selected row, if any.

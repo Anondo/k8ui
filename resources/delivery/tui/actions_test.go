@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Anondo/k8ui/domain"
@@ -519,8 +520,15 @@ func TestKeysWhileADialogLoadsGoNowhere(t *testing.T) {
 	// While the pod's owner loads, a loading dialog takes the keys: none reach the list below (d, y, j) or the dialog to come.
 	h.rune('d')
 	h.waitFor("Delete pod/web-0", "⟳ loading…")
-	h.typing("dyjweb-0")
-	h.settle()
+
+	// Count the keys the loading dialog gets, so the load ends only once all have arrived (a slow runner may lag).
+	var got atomic.Int32
+	h.ui(func() {
+		h.app.GetFocus().(*tview.TextView).SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey { got.Add(1); return e })
+	})
+	typed := "dyjweb-0"
+	h.typing(typed)
+	h.eventually("the typed keys reach the loading dialog", func() bool { return got.Load() == int32(len(typed)) })
 	close(gate)
 	h.waitFor("Type web-0 to confirm:")
 	field, ok := h.focus().(*tview.InputField)
