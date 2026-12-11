@@ -23,7 +23,7 @@ type fakeResources struct {
 	descErr   error         // returned by Describe while set
 	descBlock chan struct{} // while set, Describe waits for it to close
 	descCalls int
-	nameBlock chan struct{} // while set, a List narrowed to one name waits for it to close
+	nameBlock chan struct{}        // while set, a List narrowed to one name waits for it to close
 	types     []domain.APIResource // APIResources returns these
 	typesErr  error
 	lastTypes []domain.APIResource        // what LastAPIResources returns
