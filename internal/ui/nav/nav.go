@@ -430,6 +430,11 @@ func (n *Navigator) ShowModal(p, focus tview.Primitive) {
 	n.app.SetFocus(focus)
 }
 
+// Modal returns the open dialog, as given to ShowModal, or nil (UI goroutine only).
+func (n *Navigator) Modal() tview.Primitive {
+	return n.modal
+}
+
 // CloseModal removes the open dialog, if any, and restores focus (UI goroutine only).
 func (n *Navigator) CloseModal() {
 

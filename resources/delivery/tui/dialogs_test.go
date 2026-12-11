@@ -117,8 +117,7 @@ func TestForwardDialogPickPort(t *testing.T) {
 	h.waitFor("Port-forward pod/web-0", "80 · http (app)", "8080")
 
 	// Picking another port updates the suggestion.
-	h.key(tcell.KeyEnter) // open the drop-down
-	h.key(tcell.KeyDown)
+	h.key(tcell.KeyDown) // opens the drop-down on the next port (Enter on the closed one forwards)
 	h.key(tcell.KeyEnter)
 	h.waitFor("9090 · metrics (app)")
 
@@ -150,7 +149,6 @@ func TestForwardDialogSuggestsAFreePort(t *testing.T) {
 	h.waitFor("Port-forward pod/web-0", "Local port 8082")
 
 	// Picking another port skips its taken number too.
-	h.key(tcell.KeyEnter)
 	h.key(tcell.KeyDown)
 	h.key(tcell.KeyEnter)
 	h.waitFor("9090 · metrics (app)", "Local port 9091")
@@ -286,6 +284,22 @@ func TestForwardDialogEnterForwards(t *testing.T) {
 	// The Enter that closed the dialog didn't strand the focus in it.
 	h.rune('?')
 	h.waitFor("Global", "q  Quit")
+}
+
+func TestForwardDialogEnterOnThePortForwards(t *testing.T) {
+
+	deps, _, _, _, fwd := testDeps()
+	fwd.ports = []domain.Port{{Name: "http", Port: 80, Container: "app"}, {Name: "metrics", Port: 9090, Container: "app"}}
+
+	h := openDialog(t, deps, "web-0", false)
+	h.waitFor("Port-forward pod/web-0", "Local port 8080")
+
+	// The dialog opens on the port list; Enter there forwards the port shown, as in the port fields.
+	h.key(tcell.KeyEnter)
+	h.waitFor("⇄ starting localhost:8080 → pod/web-0:80")
+	if got := fwd.startedReqs(); len(got) != 1 || got[0].RemotePort != 80 {
+		t.Fatalf("started %+v, want one forward of port 80", got)
+	}
 }
 
 func TestForwardDialogEnterWithABadPortStaysInTheField(t *testing.T) {

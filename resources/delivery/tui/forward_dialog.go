@@ -9,6 +9,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/Anondo/k8ui/internal/ui/nav"
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
 
@@ -19,6 +20,7 @@ func openForwardDialog(n *nav.Navigator, d Deps, namespace, name string, service
 	if service {
 		label = "svc/" + name
 	}
+	open := showLoading(n, "Port-forward "+label)
 
 	go func() {
 
@@ -36,10 +38,15 @@ func openForwardDialog(n *nav.Navigator, d Deps, namespace, name string, service
 		}
 
 		n.Queue(func() {
+			if !open() {
+				return // cancelled while loading
+			}
 			switch {
 			case err != nil:
+				n.CloseModal()
 				n.Notify("[bad]⚠ " + tview.Escape(err.Error()) + "[-]")
 			case service && len(ports) == 0:
+				n.CloseModal()
 				n.Notify("[bad]⚠ " + tview.Escape(label) + " has no TCP ports to forward[-]")
 			default:
 				showForwardForm(n, d, domain.ForwardRequest{Namespace: namespace, Service: service, Name: name}, label, ports)
@@ -132,6 +139,17 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 			})
 			onEnter(item, func() bool { forward(); return true })
 		}
+	}
+
+	// Enter on the closed port list forwards too; ↓ opens the list, and Enter in it picks a port.
+	if dd, ok := form.GetFormItemByLabel("Port").(*tview.DropDown); ok {
+		dd.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+			if event.Key() == tcell.KeyEnter && !dd.IsOpen() {
+				forward()
+				return nil
+			}
+			return event
+		})
 	}
 
 	form.AddButton("Forward", forward)

@@ -20,6 +20,7 @@ const drainTimeout = 5 * time.Minute
 func confirmCordon(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 
 	target := objectRef(domain.KindNode, r.Name)
+	open := showLoading(n, "Cordon / Uncordon "+target)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
@@ -28,7 +29,11 @@ func confirmCordon(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 		cordoned, err := d.Actions.NodeCordoned(ctx, r.Name)
 
 		n.Queue(func() {
+			if !open() {
+				return // cancelled while loading
+			}
 			if err != nil {
+				n.CloseModal()
 				n.Notify("[bad]✗ " + tview.Escape(err.Error()) + "[-]")
 				return
 			}
@@ -58,6 +63,7 @@ func confirmCordon(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 func confirmDrain(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 
 	node := r.Name
+	open := showLoading(n, "Drain "+objectRef(domain.KindNode, node))
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
@@ -66,7 +72,11 @@ func confirmDrain(n *nav.Navigator, d Deps, r domain.Row, done func()) {
 		plan, err := d.Actions.PlanDrain(ctx, node)
 
 		n.Queue(func() {
+			if !open() {
+				return // cancelled while loading
+			}
 			if err != nil {
+				n.CloseModal()
 				n.Notify("[bad]✗ " + tview.Escape(err.Error()) + "[-]")
 				return
 			}

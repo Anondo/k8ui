@@ -130,6 +130,17 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 	}
 }
 
+// showLoading shows title with a loading line while a dialog's details load, so keys pressed meanwhile reach neither the screen below nor the dialog; Esc cancels. open reports whether it's still showing, i.e. not cancelled.
+func showLoading(n *nav.Navigator, title string) (open func() bool) {
+
+	text := tview.NewTextView().SetDynamicColors(true).SetText("[warn]⟳ loading…[-]  [muted]Esc cancels[-]")
+	text.SetBorder(true).SetTitle(" "+tview.Escape(title)+" ").SetBorderPadding(0, 0, 1, 1)
+	modal := nav.Centered(text, confirmWidth, 3)
+	n.ShowModal(modal, text)
+
+	return func() bool { return n.Modal() == modal }
+}
+
 // onEnter runs f when Enter is pressed in field; if f returns true, Enter is used up. The form must not see
 // an Enter that closed the dialog: it would move focus to a button of the closed dialog, and keys would
 // then go nowhere.

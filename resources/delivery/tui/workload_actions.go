@@ -47,6 +47,8 @@ func restartDetails(kind domain.Kind) []string {
 // openScale reads the current replica count (and any HPA), then opens the scale dialog.
 func openScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, done func()) {
 
+	open := showLoading(n, "Scale "+objectRef(kind, r.Name))
+
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
@@ -54,7 +56,11 @@ func openScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, done fu
 		replicas, hpa, err := d.Actions.Replicas(ctx, kind, r.Namespace, r.Name)
 
 		n.Queue(func() {
+			if !open() {
+				return // cancelled while loading
+			}
 			if err != nil {
+				n.CloseModal()
 				n.Notify("[bad]✗ " + tview.Escape(err.Error()) + "[-]")
 				return
 			}

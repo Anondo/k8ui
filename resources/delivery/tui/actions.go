@@ -164,13 +164,18 @@ func confirmDelete(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, don
 	}
 
 	// Whether the pod comes back depends on what owns it.
+	open := showLoading(n, "Delete "+target)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
 
 		ownerKind, owner, phase, err := d.Actions.PodController(ctx, r.Namespace, r.Name)
 
-		n.Queue(func() { ask(podDeleteDetails(ownerKind, owner, phase, err)) })
+		n.Queue(func() {
+			if open() {
+				ask(podDeleteDetails(ownerKind, owner, phase, err))
+			}
+		})
 	}()
 }
 

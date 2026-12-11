@@ -19,7 +19,8 @@ type fakeActions struct {
 	ownerKind   string
 	owner       string
 	ownerErr    error
-	phase       string // the pod's phase, e.g. "Succeeded"
+	phase       string        // the pod's phase, e.g. "Succeeded"
+	ownerGate   chan struct{} // when set, PodController waits for it to close
 	deleteErr   error
 	terminating bool     // deleted objects are still there, terminating
 	deleted     []string // "kind namespace/name"
@@ -150,6 +151,9 @@ func (f *fakeActions) made() []string {
 }
 
 func (f *fakeActions) PodController(context.Context, string, string) (string, string, string, error) {
+	if f.ownerGate != nil {
+		<-f.ownerGate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.ownerKind, f.owner, f.phase, f.ownerErr
@@ -503,6 +507,48 @@ func TestFitWidth(t *testing.T) {
 		if w := fitWidth(158, c.want); w != c.got {
 			t.Errorf("fitWidth(%d) = %d, want %d", c.want, w, c.got)
 		}
+	}
+}
+
+func TestKeysWhileADialogLoadsGoNowhere(t *testing.T) {
+
+	gate := make(chan struct{})
+	act := &fakeActions{ownerGate: gate} // no controller: the name must be typed
+	h, _ := actionsHarness(t, act)
+
+	// While the pod's owner loads, a loading dialog takes the keys: none reach the list below (d, y, j) or the dialog to come.
+	h.rune('d')
+	h.waitFor("Delete pod/web-0", "⟳ loading…")
+	h.typing("dyjweb-0")
+	h.settle()
+	close(gate)
+	h.waitFor("Type web-0 to confirm:")
+	field, ok := h.focus().(*tview.InputField)
+	if !ok || field.GetText() != "" {
+		t.Fatalf("after loading: focus %T with %q, want the empty name field", h.focus(), h.text())
+	}
+	if got := act.deletes(); len(got) != 0 {
+		t.Fatalf("deleted %v while loading", got)
+	}
+}
+
+func TestEscWhileADialogLoadsCancelsIt(t *testing.T) {
+
+	gate := make(chan struct{})
+	act := &fakeActions{ownerGate: gate}
+	h, _ := actionsHarness(t, act)
+
+	h.rune('d')
+	h.waitFor("⟳ loading…")
+	h.key(tcell.KeyEsc)
+	h.waitGone("⟳ loading…")
+	close(gate)
+	h.settle()
+	if s := h.text(); strings.Contains(s, "Type web-0 to confirm:") {
+		t.Fatalf("the dialog opened after Esc:\n%s", s)
+	}
+	if _, ok := h.focus().(*tview.Table); !ok {
+		t.Errorf("focus after Esc = %T, want the list", h.focus())
 	}
 }
 
