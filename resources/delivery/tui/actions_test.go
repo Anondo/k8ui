@@ -517,9 +517,23 @@ func TestWrongTypedNameKeepsFocusInTheField(t *testing.T) {
 	// A wrong name and Enter: nothing is deleted, and the field keeps focus, so Ctrl+U and typing still go there.
 	h.typing("web-")
 	h.key(tcell.KeyEnter)
-	h.settle()
+	h.waitFor("⚠ type web-0 exactly")
 	if _, ok := h.focus().(*tview.InputField); !ok {
 		t.Fatalf("focus after a wrong name = %T, want the name field", h.focus())
+	}
+
+	// The Delete button with a wrong name says why too, and focus goes back to the field.
+	h.typing("x")
+	h.waitGone("⚠ type web-0 exactly")
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyEnter)
+	h.waitFor("⚠ type web-0 exactly")
+	if _, ok := h.focus().(*tview.InputField); !ok {
+		t.Fatalf("focus after Delete with a wrong name = %T, want the name field", h.focus())
+	}
+	if got := act.deletes(); len(got) != 0 {
+		t.Fatalf("deleted %v with a wrong name", got)
 	}
 	h.key(tcell.KeyCtrlU)
 	h.typing("web-0")

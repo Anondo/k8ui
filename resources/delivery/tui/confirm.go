@@ -36,9 +36,16 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 	lines := dialogLines(d, c.namespace, c.details)
 	width := confirmWidth
 	var prompt func(int) []string
+	wrong := false // a wrong name was confirmed: the prompt says why until the name changes
 	if heavy {
 		lines = append(lines, "", "[bad]This can't be undone.[-]")
-		width, prompt = typedWidth(c.title, c.typed), typedPrompt(c.typed)
+		asked := typedPrompt(c.typed)
+		width, prompt = typedWidth(c.title, c.typed), func(w int) []string {
+			if wrong {
+				return append(asked(w), wrongName(c.typed))
+			}
+			return asked(w)
+		}
 	} else {
 		lines = append(lines, "", "[muted]y confirms · Esc or n cancels[-]")
 	}
@@ -75,24 +82,21 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 		fields++
 	}
 
-	form.AddButton("Cancel", cancel)
-	form.AddButton(c.verb, func() {
+	// submit confirms once the name is typed; a wrong one says why and puts focus back in the name field.
+	submit := func() {
 		if !heavy || input.GetText() == c.typed {
 			confirm()
+			return
 		}
-	})
+		wrong = true
+		form.SetFocus(0)
+		n.SetFocus(form)
+	}
+	form.AddButton("Cancel", cancel)
+	form.AddButton(c.verb, submit)
 
 	if heavy {
-		button := form.GetButton(1)
-		button.SetDisabled(true)
-		input.SetChangedFunc(func(text string) { button.SetDisabled(text != c.typed) })
-		submit := func() bool {
-			if input.GetText() != c.typed {
-				return false
-			}
-			confirm()
-			return true
-		}
+		input.SetChangedFunc(func(string) { wrong = false })
 		onEnter(input, func() bool { submit(); return true }) // a wrong name keeps focus in the field, as in the scale and port fields
 		if force != nil {
 			// Space ticks Force; Enter confirms, as in the name field, rather than unticking it.
@@ -177,6 +181,11 @@ func newDialogForm() *tview.Form {
 	form := tview.NewForm().SetButtonsAlign(tview.AlignCenter)
 	form.SetBorderPadding(1, 0, 1, 1)
 	return form
+}
+
+// wrongName is the red reason a typed-name dialog shows when the name confirmed isn't name.
+func wrongName(name string) string {
+	return "[bad]⚠ type " + tview.Escape(name) + " exactly[-]"
 }
 
 // typedWidth is the width a typed-name dialog would like: "Type <name> to confirm:" and the title on one line each.
