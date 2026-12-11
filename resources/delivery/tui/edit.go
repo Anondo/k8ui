@@ -19,7 +19,7 @@ import (
 
 // Editing an object works like kubectl edit: the YAML opens in your editor, and saving and quitting
 // continues. k8ui then checks the edit on the server (a dry run), shows the diff, and saves it once you
-// confirm. Anything that goes wrong reopens the editor with the reason on top and your edit intact.
+// confirm. Most refusals reopen the editor with the reason on top and your edit intact.
 
 // diffShown is how many changed lines the save dialog shows before "and N more".
 const diffShown = 12
@@ -204,7 +204,7 @@ func (e *editSession) save(edited string) {
 }
 
 // apply sends the edit (a dry run, or for real) and calls ok if it was accepted. A conflict reopens the
-// editor on the latest version; any other refusal reopens it on the edit, with the reason on top.
+// editor on the latest version; no permission or a deleted object ends the edit; any other refusal reopens it on the edit, with the reason on top.
 func (e *editSession) apply(edited string, dryRun bool, ok func()) {
 
 	go func() {
@@ -217,6 +217,8 @@ func (e *editSession) apply(edited string, dryRun bool, ok func()) {
 			switch {
 			case errors.Is(err, domain.ErrConflict):
 				e.conflict(edited)
+			case errors.Is(err, domain.ErrCantEdit):
+				e.n.Notify("[bad]✗ " + tview.Escape(err.Error()) + ": nothing saved[-]")
 			case err != nil:
 				e.open(edited, "your edit couldn't be saved:\n"+err.Error())
 			default:

@@ -200,6 +200,23 @@ func TestEditRejectedThenAbandoned(t *testing.T) {
 	h.waitFor("edit of deployment/api cancelled: nothing saved")
 }
 
+// cantEditErr is a refusal matching domain.ErrCantEdit, as the edit use case returns one.
+type cantEditErr string
+
+func (e cantEditErr) Error() string        { return string(e) }
+func (e cantEditErr) Is(target error) bool { return target == domain.ErrCantEdit }
+
+func TestEditNotAllowedEndsWithTheReason(t *testing.T) {
+
+	refused := cantEditErr("not allowed: you can't edit deployments in web")
+	act := &fakeActions{yamls: []string{deployYAML}, applyErrs: []error{refused}}
+	h, _ := yamlHarness(t, act)
+	fakeEditor(t, replace("replicas: 2", "replicas: 3")) // opened once: no reopening
+
+	h.rune('e')
+	h.waitFor("✗ not allowed: you can't edit deployments in web: nothing saved")
+}
+
 func TestEditConflictReopensOnTheLatest(t *testing.T) {
 
 	latest := strings.Replace(deployYAML, "spec:", "spec:\n  paused: true", 1)

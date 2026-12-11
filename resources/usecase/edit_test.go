@@ -97,6 +97,7 @@ func TestApplyYAML(t *testing.T) {
 	}{
 		{apierrors.NewConflict(gr, "api", errors.New("the object has been modified")), "deployment/api changed since you opened it"},
 		{apierrors.NewForbidden(gr, "api", errors.New("rbac")), "not allowed: you can't edit deployments in web"},
+		{apierrors.NewNotFound(gr, "api"), "deployment/api is already gone"},
 		{invalid, `Deployment.apps "api" is invalid: spec.replicas: Invalid value: -1`},
 		{errors.New("connection refused"), "connection refused"},
 	} {
@@ -105,6 +106,18 @@ func TestApplyYAML(t *testing.T) {
 		if err == nil || err.Error() != tc.want {
 			t.Errorf("server says %v: error = %v, want %q", tc.err, err, tc.want)
 		}
+	}
+
+	// No permission or a deleted object: no edit of the YAML can fix it.
+	for _, refusal := range []error{apierrors.NewForbidden(gr, "api", errors.New("rbac")), apierrors.NewNotFound(gr, "api")} {
+		result = refusal
+		if err := a.ApplyYAML(context.Background(), deploy, "web", "api", editedDeploy, true); !errors.Is(err, domain.ErrCantEdit) {
+			t.Errorf("server says %v: error %v should match domain.ErrCantEdit", refusal, err)
+		}
+	}
+	result = invalid
+	if err := a.ApplyYAML(context.Background(), deploy, "web", "api", editedDeploy, true); errors.Is(err, domain.ErrCantEdit) {
+		t.Errorf("an invalid edit can be fixed, but %v matches domain.ErrCantEdit", err)
 	}
 
 	result = apierrors.NewConflict(gr, "api", errors.New("modified"))

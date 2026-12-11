@@ -152,7 +152,7 @@ Press `E` on any item for its events, like the end of `kubectl describe`, or pic
 <details>
 <summary><b>Edit YAML</b>: how your changes are protected</summary>
 
-Press `e` on the YAML screen, or in the `a` menu, to edit an object in `$KUBE_EDITOR`, `$EDITOR` or `vi`. Save and quit, and k8ui checks the edit on the server (a dry run), shows the diff, and saves it when you press `y`. A rejected edit reopens with the reason on top and your changes kept. If the object changed meanwhile, nothing is overwritten: the editor reopens on the latest version, listing your changes to redo.
+Press `e` on the YAML screen, or in the `a` menu, to edit an object in `$KUBE_EDITOR`, `$EDITOR` or `vi`. Save and quit, and k8ui checks the edit on the server (a dry run), shows the diff, and saves it when you press `y`. A rejected edit reopens with the reason on top and your changes kept; one you aren't allowed to make, or of an object deleted meanwhile, ends with the reason instead. If the object changed meanwhile, nothing is overwritten: the editor reopens on the latest version, listing your changes to redo.
 </details>
 
 <details>

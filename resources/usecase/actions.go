@@ -596,8 +596,17 @@ func (a *Actions) ApplyYAML(ctx context.Context, kind domain.Kind, namespace, na
 		return fmt.Errorf("%s/%s %w", strings.ToLower(kind.Kind), name, domain.ErrConflict)
 	}
 
+	if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
+		return cantEdit{actionError("edit", kind, namespace, name, err)}
+	}
 	return apiMessage(actionError("edit", kind, namespace, name, err))
 }
+
+// cantEdit is an edit refusal that another try at the YAML can't fix; it matches domain.ErrCantEdit.
+type cantEdit struct{ error }
+
+// Is reports whether target is domain.ErrCantEdit.
+func (e cantEdit) Is(target error) bool { return target == domain.ErrCantEdit }
 
 // apiMessage shortens an API error to the server's own message (e.g. which field is invalid), dropping
 // k8ui's "failed to ..." wrapping; other errors pass through.

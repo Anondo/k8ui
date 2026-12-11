@@ -8,6 +8,9 @@ import (
 // ErrConflict means an object changed after it was read, so a change based on the old copy was refused.
 var ErrConflict = errors.New("changed since you opened it")
 
+// ErrCantEdit marks an edit refused for a reason changing the YAML can't fix, such as no permission or the object being gone.
+var ErrCantEdit = errors.New("can't be edited")
+
 // ActionsUsecase changes cluster state. The screens get none (nil) when k8ui runs with --read-only.
 type ActionsUsecase interface {
 	// PodController returns a pod's controller kind and name ("" if none) and its phase, e.g. "Succeeded".
