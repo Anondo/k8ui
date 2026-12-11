@@ -134,7 +134,7 @@ Press `E` on any item for its events, like the end of `kubectl describe`, or pic
 - Newest first, updated live. Warnings are red, and `W` shows only warnings (`kubectl get events --field-selector type=Warning`).
 - A Deployment, StatefulSet, DaemonSet, ReplicaSet or Job's events include its pods' (and a Deployment's ReplicaSets'), since a failing rollout's reason is usually on a pod.
 - The panel below shows the whole message, how often it happened and who reported it.
-- Enter opens the object the event is about, e.g. the crashing pod, where `l`, `s`, `y` and `a` work. `Esc` comes back.
+- Enter opens the object the event is about, e.g. the crashing pod, where `l`, `s`, `y` and `a` work. `Esc` comes back. If the object has since been deleted, it says so and stays on the events.
 - On the overview, `E` on a node shows the node's events and on a namespace everything in it. `:` then `events` lists them across all namespaces.
 - Kubernetes keeps events for about an hour by default, so older ones are gone.
 </details>

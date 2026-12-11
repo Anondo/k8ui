@@ -280,10 +280,10 @@ func openEventObject(n *nav.Navigator, d Deps, o domain.EventObject) {
 
 	switch {
 	case group == "" && o.Kind == "Node":
-		n.Push(NodeScreen(n, d, o.Name))
+		openIfThere(n, d, o, domain.KindNode, "", func() *nav.Screen { return NodeScreen(n, d, o.Name) })
 		return
 	case group == "" && o.Kind == "Namespace":
-		n.Push(NamespaceScreen(n, d, o.Name))
+		openIfThere(n, d, o, domain.KindNamespace, "", func() *nav.Screen { return NamespaceScreen(n, d, o.Name) })
 		return
 	}
 
@@ -294,7 +294,7 @@ func openEventObject(n *nav.Navigator, d Deps, o domain.EventObject) {
 				if t.Namespaced {
 					ns = o.Namespace
 				}
-				n.Push(KindScreenAt(n, d, t, ns, o.Name))
+				openIfThere(n, d, o, t.Kind, ns, func() *nav.Screen { return KindScreenAt(n, d, t, ns, o.Name) })
 				return true
 			}
 		}
@@ -321,6 +321,26 @@ func openEventObject(n *nav.Navigator, d Deps, o domain.EventObject) {
 					msg = "[warn]⚠ can't open " + tview.Escape(eventRef(o)) + ": " + tview.Escape(headline(err)) + "[-]"
 				}
 				n.Notify(msg)
+			}
+		})
+	}()
+}
+
+// openIfThere pushes screen if the event's object still exists, else says it's gone; the screen is left alone if the user moved on meanwhile. A check that fails for another reason opens it anyway.
+func openIfThere(n *nav.Navigator, d Deps, o domain.EventObject, kind domain.Kind, namespace string, screen func() *nav.Screen) {
+
+	from := n.Top()
+	go func() {
+		ctx, cancel := context.WithTimeout(n.Context(), requestTimeout)
+		found, err := d.Resources.List(ctx, kind, domain.Query{Namespace: namespace, FieldSelector: "metadata.name=" + o.Name})
+		cancel()
+		n.Queue(func() {
+			switch {
+			case n.Top() != from:
+			case err == nil && len(found.Rows) == 0:
+				n.Notify("[warn]⚠ " + tview.Escape(eventRef(o)) + " no longer exists[-]")
+			default:
+				n.Push(screen())
 			}
 		})
 	}()

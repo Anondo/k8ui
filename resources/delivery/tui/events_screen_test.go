@@ -172,6 +172,8 @@ func TestEnterOpensTheEventsObject(t *testing.T) {
 	h, res := kindHarness(t, nil)
 	h.deps.Nodes = &fakeNodes{usage: testUsage()}
 	res.set("pods", podTable("web-0", "web-1", "web-2"), nil)
+	res.set("nodes", nodesTable(), nil)
+	res.set("namespaces", namespacesTable(), nil)
 	res.set("events", eventTable(
 		ev("web", "Warning", "BackOff", "Pod", "web-2", "Back-off", 10*time.Second, 1),
 		ev("web", "Normal", "Made", "example.com/v1 Widget", "w1", "Made a widget", 20*time.Second, 1),
@@ -219,12 +221,42 @@ func TestEnterOpensTheEventsObject(t *testing.T) {
 	h.key(tcell.KeyEnter)
 	h.waitFor("can't open thing/t1: its type isn't served")
 
-	// An object that's gone.
+	// An object that's gone: it says so and stays on the events, rather than opening a list with another object selected.
 	h.key(tcell.KeyDown)
 	h.waitFor("Event: pod/web-9")
 	h.key(tcell.KeyEnter)
-	h.waitTop("Pods")
-	h.waitFor("web-9 isn't there any more")
+	h.waitFor("⚠ pod/web-9 no longer exists")
+	if top := h.topName(); top != "events" {
+		t.Errorf("after Enter on a gone pod's event the screen is %q, want events", top)
+	}
+	if q, _ := res.lastQuery("pods"); q.FieldSelector != "metadata.name=web-9" || q.Namespace != "web" {
+		t.Errorf("checked %+v, want pod web-9 in web looked up by name", q)
+	}
+}
+
+func TestLeavingEventsBeforeTheCheckOpensNothing(t *testing.T) {
+
+	h, res := kindHarness(t, nil)
+	res.set("pods", podTable("web-2"), nil)
+	res.set("events", eventTable(ev("web", "Warning", "BackOff", "Pod", "web-2", "Back-off", 10*time.Second, 1)), nil)
+	block := make(chan struct{})
+	res.mu.Lock()
+	res.nameBlock = block
+	res.mu.Unlock()
+	h.push(eventsScreen(eventScope{}))
+	h.waitFor("Back-off")
+
+	// Enter, then Esc while k8ui checks the pod is still there: the pod list doesn't open over the screen you went back to.
+	h.key(tcell.KeyEnter)
+	h.eventually("the check", func() bool { q, _ := res.lastQuery("pods"); return q.FieldSelector != "" })
+	h.key(tcell.KeyEscape)
+	h.eventually("back from events", func() bool { return h.topName() != "events" })
+	before := h.topName()
+	close(block)
+	h.settle()
+	if top := h.topName(); top != before {
+		t.Errorf("the pod list opened after leaving events: top is %q, want %q", top, before)
+	}
 }
 
 func TestOpenEventObjectWhenDiscoveryFails(t *testing.T) {

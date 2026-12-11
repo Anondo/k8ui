@@ -391,6 +391,11 @@ func (n *Navigator) SetBadge(badge string) {
 	n.renderTitle()
 }
 
+// Top returns the current screen, or nil (UI goroutine only).
+func (n *Navigator) Top() *Screen {
+	return n.top()
+}
+
 // TopName returns the current screen's breadcrumb label.
 func (n *Navigator) TopName() string {
 	if top := n.top(); top != nil {

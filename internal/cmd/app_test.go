@@ -320,7 +320,9 @@ func TestRunForwardsKeyAndHelp(t *testing.T) {
 	a.waitFor("Nodes (Enter to open)")
 
 	a.rune('?')
-	a.waitFor("Switch kubeconfig context (stops port-forwards)", "Show / hide the kubectl commands k8ui runs", "only on r (--refresh 0)")
+	a.waitFor("Switch kubeconfig context (stops port-forwards)", "only on r (--refresh 0)")
+	a.key(tcell.KeyEnd) // the help scrolls; its last lines are below the fold
+	a.waitFor("Show / hide the kubectl commands k8ui runs")
 	a.key(tcell.KeyEsc)
 
 	a.rune('q')

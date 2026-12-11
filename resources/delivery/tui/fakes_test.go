@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 
 	"github.com/Anondo/k8ui/domain"
@@ -22,6 +23,7 @@ type fakeResources struct {
 	descErr   error         // returned by Describe while set
 	descBlock chan struct{} // while set, Describe waits for it to close
 	descCalls int
+	nameBlock chan struct{} // while set, a List narrowed to one name waits for it to close
 	types     []domain.APIResource // APIResources returns these
 	typesErr  error
 	lastTypes []domain.APIResource        // what LastAPIResources returns
@@ -45,13 +47,28 @@ func (f *fakeResources) List(_ context.Context, kind domain.Kind, q domain.Query
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.queries[kind.Resource] = append(f.queries[kind.Resource], q)
+	if block := f.nameBlock; block != nil && strings.HasPrefix(q.FieldSelector, "metadata.name=") {
+		f.mu.Unlock()
+		<-block
+		f.mu.Lock()
+	}
 	if err := f.listErr[kind.Resource]; err != nil {
 		return nil, err
 	}
-	if t, ok := f.tables[kind.Resource]; ok {
-		return t, nil
+	t, ok := f.tables[kind.Resource]
+	if !ok {
+		t = &domain.Table{Headers: []string{"NAME"}}
 	}
-	return &domain.Table{Headers: []string{"NAME"}}, nil
+	if name, ok := strings.CutPrefix(q.FieldSelector, "metadata.name="); ok {
+		one := &domain.Table{Headers: t.Headers} // narrowed to one name, as the server does
+		for _, r := range t.Rows {
+			if r.Name == name {
+				one.Rows = append(one.Rows, r)
+			}
+		}
+		return one, nil
+	}
+	return t, nil
 }
 
 // Watch lists once and reports it live (or reconnecting, if the list fails), then passes on whatever
