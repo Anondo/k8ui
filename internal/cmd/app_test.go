@@ -18,7 +18,8 @@ import (
 	"github.com/rivo/tview"
 )
 
-const waitTimeout = 5 * time.Second
+// waitTimeout bounds every wait for the app to reach a state; generous, as CI's macOS runner under -race can take seconds to catch up.
+const waitTimeout = 20 * time.Second
 
 // simApp is one run's application and the simulated screen it draws on.
 type simApp struct {

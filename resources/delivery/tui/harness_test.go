@@ -11,8 +11,8 @@ import (
 	"github.com/rivo/tview"
 )
 
-// waitTimeout bounds every wait for the UI to reach a state.
-const waitTimeout = 5 * time.Second
+// waitTimeout bounds every wait for the UI to reach a state; generous, as CI's macOS runner under -race can take seconds to catch up.
+const waitTimeout = 20 * time.Second
 
 // Short names for screen builders passed to push.
 type (
