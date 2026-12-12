@@ -123,9 +123,7 @@ func ForwardsScreen(n *nav.Navigator, d Deps) *nav.Screen {
 
 	render()
 
-	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(host, 0, 3, true).
-		AddItem(detail, 9, 0, false)
+	view := listOverDetail(host, detail, 9)
 
 	return &nav.Screen{
 		Name:    ForwardsScreenName,

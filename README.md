@@ -174,7 +174,7 @@ Press `H` (or click it in the Keys box), or start with `--show-commands`, to doc
 - Actions show the command you'd type, such as `kubectl scale deployments api -n shop --replicas=3` or `kubectl drain node-1 --ignore-daemonsets`, not the API calls behind them. A command repeated soon after is counted (`×3`) rather than listed again.
 - Commands leave out `--context`; a `# context dev` line marks which context the commands after it ran against.
 - Secret values never appear. The mouse wheel scrolls back through the last 500 commands.
-- It shows the last 6 commands; on a short terminal (under 30 rows) it shrinks, down to the newest one at 24 rows, so the screens above keep their rows.
+- It shows the last 6 commands; on a short terminal (under 29 rows) it shrinks, down to the newest one at 24 rows, so the screens above keep their rows.
 </details>
 
 <details>

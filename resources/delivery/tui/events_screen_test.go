@@ -8,6 +8,7 @@ import (
 
 	"github.com/Anondo/k8ui/domain"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 )
 
 // ev is an event row: about kind/obj (apiVersion v1 unless kind has a group in it, e.g. "apps/v1 Deployment"), last seen ago.
@@ -362,5 +363,31 @@ func TestEventTypeColours(t *testing.T) {
 	got := colorRow([]string{"TYPE", "TYPE", "TYPE"}, []string{"Warning", "Normal", "ClusterIP"})
 	if want := []string{"[bad]Warning[-]", "[muted]Normal[-]", "ClusterIP"}; strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("colours = %q, want %q", got, want)
+	}
+}
+
+func TestListOverDetailKeepsTheListsRowsOnShortScreens(t *testing.T) {
+
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+
+	// Events' 5-row detail and port-forwards' 9-row one: tall, at 80x24 with the kubectl panel (8 rows), and shorter; the list always keeps its header and a row.
+	for _, tc := range []struct{ rows, h, list, detail int }{
+		{5, 30, 25, 5}, {5, 9, 4, 5}, {5, 8, 4, 4}, {5, 7, 4, 3}, {5, 6, 6, 0},
+		{9, 30, 21, 9}, {9, 13, 4, 9}, {9, 8, 4, 4},
+	} {
+		list, detail := tview.NewBox(), tview.NewBox()
+		l := listOverDetail(list, detail, tc.rows)
+		screen.SetSize(80, tc.h)
+		l.SetRect(0, 0, 80, tc.h)
+		l.Draw(screen)
+		_, _, _, lh := list.GetRect()
+		_, _, _, dh := detail.GetRect()
+		if lh != tc.list || dh != tc.detail {
+			t.Errorf("detail up to %d, %d rows: list %d, detail %d; want %d, %d", tc.rows, tc.h, lh, dh, tc.list, tc.detail)
+		}
 	}
 }

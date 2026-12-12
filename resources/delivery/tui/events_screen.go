@@ -192,9 +192,7 @@ func EventsScreen(n *nav.Navigator, d Deps, scope eventScope) *nav.Screen {
 		return false
 	}))
 
-	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(items.Layout(), 0, 1, true).
-		AddItem(detail, eventDetailHeight, 0, false)
+	view := listOverDetail(items.Layout(), detail, eventDetailHeight)
 
 	name := "events"
 	if scope.object() {

@@ -260,8 +260,33 @@ type nodeLayout struct {
 	usage, pods, desc tview.Primitive
 }
 
-// listRows is the least the pod list needs: its header, a row and borders.
+// listRows is the least a list needs: its header, a row and borders.
 const listRows = 4
+
+// detailLayout is a list over a detail box of up to rows rows, which shrinks on short screens so the list keeps its selected row.
+type detailLayout struct {
+	*tview.Flex
+	detail tview.Primitive
+	rows   int
+}
+
+// listOverDetail lays list over detail, giving detail up to rows rows.
+func listOverDetail(list, detail tview.Primitive, rows int) *detailLayout {
+	l := &detailLayout{Flex: tview.NewFlex().SetDirection(tview.FlexRow), detail: detail, rows: rows}
+	l.AddItem(list, 0, 1, true).AddItem(detail, rows, 0, false)
+	return l
+}
+
+// Draw sizes the detail box for the height, then draws.
+func (l *detailLayout) Draw(screen tcell.Screen) {
+	_, _, _, h := l.GetRect()
+	detail := min(l.rows, max(3, h-listRows)) // 3: borders and a line
+	if h-detail < listRows {
+		detail = 0 // too short for both: the list takes it all
+	}
+	l.ResizeItem(l.detail, detail, 0)
+	l.Flex.Draw(screen)
+}
 
 // Draw sizes the boxes for the height, then draws.
 func (l *nodeLayout) Draw(screen tcell.Screen) {
