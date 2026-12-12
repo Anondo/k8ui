@@ -92,8 +92,8 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 		form.SetFocus(0)
 		n.SetFocus(form)
 	}
-	form.AddButton("Cancel", cancel)
-	form.AddButton(c.verb, submit)
+	addButton(form, "Cancel", cancel)
+	addButton(form, c.verb, submit)
 
 	if heavy {
 		input.SetChangedFunc(func(string) { wrong = false })
@@ -192,6 +192,15 @@ func newDialogForm() *tview.Form {
 	form := tview.NewForm().SetButtonsAlign(tview.AlignCenter)
 	form.SetBorderPadding(1, 0, 1, 1)
 	return form
+}
+
+// addButton adds a button to form that shows its focus as a bold "▸ label ◂", not by colour alone, at the same width either way.
+func addButton(form *tview.Form, label string, selected func()) {
+	plain, focused := "  "+label+"  ", "[::b]▸ "+tview.Escape(label)+" ◂[::-]"
+	form.AddButton(plain, selected)
+	b := form.GetButton(form.GetButtonCount() - 1)
+	b.SetFocusFunc(func() { b.SetLabel(focused) })
+	b.SetBlurFunc(func() { b.SetLabel(plain) })
 }
 
 // wrongName is the red reason a typed-name dialog shows when the name confirmed isn't name.

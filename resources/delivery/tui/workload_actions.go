@@ -143,8 +143,8 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 	}
 
 	onEnter(input, submit)
-	form.AddButton("Cancel", n.CloseModal)
-	form.AddButton("Scale", func() { submit() })
+	addButton(form, "Cancel", n.CloseModal)
+	addButton(form, "Scale", func() { submit() })
 
 	form.SetFocus(0) // the count
 	showDialog(n, "Scale "+target, info, nil, confirmWidth, form, 1, false)

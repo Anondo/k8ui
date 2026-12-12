@@ -105,8 +105,8 @@ func openSaveLogs(n *nav.Navigator, d Deps, namespace string, pane *logPane, nam
 	}
 
 	onEnter(input, submit)
-	form.AddButton("Cancel", n.CloseModal)
-	form.AddButton("Save", func() { submit() })
+	addButton(form, "Cancel", n.CloseModal)
+	addButton(form, "Save", func() { submit() })
 
 	form.SetFocus(0) // the file name
 	showDialog(n, "Save logs", text, nil, confirmWidth, form, 1, false)

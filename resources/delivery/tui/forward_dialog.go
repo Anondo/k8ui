@@ -152,8 +152,8 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 		})
 	}
 
-	form.AddButton("Forward", forward)
-	form.AddButton("Cancel", n.CloseModal)
+	addButton(form, "Forward", forward)
+	addButton(form, "Cancel", n.CloseModal)
 	form.SetCancelFunc(n.CloseModal)
 
 	box := tview.NewFlex().SetDirection(tview.FlexRow).

@@ -255,7 +255,7 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, for
 		}
 	}
 
-	form.AddButton("Stop", askStop)
+	addButton(form, "Stop", askStop)
 	setStatus("[warn]⟳ cordoning…[-]")
 	showProgress()
 
@@ -275,7 +275,7 @@ func runDrain(n *nav.Navigator, d Deps, node string, plan *domain.DrainPlan, for
 			lines, notice := drainOutcome(name, res, left, err)
 			setStatus(lines...)
 			form.ClearButtons()
-			form.AddButton("Close", n.CloseModal)
+			addButton(form, "Close", n.CloseModal)
 			showProgress()
 			n.Notify(notice)
 			if done != nil {

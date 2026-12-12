@@ -712,3 +712,25 @@ func TestActionMenuFitsAnEightyColumnScreen(t *testing.T) {
 		t.Fatalf("the menu spans columns %d to %d of an 80-column screen:\n%s", x, x+w, h.text())
 	}
 }
+
+func TestDialogButtonsShowWhichHasFocus(t *testing.T) {
+
+	h := newHarness(t, Deps{Context: "kind-k8ui-qa"})
+	h.push(baseScreen)
+	h.waitFor("K8UI › base")
+	h.ui(func() {
+		showConfirm(h.nav, h.deps, confirmation{title: "Delete deployment/paused", namespace: "qa-shop", verb: "Delete", typed: "paused", run: func() {}})
+	})
+	h.waitFor("Name:", "Cancel", "Delete")
+	if strings.Contains(h.text(), "▸") {
+		t.Fatal("a button is marked while the name field has focus")
+	}
+
+	// Tab goes to Cancel, then Delete: the arrows say which, not the colours alone.
+	h.key(tcell.KeyTab)
+	h.waitFor("▸ Cancel ◂")
+	h.waitGone("▸ Delete ◂")
+	h.key(tcell.KeyTab)
+	h.waitFor("▸ Delete ◂")
+	h.waitGone("▸ Cancel ◂")
+}
