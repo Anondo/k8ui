@@ -71,6 +71,7 @@ func openSaveLogs(n *nav.Navigator, d Deps, namespace string, pane *logPane, nam
 
 	submit := func() bool {
 
+		focusField(n, form, 0) // a refusal leaves focus in the file name, also from the Save button
 		path, err := expandHome(strings.TrimSpace(input.GetText()))
 		switch {
 		case err != nil:

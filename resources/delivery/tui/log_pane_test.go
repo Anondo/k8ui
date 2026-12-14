@@ -161,6 +161,17 @@ func TestSaveLogsErrors(t *testing.T) {
 	h.key(tcell.KeyEnter)
 	h.waitFor("⚠ open ")
 
+	// From the Save button too: the reason shows and focus is back in the file name, so typing fixes it.
+	setField(h, "  ")
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyTab)
+	h.waitFor("▸ Save ◂")
+	h.key(tcell.KeyEnter)
+	h.waitFor("⚠ type a file name")
+	h.waitGone("▸ Save ◂")
+	h.typing("y")
+	h.waitGone("type a file name")
+
 	h.ui(func() { homeDir = func() (string, error) { return "", errors.New("$HOME is not defined") } })
 	setField(h, "~/x.log")
 	h.key(tcell.KeyEnter)

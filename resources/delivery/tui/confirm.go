@@ -89,8 +89,7 @@ func showConfirm(n *nav.Navigator, d Deps, c confirmation) {
 			return
 		}
 		wrong = true
-		form.SetFocus(0)
-		n.SetFocus(form)
+		focusField(n, form, 0)
 	}
 	addButton(form, "Cancel", cancel)
 	addButton(form, c.verb, submit)
@@ -201,6 +200,12 @@ func addButton(form *tview.Form, label string, selected func()) {
 	b := form.GetButton(form.GetButtonCount() - 1)
 	b.SetFocusFunc(func() { b.SetLabel(focused) })
 	b.SetBlurFunc(func() { b.SetLabel(plain) })
+}
+
+// focusField puts focus in form's field i, e.g. after a button refused what was typed there, so typing again fixes it.
+func focusField(n *nav.Navigator, form *tview.Form, i int) {
+	form.SetFocus(i)
+	n.SetFocus(form)
 }
 
 // wrongName is the red reason a typed-name dialog shows when the name confirmed isn't name.

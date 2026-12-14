@@ -104,6 +104,7 @@ func showScale(n *nav.Navigator, d Deps, kind domain.Kind, r domain.Row, current
 		if err != nil {
 			lines[countLine] = rejectedLine(current, err)
 			info.SetText(joinLines(lines))
+			focusField(n, form, 0) // also from the Scale button, so typing fixes the count
 			return true
 		}
 

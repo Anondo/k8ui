@@ -109,12 +109,27 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 		}
 	}
 
+	// refuse shows why the ports can't be used; from the Forward button it puts focus in the field at fault: the remote port if it's that, else the local one.
+	refuse := func(err error) {
+		show(err)
+		if _, button := form.GetFocusedItemIndex(); button < 0 {
+			return // Enter in a field: focus stays there
+		}
+		field := "Local port"
+		if in, ok := form.GetFormItemByLabel(remoteField).(*tview.InputField); ok {
+			if _, bad := parsePort("remote port", in.GetText(), true); bad != nil {
+				field = remoteField
+			}
+		}
+		focusField(n, form, form.GetFormItemIndex(field))
+	}
+
 	// forward starts the forward, or shows why it can't, keeping the dialog open.
 	forward := func() {
 
 		remote, localPort, err := typed(true)
 		if err != nil {
-			show(err)
+			refuse(err)
 			return
 		}
 
@@ -122,7 +137,7 @@ func showForwardForm(n *nav.Navigator, d Deps, req domain.ForwardRequest, label 
 
 		f, err := d.Forwards.Start(req)
 		if err != nil {
-			show(err)
+			refuse(err)
 			return
 		}
 

@@ -340,6 +340,11 @@ func TestForwardDialogStartError(t *testing.T) {
 	h.key(tcell.KeyEnter)
 
 	h.waitFor("⚠ localhost:8080 is already forwarded to pod/other:8080", "Port-forward pod/web-0")
+
+	// The refusal came from the Forward button: focus is in the local port, so typing changes it.
+	h.waitGone("▸ Forward ◂")
+	h.typing("1")
+	h.waitFor("Local port 80801")
 }
 
 func TestForwardDialogNotices(t *testing.T) {

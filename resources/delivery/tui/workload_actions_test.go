@@ -384,3 +384,31 @@ func TestWorkloadActionKinds(t *testing.T) {
 		}
 	}
 }
+
+func TestScaleButtonRefusalPutsFocusBackInTheCount(t *testing.T) {
+
+	act := &fakeActions{replicas: 3}
+	h, _ := actionsHarness(t, act)
+	h.showKind(deploymentsRow, "api")
+
+	// Empty count, Tab Tab to Scale, Enter: the reason shows, nothing is sent, and focus is back in the count.
+	h.rune('S')
+	h.waitFor("New count:  3")
+	h.key(tcell.KeyBackspace2)
+	h.waitFor("Replicas   3 ")
+	h.key(tcell.KeyTab)
+	h.key(tcell.KeyTab)
+	h.waitFor("▸ Scale ◂")
+	h.key(tcell.KeyEnter)
+	h.waitFor("Replicas   3 → ⚠ type a count")
+	h.waitGone("▸ Scale ◂")
+	if got := act.made(); len(got) != 0 {
+		t.Fatalf("changes = %v, want none for an empty count", got)
+	}
+
+	// Typing goes into the count, and Enter scales.
+	h.typing("4")
+	h.waitFor("Replicas   3 → 4", "New count:  4")
+	h.key(tcell.KeyEnter)
+	h.waitFor("✓ scaling deployment/api to 4")
+}
