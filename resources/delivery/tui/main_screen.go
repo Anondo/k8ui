@@ -42,15 +42,14 @@ func MainScreen(n *nav.Navigator, d Deps) *nav.Screen {
 		AddItem(nodes.Layout(), 0, 3, true).
 		AddItem(nss.Layout(), 0, 2, false)
 
-	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(tables, 0, 3, true).
-		AddItem(desc.View(), 0, 2, false)
+	view := describedBelow(tables, desc)
 
 	return live.attach(&nav.Screen{
-		View:  view,
-		Focus: []tview.Primitive{nodes.View(), nss.View(), desc.View()},
-		Keys:  mainKeys(d.Actions != nil),
-		Help:  mainHelp(d.Actions != nil),
+		View:    view,
+		Focus:   []tview.Primitive{nodes.View(), nss.View(), desc.View()},
+		Details: desc.View(),
+		Keys:    mainKeys(d.Actions != nil),
+		Help:    mainHelp(d.Actions != nil),
 		Refresh: func(manual bool) {
 			// The lists are live; r lists them again and reloads the description, and each poll retries a failed one.
 			if manual {

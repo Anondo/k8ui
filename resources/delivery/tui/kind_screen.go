@@ -75,9 +75,7 @@ func KindScreenAt(n *nav.Navigator, d Deps, res domain.APIResource, namespace, s
 		})(u)
 	})
 
-	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(items.Layout(), 0, 3, true).
-		AddItem(desc.View(), 0, 2, false)
+	view := describedBelow(items.Layout(), desc)
 
 	return live.attach(&nav.Screen{
 		Name:      kind.Title,
@@ -85,6 +83,7 @@ func KindScreenAt(n *nav.Navigator, d Deps, res domain.APIResource, namespace, s
 		Tag:       kindScreenTag,
 		View:      view,
 		Focus:     []tview.Primitive{items.View(), desc.View()},
+		Details:   desc.View(),
 		Keys:      kindKeys(d.Actions != nil, kind),
 		Help:      kindHelp(d.Actions != nil, kind),
 		Refresh: func(manual bool) {

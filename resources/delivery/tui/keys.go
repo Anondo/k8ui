@@ -59,13 +59,13 @@ func mainKeys(actions bool) string {
 	}
 
 	return "" +
-		"  ↑/↓       Select & describe\n" +
-		"  Enter     Open node/namespace\n" +
+		"  ↑/↓ Enter Select / Open\n" +
 		yaml +
 		"  /         Filter\n" +
 		"  o / O     Sort / Reverse\n" +
 		"  Tab / T   Next panel / Theme\n" +
-		"  F / K / H Forwards / Context / Cmds\n" +
+		"  F / K     Forwards / Context\n" +
+		"  H / I     Cmds / Description\n" +
 		"  : / r / q Types / Refresh / Quit\n" +
 		"  [accent]?         All keys[-]\n"
 }

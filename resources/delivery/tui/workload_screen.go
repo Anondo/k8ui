@@ -92,15 +92,14 @@ func WorkloadPodsScreen(n *nav.Navigator, d Deps, kind domain.Kind, namespace, n
 
 	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, nil)
 
-	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(pods.Layout(), 0, 3, true).
-		AddItem(desc.View(), 0, 2, false)
+	view := describedBelow(pods.Layout(), desc)
 
 	return live.attach(&nav.Screen{
 		Name:      ref,
 		Namespace: namespace,
 		View:      view,
 		Focus:     []tview.Primitive{pods.View(), desc.View()},
+		Details:   desc.View(),
 		Keys:      podListKeys(d.Actions != nil),
 		Help:      podListHelp(d.Actions != nil),
 		Refresh:   refresh,

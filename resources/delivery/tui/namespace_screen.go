@@ -224,15 +224,14 @@ func NamespaceScreen(n *nav.Navigator, d Deps, namespace string) *nav.Screen {
 		AddItem(kindsBox, 22, 0, true).
 		AddItem(items.Layout(), 0, 1, false)
 
-	view := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(content, 0, 3, true).
-		AddItem(desc.View(), 0, 2, false)
+	view := describedBelow(content, desc)
 
 	return live.attach(&nav.Screen{
 		Name:      namespace,
 		Namespace: namespace,
 		View:      view,
 		Focus:     []tview.Primitive{kinds, items.View(), desc.View()},
+		Details:   desc.View(),
 		Keys:      namespaceKeys(d.Actions != nil),
 		Help:      namespaceHelp(d.Actions != nil),
 		Refresh: func(manual bool) {

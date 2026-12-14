@@ -104,7 +104,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 
 	bindActions(n, d, pods, func() domain.Kind { return domain.KindPod }, nil)
 
-	view := &nodeLayout{Flex: tview.NewFlex().SetDirection(tview.FlexRow), usage: usage, pods: pods.Layout(), desc: desc.View()}
+	view := &nodeLayout{Flex: tview.NewFlex().SetDirection(tview.FlexRow), usage: usage, pods: pods.Layout(), desc: desc.View(), pane: desc}
 	view.
 		AddItem(usage, usageRows, 0, false).
 		AddItem(pods.Layout(), 0, 3, true).
@@ -114,6 +114,7 @@ func NodeScreen(n *nav.Navigator, d Deps, node string) *nav.Screen {
 		Name:    node,
 		View:    view,
 		Focus:   []tview.Primitive{pods.View(), desc.View()},
+		Details: desc.View(),
 		Keys:    podListKeys(d.Actions != nil),
 		Help:    nodeHelp(d.Actions != nil),
 		Refresh: refresh,
@@ -258,6 +259,7 @@ const usageRows = 7
 type nodeLayout struct {
 	*tview.Flex
 	usage, pods, desc tview.Primitive
+	pane              *DescribePane // nil in tests of the sizes alone: the description always shows
 }
 
 // listRows is the least a list needs: its header, a row and borders.
@@ -291,6 +293,16 @@ func (l *detailLayout) Draw(screen tcell.Screen) {
 // Draw sizes the boxes for the height, then draws.
 func (l *nodeLayout) Draw(screen tcell.Screen) {
 	_, _, _, h := l.GetRect()
+	if l.pane != nil && !l.pane.nav.DetailsShown() {
+		l.ResizeItem(l.usage, max(3, min(usageRows, h-listRows)), 0) // no description: the pods get the rest
+		l.ResizeItem(l.pods, 0, 1)
+		l.ResizeItem(l.desc, 0, 0)
+		l.Flex.Draw(screen)
+		return
+	}
+	if l.pane != nil {
+		l.pane.Wake()
+	}
 	usage := max(3, min(usageRows, h-listRows-3)) // 3: the description's borders and a line
 	l.ResizeItem(l.usage, usage, 0)
 	if rest := h - usage; rest*3/5 < listRows {

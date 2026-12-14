@@ -26,6 +26,7 @@ type Screen struct {
 	OnHide    func()            // optional; another screen now covers this one (e.g. stop watching)
 	OnShow    func()            // optional; this screen is visible again after being covered
 	Tag       string            // optional; tells screens of one sort apart, e.g. resource type lists
+	Details   tview.Primitive   // optional; the description panel, which ShowDetails hides on every screen (the screen's layout sizes it)
 
 	lastFocus tview.Primitive // restored when returning to this screen
 	page      string
@@ -78,6 +79,7 @@ type Navigator struct {
 	dock       tview.Primitive // optional panel under the screens, e.g. the kubectl commands (see SetDock)
 	dockHeight int
 	dockShown  bool
+	noDetails  bool // the screens' description panels are hidden (ShowDetails)
 }
 
 // HelpWidth is how many columns of help text fit in the ? popup without wrapping.
@@ -525,6 +527,33 @@ func (n *Navigator) DockShown() bool {
 	return n.dockShown
 }
 
+// ShowDetails shows or hides every screen's description panel, moving focus off it when it hides (UI goroutine only).
+func (n *Navigator) ShowDetails(show bool) {
+	n.noDetails = !show
+	if top := n.top(); top != nil && !show && top.Details != nil && n.app.GetFocus() == top.Details && len(top.Focus) > 0 {
+		n.app.SetFocus(top.Focus[0])
+	}
+}
+
+// DetailsShown reports whether the screens' description panels show.
+func (n *Navigator) DetailsShown() bool {
+	return !n.noDetails
+}
+
+// focusable is s's Tab order, without its description panel while that's hidden.
+func (n *Navigator) focusable(s *Screen) []tview.Primitive {
+	if !n.noDetails || s.Details == nil {
+		return s.Focus
+	}
+	var out []tview.Primitive
+	for _, p := range s.Focus {
+		if p != s.Details {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // OnNamespaceChange sets f to receive the innermost viewed namespace ("" if none) on every screen change.
 func (n *Navigator) OnNamespaceChange(f func(string)) {
 	n.onNamespace = f
@@ -579,8 +608,11 @@ func (n *Navigator) Pop() {
 
 	prev := n.top()
 	n.pages.SwitchToPage(prev.page)
-	if prev.lastFocus != nil {
+	switch {
+	case prev.lastFocus != nil && (prev.lastFocus != prev.Details || !n.noDetails):
 		n.app.SetFocus(prev.lastFocus)
+	case len(prev.Focus) > 0:
+		n.app.SetFocus(prev.Focus[0]) // its description panel had focus, and was hidden meanwhile
 	}
 	if prev.OnShow != nil {
 		prev.OnShow()
@@ -726,14 +758,15 @@ func (n *Navigator) handleKey(event *tcell.EventKey) *tcell.EventKey {
 
 	switch event.Key() {
 	case tcell.KeyTab, tcell.KeyBacktab:
-		if len(top.Focus) == 0 {
+		order := n.focusable(top)
+		if len(order) == 0 {
 			return nil
 		}
 		step := 1
 		if event.Key() == tcell.KeyBacktab {
 			step = -1
 		}
-		n.app.SetFocus(nextFocus(top.Focus, n.app.GetFocus(), step))
+		n.app.SetFocus(nextFocus(order, n.app.GetFocus(), step))
 		return nil
 	case tcell.KeyEsc:
 		if top.OnEsc == nil || !top.OnEsc() {

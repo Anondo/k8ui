@@ -173,6 +173,26 @@ func (a *simApp) waitFor(want ...string) {
 	}
 }
 
+// waitGone waits until the screen shows none of gone.
+func (a *simApp) waitGone(gone ...string) {
+	a.t.Helper()
+	deadline := time.Now().Add(waitTimeout)
+	for {
+		s := a.text()
+		ok := true
+		for _, g := range gone {
+			ok = ok && !strings.Contains(s, g)
+		}
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			a.t.Fatalf("timed out waiting for %q to go; screen:\n%s", gone, s)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func (a *simApp) key(k tcell.Key) { a.screen.InjectKey(k, 0, tcell.ModNone) }
 func (a *simApp) rune(r rune)     { a.screen.InjectKey(tcell.KeyRune, r, tcell.ModNone) }
 
@@ -441,20 +461,57 @@ func TestRunClickingHInTheKeysBoxTogglesTheCommandsPanel(t *testing.T) {
 	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
 
 	a := next(t, apps)
-	a.waitFor("F / K / H Forwards / Context / Cmds")
+	a.waitFor("H / I     Cmds / Description")
 
 	// Click the H, then its name: each toggles the panel (apart, so they aren't a double-click).
-	a.clickText("F / K / H", 8)
+	a.clickText("H / I     Cmds", 0)
 	a.waitFor(" kubectl · ")
 	time.Sleep(tview.DoubleClickInterval + 100*time.Millisecond)
-	a.clickText("Forwards / Context / Cmds", 21)
-	deadline := time.Now().Add(waitTimeout)
-	for strings.Contains(a.text(), " kubectl · ") {
-		if time.Now().After(deadline) {
-			t.Fatal("clicking Cmds in the Keys box didn't hide the panel")
-		}
-		time.Sleep(20 * time.Millisecond)
+	a.clickText("Cmds / Description", 0)
+	a.waitGone(" kubectl · ")
+
+	a.rune('q')
+	wantExit(t, done, "")
+}
+
+func TestRunIHidesTheDescriptions(t *testing.T) {
+
+	saved := hideDescription
+	t.Cleanup(func() { hideDescription = saved })
+	hideDescription = true // --hide-description
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)})
+
+	// Started hidden: the lists have the screen, and Tab skips the hidden panel.
+	a := next(t, apps)
+	a.waitFor("Nodes (Enter to open)")
+	a.waitGone("No Resource Selected")
+
+	// I shows them, and I again hides them; so does clicking I or Description in the Keys box.
+	a.rune('I')
+	a.waitFor("No Resource Selected")
+	a.rune('I')
+	a.waitGone("No Resource Selected")
+	a.clickText("H / I     Cmds", 4)
+	a.waitFor("No Resource Selected")
+	time.Sleep(tview.DoubleClickInterval + 100*time.Millisecond)
+	a.clickText("Cmds / Description", 7)
+	a.waitGone("No Resource Selected")
+	if !hideDescription {
+		t.Error("hidden with I, but a context switch would show them again")
 	}
+
+	// On a screen without a description panel, I says what it did, as nothing on screen changes.
+	a.rune('F')
+	a.waitFor("K8UI › port-forwards")
+	a.rune('I')
+	a.waitFor("description panels shown")
+	a.rune('I')
+	a.waitFor("description panels hidden · I shows them")
+	a.key(tcell.KeyEsc)
+	a.waitFor("Nodes (Enter to open)")
+	a.waitGone("No Resource Selected")
 
 	a.rune('q')
 	wantExit(t, done, "")

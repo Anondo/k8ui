@@ -71,6 +71,9 @@ var themeName string
 // showCommands shows the kubectl commands panel; H toggles it, and the choice survives a context switch.
 var showCommands bool
 
+// hideDescription hides the screens' description panels; I toggles it, and the choice survives a context switch.
+var hideDescription bool
+
 // commandHistory is how many kubectl commands the panel keeps.
 const commandHistory = 500
 
@@ -97,6 +100,7 @@ func init() {
 
 	f.BoolVar(&readOnly, "read-only", false, "only look: no editing, deleting, restarting, scaling or node actions")
 	f.BoolVar(&showCommands, "show-commands", false, "start with the panel of kubectl commands k8ui runs open (H shows or hides it)")
+	f.BoolVar(&hideDescription, "hide-description", false, "start with the description panels hidden, giving the lists their rows (I shows or hides them)")
 	f.StringVar(&themeName, "theme", "", "colour theme for this run: "+strings.Join(theme.Names(), ", ")+" (default: the one picked with T, else default)")
 }
 
@@ -238,6 +242,7 @@ func runUI(clusterUsecase domain.ClusterUsecase, deps rtui.Deps, rec *cmdlog.Rec
 	navigator.SetDock(panel.Primitive(), cmdpanel.Height)
 	navigator.ShowDock(showCommands)
 	go panel.Watch(navigator.Context(), navigator.Queue)
+	navigator.ShowDetails(!hideDescription)
 
 	// Cluster Info shows the namespace being viewed (kubeconfig's when none).
 	navigator.OnNamespaceChange(clusterDelivery.SetNamespace)
@@ -284,6 +289,19 @@ func runUI(clusterUsecase domain.ClusterUsecase, deps rtui.Deps, rec *cmdlog.Rec
 	navigator.BindKey('H', func() {
 		showCommands = !navigator.DockShown()
 		navigator.ShowDock(showCommands)
+	})
+
+	// I shows or hides the screens' description panels; on a screen without one, a notice says what changed.
+	navigator.BindKey('I', func() {
+		hideDescription = navigator.DetailsShown()
+		navigator.ShowDetails(!hideDescription)
+		if top := navigator.Top(); top == nil || top.Details == nil {
+			state := "[muted]description panels shown[-]"
+			if hideDescription {
+				state = "[muted]description panels hidden · I shows them[-]"
+			}
+			navigator.Notify(state)
+		}
 	})
 
 	// T picks a theme: it's saved for next time, and the UI is rebuilt in it.
@@ -381,6 +399,7 @@ func globalHelp() string {
 		"  F              Port-forwards\n" +
 		"  K              Switch kubeconfig context (stops port-forwards)\n" +
 		"  H              Show / hide the kubectl commands k8ui runs\n" +
+		"  I              Show / hide the description panels\n" +
 		"  T              Pick a colour theme (saved for next time)\n" +
 		"  ?              This help\n" +
 		"  q / Q          Quit (stops port-forwards)\n" +

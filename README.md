@@ -22,7 +22,7 @@ k8ui gives you an overview of your cluster first and lets you drill down from th
 
 | Feature | What you get | Keys |
 |---|---|---|
-| **Overview first** | Nodes and namespaces side by side, with a live `kubectl describe` of the selected one | `↑`/`↓`, `Enter` |
+| **Overview first** | Nodes and namespaces side by side, with a live `kubectl describe` of the selected one (hide it with `I` for taller lists) | `↑`/`↓`, `Enter` |
 | **Namespace view** | Every common resource type with live counts; coloured statuses make crash loops and unready pods stand out | `Enter` on a namespace |
 | **Any resource type** | Any type the cluster has, CRDs included (cert-manager Certificates, Argo CD Applications…), with its own columns, live updates, describe, YAML, edit and delete | `:` |
 | **Node view** | CPU, memory, disk and pod usage bars, plus the pods running on the node | `Enter` on a node |
@@ -291,12 +291,13 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `--refresh` | `5s` | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch; at least `1s` (`0`: only on `r`) |
 | `--read-only` | off | Only look: no editing, deleting, restarting, scaling or node actions |
 | `--show-commands` | off | Start with the panel of kubectl commands k8ui runs open (`H` shows or hides it) |
+| `--hide-description` | off | Start with the description panels hidden, giving the lists their rows (`I` shows or hides them) |
 | `--theme` | the one picked with `T`, else `default` | Colour theme for this run, not saved (see [Themes](#features)) |
 | `-v`, `--version` | | Print the version and exit |
 
 ### Finding your way around
 
-1. The first screen lists **nodes** and **namespaces**. Use ↑/↓ to select and the description below follows. Press **Enter** to open one.
+1. The first screen lists **nodes** and **namespaces**. Use ↑/↓ to select and the description below follows (`I` hides it, and k8ui then stops fetching descriptions). Press **Enter** to open one.
 2. In a namespace, pick a resource type on the left and press **Enter** to move to its items. For any other type, CRDs too, press **:** and type part of its name.
 3. On a pod, press **l** for logs (on a workload, **l** follows all its pods' logs together and **Enter** lists them), **s** for a shell, **f** to port-forward or **y** for YAML. On anything, **E** shows its events: start there when something won't run. On a Secret or ConfigMap, press **x** to see its values. Press **a** on any item for its actions, such as Restart, Scale or Delete, or on a node to cordon or drain it.
 4. Press **Esc** to go back.
@@ -317,6 +318,7 @@ Every screen shows its main keys in the Keys box. Press **?** to see them all.
 | `F` | Port-forwards |
 | `K` | Switch kubeconfig context (stops port-forwards) |
 | `H` | Show / hide the kubectl commands k8ui runs |
+| `I` | Show / hide the description panels |
 | `T` | Pick a colour theme (saved for next time) |
 | `?` | All keys for this screen |
 | `q` / `Q` | Quit (stops port-forwards) |
