@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Records docs/demo.gif against a throwaway kind cluster, using its own kubeconfig (never yours).
+# Records docs/demo.gif and a short cut for posts (demo/out/) against a throwaway kind cluster, using its own kubeconfig (never yours).
 #
 # Needs: docker, kind, kubectl, vhs (brew install kind vhs)
 # Clean up afterwards with: kind delete cluster --name k8ui-demo
@@ -26,6 +26,9 @@ if ! kubectl -n kube-system get deploy metrics-server -o jsonpath='{.spec.templa
 fi
 kubectl -n kube-system rollout status deploy/metrics-server --timeout=180s
 
+# The Backup CRD first, so its objects in the manifests can be created.
+kubectl apply -f demo/crd.yaml
+kubectl wait --for condition=established crd/backups.shop.example.com --timeout=60s
 kubectl apply -f demo/manifests.yaml
 
 for d in web api worker; do
@@ -51,7 +54,8 @@ for _ in $(seq 60); do
 done
 
 go build -o k8ui .
-mkdir -p docs
+mkdir -p docs demo/out
 vhs demo/demo.tape
+vhs demo/short.tape
 
-echo "wrote docs/demo.gif (delete the cluster with: kind delete cluster --name $cluster)"
+echo "wrote docs/demo.gif and demo/out/k8ui-short.{mp4,gif} (delete the cluster with: kind delete cluster --name $cluster)"

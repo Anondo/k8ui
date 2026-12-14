@@ -13,9 +13,9 @@ Set Margin 24
 Set MarginFill "#2b2f3a"
 Set TypingSpeed 60ms
 
-# Start k8ui off-camera against the demo cluster's own kubeconfig, with a fresh HOME so no saved theme is used or changed.
+# Start k8ui off-camera against the demo cluster's own kubeconfig, in a theme, with a fresh HOME so no saved settings are used or changed.
 Hide
-Type "clear && HOME=$(mktemp -d) TMPDIR=/tmp KUBE_EDITOR='vim -u demo/demo.vimrc -i NONE' ./k8ui --kubeconfig demo/kubeconfig --refresh 2s"
+Type "clear && HOME=$(mktemp -d) TMPDIR=/tmp KUBE_EDITOR='vim -u demo/demo.vimrc -i NONE' ./k8ui --kubeconfig demo/kubeconfig --refresh 2s --theme catppuccin"
 Enter
 Sleep 3s
 Show
@@ -108,20 +108,31 @@ Sleep 3s
 Type "y"
 Sleep 2s
 
-# Secrets: values stay masked until revealed.
-Shift+Tab
-Down
-Sleep 1s
+# Any resource type, CRDs included: : opens Backups, a custom resource with its own columns.
+Type ":"
+Sleep 800ms
+Type "backup"
+Sleep 800ms
 Enter
-Sleep 500ms
-Type "x"
-Sleep 2s
-Enter
-Sleep 2s
-Escape
-Sleep 1s
+Sleep 2.5s
 
-# T picks a colour theme with a live preview: batman, captain-america, catppuccin, then dracula is applied.
+# I hides the description panels for taller lists, and shows them again.
+Type "I"
+Sleep 1.5s
+Type "I"
+Sleep 1.2s
+
+# Deleting asks you to type the name first; the live list drops it at once.
+Down@300ms 2
+Sleep 600ms
+Type "d"
+Sleep 1.5s
+Type "users-weekly"
+Sleep 800ms
+Enter
+Sleep 2.5s
+
+# T picks a colour theme with a live preview: doctor-doom, dracula, then gruvbox is applied.
 Type "T"
 Sleep 1.2s
 Down
@@ -129,8 +140,6 @@ Sleep 1.3s
 Down
 Sleep 1.3s
 Down
-Sleep 1.3s
-Down@300ms 2
 Sleep 1.2s
 Enter
 Sleep 3.5s

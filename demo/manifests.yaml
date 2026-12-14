@@ -145,3 +145,24 @@ type: Opaque
 stringData:
   username: shop
   password: not-a-real-password
+---
+apiVersion: shop.example.com/v1
+kind: Backup
+metadata:
+  name: orders-nightly
+  namespace: shop
+spec: {database: orders, schedule: "0 2 * * *", retention: 14d}
+---
+apiVersion: shop.example.com/v1
+kind: Backup
+metadata:
+  name: payments-hourly
+  namespace: shop
+spec: {database: payments, schedule: "0 * * * *", retention: 3d}
+---
+apiVersion: shop.example.com/v1
+kind: Backup
+metadata:
+  name: users-weekly
+  namespace: shop
+spec: {database: users, schedule: "0 4 * * 0", retention: 8w}
