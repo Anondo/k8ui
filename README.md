@@ -190,11 +190,7 @@ Press `T` (or click it in the Keys box) to pick a theme. ↑/↓ previews each o
 | `mono` | Greyscale |
 | `batman`, `ironman`, `doctor-doom`, `captain-america` | Superhero colours |
 
-Themes set colours, borders and how the selected row is drawn. Every named theme is tested for readable contrast. Your pick is saved to `~/.k8ui/config.yaml` (`%AppData%\k8ui\config.yaml` on Windows), which can also be edited by hand:
-
-```yaml
-theme: nord
-```
+Themes set colours, borders and how the selected row is drawn. Every named theme is tested for readable contrast. Your pick is saved to the [settings file](#settings-file).
 
 `--theme <name>` uses a theme for one run without saving it. If the settings file can't be read or names an unknown theme, k8ui starts in the default theme and says why in the title.
 </details>
@@ -288,12 +284,28 @@ export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/aws:$HOME/.kube/hetzner"
 | `--kubeconfig` | `$KUBECONFIG` or `~/.kube/config` | Kubeconfig file to use |
 | `--context` | current context | Kubeconfig context to use |
 | `-n`, `--namespace` | the context's namespace | Namespace to use |
-| `--refresh` | `5s` | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch; at least `1s` (`0`: only on `r`) |
+| `--refresh` | `5s`, or `refresh` in the [settings file](#settings-file) | How often to poll what can't be watched: node usage, and lists the cluster won't let k8ui watch; at least `1s` (`0`: only on `r`) |
 | `--read-only` | off | Only look: no editing, deleting, restarting, scaling or node actions |
-| `--show-commands` | off | Start with the panel of kubectl commands k8ui runs open (`H` shows or hides it) |
-| `--hide-description` | off | Start with the description panels hidden, giving the lists their rows (`I` shows or hides them) |
+| `--show-commands` | off, or as last left with `H` | Start with the panel of kubectl commands k8ui runs open (`H` shows or hides it) |
+| `--hide-description` | off, or as last left with `I` | Start with the description panels hidden, giving the lists their rows (`I` shows or hides them) |
 | `--theme` | the one picked with `T`, else `default` | Colour theme for this run, not saved (see [Themes](#features)) |
 | `-v`, `--version` | | Print the version and exit |
+
+A flag applies to that run only: it beats the settings file and isn't saved to it, so `--show-commands=false` starts without the panel you usually keep open.
+
+### Settings file
+
+k8ui remembers your choices in `~/.k8ui/config.yaml` (`%AppData%\k8ui\config.yaml` on Windows):
+
+```yaml
+theme: nord             # T picks it
+show-commands: true     # H shows or hides the kubectl commands panel
+hide-description: false # I shows or hides the description panels
+refresh: 10s            # by hand only: like --refresh (0: only on r)
+```
+
+- `T`, `H` and `I` save as you use them, changing only their own line: your comments and other lines stay.
+- If the file can't be read or has a bad value, k8ui starts with the defaults and says why in the title, and it never overwrites a file it can't read. If it can't be written, the title says so once, and the change lasts for that run.
 
 ### Finding your way around
 
@@ -317,8 +329,8 @@ Every screen shows its main keys in the Keys box. Press **?** to see them all.
 | `:` | Open any resource type, CRDs too |
 | `F` | Port-forwards |
 | `K` | Switch kubeconfig context (stops port-forwards) |
-| `H` | Show / hide the kubectl commands k8ui runs |
-| `I` | Show / hide the description panels |
+| `H` | Show / hide the kubectl commands k8ui runs (saved for next time) |
+| `I` | Show / hide the description panels (saved for next time) |
 | `T` | Pick a colour theme (saved for next time) |
 | `?` | All keys for this screen |
 | `q` / `Q` | Quit (stops port-forwards) |

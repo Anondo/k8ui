@@ -247,3 +247,74 @@ func TestErrorsAreShort(t *testing.T) {
 		t.Errorf("SaveTheme() with a file for a folder = %v", err)
 	}
 }
+
+func TestPanelsAndRefreshSettings(t *testing.T) {
+
+	home, _ := useDirs(t, "linux")
+	path := filepath.Join(home, ".k8ui", "config.yaml")
+
+	// Saving each panel's state adds or changes only its own line; the theme, comments and order stay.
+	if err := SaveTheme("nord"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveShowCommands(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveHideDescription(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("# mine\ntheme: nord\nshow-commands: true # on\nhide-description: true\nrefresh: 10s\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveShowCommands(false); err != nil {
+		t.Fatal(err)
+	}
+	want := "# mine\ntheme: nord\nshow-commands: false # on\nhide-description: true\nrefresh: 10s\n"
+	if b, _ := os.ReadFile(path); string(b) != want {
+		t.Errorf("file = %q, want %q", b, want)
+	}
+
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Theme != "nord" || c.ShowCommands == nil || *c.ShowCommands || c.HideDescription == nil || !*c.HideDescription || c.Refresh != "10s" {
+		t.Errorf("Load() = %+v, want nord, commands off, description hidden, refresh 10s", c)
+	}
+
+	// Unsaved panels read as unset, not off; refresh takes a bare number (refresh: 0 turns polling off).
+	for in, want := range map[string]Text{"refresh: 0\n": "0", "refresh: 10\n": "10", "refresh: \"30s\"\n": "30s", "theme: nord\n": ""} {
+		if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load()
+		if err != nil || c.Refresh != want || c.ShowCommands != nil || c.HideDescription != nil {
+			t.Errorf("%q: Load() = %+v, %v; want refresh %q and the panels unset", in, c, err, want)
+		}
+	}
+}
+
+func TestBadValuesSayWhichSettingAndWhatItTakes(t *testing.T) {
+
+	home, _ := useDirs(t, "linux")
+	path := filepath.Join(home, ".k8ui", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]string{
+		"show-commands: maybe\n":     "has a bad show-commands: true or false expected",
+		"hide-description: \"no\"\n": "has a bad hide-description: true or false expected",
+		"refresh: true\n":            "has a bad refresh: a duration like 10s, or 0 expected",
+		"refresh: [10s]\n":           "has a bad refresh: a duration like 10s, or 0 expected",
+		"theme: [nord]\n":            "has a bad theme: a theme name expected",
+	}
+	for in, want := range cases {
+		if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(); err == nil || err.Error() != want {
+			t.Errorf("%q: Load() error = %v, want %q", in, err, want)
+		}
+	}
+}

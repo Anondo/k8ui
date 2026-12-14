@@ -3,6 +3,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,14 +11,39 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 
 	yaml3 "go.yaml.in/yaml/v3"
 	"sigs.k8s.io/yaml"
 )
 
-// Config is k8ui's saved settings.
+// Config is k8ui's saved settings; their keys match the flags they stand in for.
 type Config struct {
-	Theme string `json:"theme,omitempty"`
+	Theme           string `json:"theme,omitempty"`
+	ShowCommands    *bool  `json:"show-commands,omitempty"`    // the kubectl commands panel shows; nil: not saved
+	HideDescription *bool  `json:"hide-description,omitempty"` // the description panels are hidden; nil: not saved
+	Refresh         Text   `json:"refresh,omitempty"`          // like --refresh, e.g. 10s or 0; set by hand only
+}
+
+// Text is a setting read as written, so a bare number like refresh: 0 is text too.
+type Text string
+
+// errNotText is a Text setting given as something else, such as true.
+var errNotText = errors.New("not text or a number")
+
+// UnmarshalJSON takes a string or a number.
+func (t *Text) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*t = Text(s)
+		return nil
+	}
+	var n json.Number
+	if json.Unmarshal(b, &n) == nil {
+		*t = Text(n.String())
+		return nil
+	}
+	return errNotText
 }
 
 // Seams for tests: where home and the Windows config folder are, and which OS this is.
@@ -64,13 +90,48 @@ func Load() (Config, error) {
 	}
 
 	if err := yaml.Unmarshal(b, &c); err != nil {
+		var bad *json.UnmarshalTypeError
+		if errors.As(err, &bad) && expected[bad.Field] != "" {
+			return Config{}, fmt.Errorf("has a bad %s: %s expected", bad.Field, expected[bad.Field])
+		}
+		if errors.Is(err, errNotText) {
+			return Config{}, fmt.Errorf("has a bad refresh: %s expected", expected["refresh"])
+		}
 		return Config{}, invalid(err)
 	}
 	return c, nil
 }
 
+// expected says what each setting takes, for a value of the wrong sort, e.g. show-commands: maybe.
+var expected = map[string]string{
+	"theme":            "a theme name",
+	"show-commands":    "true or false",
+	"hide-description": "true or false",
+	"refresh":          "a duration like 10s, or 0",
+}
+
 // SaveTheme records the theme in the settings file, changing only its theme line: other settings, their order and comments stay.
 func SaveTheme(name string) error {
+	return save("theme", &yaml3.Node{Kind: yaml3.ScalarNode, Tag: "!!str", Value: name, Style: quoting(name)})
+}
+
+// SaveShowCommands records whether the kubectl commands panel shows, changing only that line.
+func SaveShowCommands(show bool) error {
+	return save("show-commands", boolNode(show))
+}
+
+// SaveHideDescription records whether the description panels are hidden, changing only that line.
+func SaveHideDescription(hide bool) error {
+	return save("hide-description", boolNode(hide))
+}
+
+// boolNode is a YAML true or false.
+func boolNode(b bool) *yaml3.Node {
+	return &yaml3.Node{Kind: yaml3.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(b)}
+}
+
+// save sets key to value in the settings file, changing only that line: other settings, their order and comments stay.
+func save(key string, value *yaml3.Node) error {
 
 	path, err := Path()
 	if err != nil {
@@ -92,7 +153,7 @@ func SaveTheme(name string) error {
 	if err != nil {
 		return err
 	}
-	setKey(settings, "theme", name)
+	setKey(settings, key, value)
 
 	// An empty or comment-only file has no document to edit (the parser drops its comments): add the line after them.
 	var out bytes.Buffer
@@ -137,10 +198,9 @@ func mapping(doc *yaml3.Node) (*yaml3.Node, error) {
 	return m, nil
 }
 
-// setKey sets key to a string value in m, adding it at the end if it isn't there.
-func setKey(m *yaml3.Node, key, value string) {
+// setKey sets key to val in m, adding it at the end if it isn't there; a comment on the old value's line stays.
+func setKey(m *yaml3.Node, key string, val *yaml3.Node) {
 
-	val := &yaml3.Node{Kind: yaml3.ScalarNode, Tag: "!!str", Value: value, Style: quoting(value)}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
 			val.LineComment = m.Content[i+1].LineComment

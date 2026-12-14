@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -672,7 +673,9 @@ func TestRunStartsWithTheSavedOrFlaggedTheme(t *testing.T) {
 		{"saved theme", "", "theme: nord\n", "nord", ""},
 		{"flag beats the saved one", "dracula", "theme: nord\n", "dracula", ""},
 		{"unknown saved theme", "", "theme: joker\n", "default", "⚠ no theme joker ({path}): using default; T picks one"},
-		{"broken settings", "", "theme: [nord\n", "default", "⚠ {path} isn't valid YAML (line 1): using the default theme"},
+		{"broken settings", "", "theme: [nord\n", "default", "⚠ {path} isn't valid YAML (line 1): using the defaults"},
+		{"broken settings, theme flag", "dracula", "theme: [nord\n", "dracula", "⚠ {path} isn't valid YAML (line 1): using the defaults"},
+		{"a bad value", "", "theme: nord\nshow-commands: maybe\n", "default", "⚠ {path} has a bad show-commands: true or false expected: using the defaults"},
 		{"no settings", "", "", "default", ""},
 	}
 
@@ -711,5 +714,147 @@ func TestThemeFlagIsChecked(t *testing.T) {
 	themeName = "Batman"
 	if err := checkFlags(nil, nil); err != nil {
 		t.Errorf("checkFlags() = %v, want theme names to ignore case", err)
+	}
+}
+
+// useSettings writes content as the settings file once the test's home is set, and marks the flags given; the panels and flags are put back after.
+func useSettings(t *testing.T, content string, given ...string) func() {
+	savedGiven, savedCmds, savedDesc, savedFailed := flagGiven, showCommands, hideDescription, saveFailed
+	t.Cleanup(func() {
+		flagGiven, showCommands, hideDescription, saveFailed = savedGiven, savedCmds, savedDesc, savedFailed
+	})
+	return func() {
+		showCommands, hideDescription, saveFailed = false, false, false
+		flagGiven = func(name string) bool { return slices.Contains(given, name) }
+		if content == "" {
+			return
+		}
+		path := settingsFile(t)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Error(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestRunUsesTheSavedPanelsAndRefreshUnderTheFlags(t *testing.T) {
+
+	srv := fakeCluster(t)
+	saved := "show-commands: true\nhide-description: true\nrefresh: 10s\n"
+
+	cases := []struct {
+		name, settings string
+		flags          func()
+		given          []string
+		cmds, desc     bool
+		polled, notice string
+	}{
+		{"saved", saved, nil, nil, true, false, "every 10s", ""},
+		{"flags beat the saved ones", saved, func() { showCommands, hideDescription, refreshInterval = false, false, 3*time.Second },
+			[]string{"show-commands", "hide-description", "refresh"}, false, true, "every 3s", ""},
+		{"nothing saved", "", nil, nil, false, true, "only on r (--refresh 0)", ""},
+		{"polling off", "refresh: 0\n", nil, nil, false, true, "only on r (--refresh 0)", ""},
+		{"no unit", "refresh: 10\n", nil, nil, false, true, "only on r (--refresh 0)", "⚠ refresh 10 ({path}) isn't a duration like 10s: using 0s"},
+		{"too often", "refresh: 500ms\n", nil, nil, false, true, "only on r (--refresh 0)", "⚠ refresh 500ms ({path}) must be 0 or at least 1s: using 0s"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+
+			before := []func(){useSettings(t, tc.settings, tc.given...)}
+			if tc.flags != nil {
+				before = append(before, tc.flags)
+			}
+			apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)}, before...)
+			a := next(t, apps)
+			a.waitFor("Nodes (Enter to open)", strings.ReplaceAll(tc.notice, "{path}", settingsPath()))
+
+			if tc.cmds {
+				a.waitFor(" kubectl · ")
+			} else {
+				a.waitGone(" kubectl · ")
+			}
+			if tc.desc {
+				a.waitFor("No Resource Selected")
+			} else {
+				a.waitGone("No Resource Selected")
+			}
+			a.rune('?')
+			a.key(tcell.KeyEnd)
+			a.waitFor("Node usage is polled " + tc.polled)
+			a.key(tcell.KeyEsc)
+
+			a.rune('q')
+			wantExit(t, done, "")
+		})
+	}
+}
+
+func TestRunRemembersThePanels(t *testing.T) {
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)}, useSettings(t, "# mine\ntheme: nord\n"))
+	a := next(t, apps)
+	a.waitFor("Nodes (Enter to open)")
+
+	// H and I save their state as they change it, leaving the rest of the file alone.
+	a.rune('H')
+	a.waitFor(" kubectl · ")
+	a.rune('I')
+	a.waitGone("No Resource Selected")
+	a.rune('H')
+	a.waitGone(" kubectl · ")
+	want := "# mine\ntheme: nord\nshow-commands: false\nhide-description: true\n"
+	deadline := time.Now().Add(waitTimeout)
+	for {
+		b, _ := os.ReadFile(settingsFile(t))
+		if string(b) == want {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("settings file = %q, want %q", b, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	a.rune('q')
+	wantExit(t, done, "")
+}
+
+func TestRunSaysOnceThatThePanelsCantBeSaved(t *testing.T) {
+
+	savedCmds, savedDesc := saveShowCommands, saveHideDescription
+	t.Cleanup(func() { saveShowCommands, saveHideDescription = savedCmds, savedDesc })
+	failing := func(bool) error { return errors.New("can't be written: read-only file system") }
+	saveShowCommands, saveHideDescription = failing, failing
+
+	srv := fakeCluster(t)
+	apps, done := runK8ui(t, service.Options{Kubeconfig: kubeconfig(t, srv.URL)}, useSettings(t, ""))
+	a := next(t, apps)
+	a.waitFor("Nodes (Enter to open)")
+
+	// The toggle still works for this run, and the title says why it won't last.
+	a.rune('H')
+	a.waitFor(" kubectl · ", "⚠ not saved for next time: "+settingsPath()+" can't be written: read-only file system")
+
+	a.rune('q')
+	wantExit(t, done, "")
+}
+
+func TestRememberWarnsOnce(t *testing.T) {
+
+	saved := saveFailed
+	t.Cleanup(func() { saveFailed = saved })
+	saveFailed = false
+
+	var got []string
+	notify := func(s string) { got = append(got, s) }
+	remember(notify, nil)
+	remember(notify, errors.New("can't be written: read-only file system"))
+	remember(notify, errors.New("can't be written: read-only file system"))
+	if len(got) != 1 || !strings.Contains(got[0], "not saved for next time") {
+		t.Errorf("notices = %q, want one", got)
 	}
 }

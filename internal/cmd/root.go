@@ -101,6 +101,8 @@ func init() {
 	f.BoolVar(&readOnly, "read-only", false, "only look: no editing, deleting, restarting, scaling or node actions")
 	f.BoolVar(&showCommands, "show-commands", false, "start with the panel of kubectl commands k8ui runs open (H shows or hides it)")
 	f.BoolVar(&hideDescription, "hide-description", false, "start with the description panels hidden, giving the lists their rows (I shows or hides them)")
+	flagGiven = f.Changed // the parsed flags are these same ones, so they know which were given
+
 	f.StringVar(&themeName, "theme", "", "colour theme for this run: "+strings.Join(theme.Names(), ", ")+" (default: the one picked with T, else default)")
 }
 
@@ -113,7 +115,7 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	// Each context switch rebuilds the whole UI for the new cluster; runApp returns the context to switch to.
 	opts, prev := k8sOpts, k8sOpts
 	switching := false
-	notice := applyTheme()
+	notice := applySettings()
 
 	// One history across context switches, each run marked with its context.
 	rec := cmdlog.New(commandHistory)
@@ -140,30 +142,63 @@ func k8ui(cmd *cobra.Command, args []string) error {
 	}
 }
 
-// applyTheme applies --theme, else the saved theme, else the default; it returns a notice if the saved one couldn't be used.
-func applyTheme() string {
+// flagGiven reports whether a flag was given on the command line (set in init); tests replace it.
+var flagGiven func(name string) bool
 
-	if t, ok := theme.Get(themeName); ok {
-		theme.Apply(t)
-		return ""
-	}
+// applySettings applies the saved settings, under any flag given for them: the theme, the two panels and the refresh interval; it returns a notice for any it couldn't use.
+func applySettings() string {
 
 	theme.Apply(theme.Default)
+	if t, ok := theme.Get(themeName); ok {
+		theme.Apply(t)
+	}
 
 	c, err := config.Load()
 	if err != nil {
-		return "[warn]⚠ " + tview.Escape(settingsPath()) + " " + tview.Escape(shorten(err.Error(), 60)) + ": using the default theme[-]"
-	}
-	if c.Theme == "" {
-		return ""
+		return "[warn]⚠ " + tview.Escape(settingsPath()) + " " + tview.Escape(shorten(err.Error(), 60)) + ": using the defaults[-]"
 	}
 
-	t, ok := theme.Get(c.Theme)
-	if !ok {
-		return "[warn]⚠ no theme " + tview.Escape(shorten(c.Theme, 30)) + " (" + tview.Escape(settingsPath()) + "): using default; T picks one[-]"
+	var notices []string
+	if t, ok := theme.Get(c.Theme); themeName == "" && c.Theme != "" {
+		if ok {
+			theme.Apply(t)
+		} else {
+			notices = append(notices, "[warn]⚠ no theme "+tview.Escape(shorten(c.Theme, 30))+" ("+tview.Escape(settingsPath())+"): using default; T picks one[-]")
+		}
 	}
-	theme.Apply(t)
-	return ""
+
+	if c.ShowCommands != nil && !flagGiven("show-commands") {
+		showCommands = *c.ShowCommands
+	}
+	if c.HideDescription != nil && !flagGiven("hide-description") {
+		hideDescription = *c.HideDescription
+	}
+	if c.Refresh != "" && !flagGiven("refresh") {
+		saved := string(c.Refresh)
+		d, err := time.ParseDuration(saved)
+		switch {
+		case err != nil:
+			notices = append(notices, "[warn]⚠ refresh "+tview.Escape(shorten(saved, 20))+" ("+tview.Escape(settingsPath())+") isn't a duration like 10s: using "+refreshInterval.String()+"[-]")
+		case d < 0 || (d > 0 && d < minRefresh):
+			notices = append(notices, "[warn]⚠ refresh "+tview.Escape(shorten(saved, 20))+" ("+tview.Escape(settingsPath())+") must be 0 or at least "+minRefresh.String()+": using "+refreshInterval.String()+"[-]")
+		default:
+			refreshInterval = d
+		}
+	}
+
+	return strings.Join(notices, " · ")
+}
+
+// saveFailed is set once saving a panel's state has failed, so the reason shows once, not on every toggle.
+var saveFailed bool
+
+// remember reports a failed save of a panel's state through notify, the first time only.
+func remember(notify func(string), err error) {
+	if err == nil || saveFailed {
+		return
+	}
+	saveFailed = true
+	notify("[warn]⚠ not saved for next time: " + tview.Escape(settingsPath()) + " " + tview.Escape(shorten(err.Error(), 60)) + "[-]")
 }
 
 // settingsPath is the settings file for messages, with the home folder as ~.
@@ -289,6 +324,7 @@ func runUI(clusterUsecase domain.ClusterUsecase, deps rtui.Deps, rec *cmdlog.Rec
 	navigator.BindKey('H', func() {
 		showCommands = !navigator.DockShown()
 		navigator.ShowDock(showCommands)
+		remember(navigator.Notify, saveShowCommands(showCommands))
 	})
 
 	// I shows or hides the screens' description panels; on a screen without one, a notice says what changed.
@@ -302,6 +338,7 @@ func runUI(clusterUsecase domain.ClusterUsecase, deps rtui.Deps, rec *cmdlog.Rec
 			}
 			navigator.Notify(state)
 		}
+		remember(navigator.Notify, saveHideDescription(hideDescription))
 	})
 
 	// T picks a theme: it's saved for next time, and the UI is rebuilt in it.
@@ -347,6 +384,12 @@ func runUI(clusterUsecase domain.ClusterUsecase, deps rtui.Deps, rec *cmdlog.Rec
 
 // saveTheme records the chosen theme in the settings file (a var so tests can see it).
 var saveTheme = config.SaveTheme
+
+// saveShowCommands and saveHideDescription record the panels' states; tests replace them.
+var (
+	saveShowCommands    = config.SaveShowCommands
+	saveHideDescription = config.SaveHideDescription
+)
 
 // runError explains why the UI couldn't start; with no terminal to draw on, it says what k8ui needs.
 func runError(err error) error {
@@ -398,8 +441,8 @@ func globalHelp() string {
 		"  :              Open any resource type, CRDs too (type to find it)\n" +
 		"  F              Port-forwards\n" +
 		"  K              Switch kubeconfig context (stops port-forwards)\n" +
-		"  H              Show / hide the kubectl commands k8ui runs\n" +
-		"  I              Show / hide the description panels\n" +
+		"  H              Show / hide the kubectl commands k8ui runs (saved)\n" +
+		"  I              Show / hide the description panels (saved)\n" +
 		"  T              Pick a colour theme (saved for next time)\n" +
 		"  ?              This help\n" +
 		"  q / Q          Quit (stops port-forwards)\n" +
